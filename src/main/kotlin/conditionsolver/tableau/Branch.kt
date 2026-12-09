@@ -1,0 +1,542 @@
+package conditionsolver.tableau
+
+import conditionsolver.conditions.Always
+import conditionsolver.conditions.And
+import conditionsolver.conditions.AtLeast
+import conditionsolver.conditions.AtMost
+import conditionsolver.conditions.AllOf
+import conditionsolver.conditions.Collection
+import conditionsolver.conditions.Compare
+import conditionsolver.conditions.CompareOp
+import conditionsolver.conditions.Condition
+import conditionsolver.conditions.ConditionPrinter
+import conditionsolver.conditions.Conditions
+import conditionsolver.conditions.Defined
+import conditionsolver.conditions.DerivedHolds
+import conditionsolver.conditions.Direction
+import conditionsolver.conditions.Field
+import conditionsolver.conditions.InRefinement
+import conditionsolver.conditions.Literal
+import conditionsolver.conditions.Never
+import conditionsolver.conditions.Not
+import conditionsolver.conditions.Or
+import conditionsolver.conditions.Placeholder
+import conditionsolver.conditions.Present
+import conditionsolver.conditions.RecordValue
+import conditionsolver.conditions.Related
+import conditionsolver.conditions.UnresolvedCondition
+import conditionsolver.conditions.Value
+import velle.VType
+import conditionsolver.conditions.negate
+
+/**
+ * One condition in the label of a node, together with where the condition came from.
+ * [rule] says which expansion rule added the condition, [causes] are the entries that made the rule fire,
+ * and [part] is the number of the original part (counting from 1) when the entry was one of the parts
+ * that the caller handed in. The [seq] number orders the entries and stays the same when a merge renames the placeholders.
+ */
+internal class Entry(val seq: Int, val cond: Condition, val rule: String, val causes: List<Entry>, val part: Int?)
+
+/** One placeholder record of a branch. The [name] says how the tableau reached the node, such as `this.invoice`. */
+internal class Node(val id: Int, val shape: String, val name: String)
+
+/** Two requirements that cannot both hold, explained in [sentences]. */
+internal class Clash(val sentences: List<String>) : RuntimeException(sentences.joinToString(" "), null, false, false)
+
+/**
+ * A rule read an optional record field, such as `this.mentor`, before the branch decided whether the field holds a
+ * record. The search answers by splitting the branch into a case where the field is present and a case where the
+ * field is absent. [field] is the field as the rule read it, with the node that owns the field filled in.
+ */
+internal class NeedsPresence(val field: Field) : RuntimeException(null, null, false, false)
+
+/** The branch grew past the node limit. */
+internal class LimitReached(why: String) : RuntimeException(why, null, false, false)
+
+/** Whether the field holds a single record, as `this.invoice` does, so that the tableau gives the record its own node. */
+internal fun holdsOneRecord(f: Field): Boolean = !f.derived && f.type !is VType.Coll && f.type.instanceShape() != null
+
+/** Whether the field may be absent while it still leads to a record. */
+internal fun isOptionalRecord(f: Field): Boolean = holdsOneRecord(f) && f.type is VType.Optional
+
+/** For `Present(f)` or `Not(Present(f))` on an optional record field, the field and whether the field is present. */
+internal fun presenceOf(c: Condition): Pair<Field, Boolean>? {
+    val (inner, positive) = if (c is Not) c.inner to false else c to true
+    val field = (inner as? Present)?.value as? Field ?: return null
+    return if (isOptionalRecord(field)) field to positive else null
+}
+
+internal fun isAtom(c: Condition): Boolean = when (c) {
+    is Compare, is Present, is InRefinement, is UnresolvedCondition -> true
+    is Not -> c.inner is Compare || c.inner is Present || c.inner is InRefinement || c.inner is UnresolvedCondition
+    else -> false
+}
+
+/**
+ * One sketch under construction: the placeholder nodes, the label of each node, the links between the
+ * nodes, and the pairs of nodes that are known to be different records. Because the sketches are tiny,
+ * the tableau copies a whole branch with [copy] whenever the search has to try two alternatives.
+ */
+internal class Branch private constructor(
+    private val conditions: Conditions,
+    private val nodeLimit: Int,
+) {
+    private var nextId = 0
+    private var nextSeq = 0
+    val nodes = LinkedHashMap<Int, Node>()
+    private val labels = LinkedHashMap<Int, LinkedHashMap<Condition, Entry>>()
+
+    /** The single-valued links: `(node, field)` leads to one node. */
+    val edges = LinkedHashMap<Pair<Int, String>, Int>()
+
+    /** The links of a collection field: `(owner, field, member)`. */
+    val multi = LinkedHashSet<Triple<Int, String, Int>>()
+    private val distinct = HashSet<Pair<Int, Int>>()
+
+    /** For an optional record field of a node, `(node, field)`, whether the field is present. A missing key means no decision yet. */
+    private val presence = HashMap<Pair<Int, String>, Boolean>()
+    private val presenceEntry = HashMap<Pair<Int, String>, Entry>()
+
+    /** For an "at least" entry, the nodes that the entry's rule created, so that the rule can carry on after a case split. */
+    private val made = HashMap<Int, List<Int>>()
+
+    /** The [Entry.seq] numbers of the entries whose expansion rule has already run. */
+    private val done = HashSet<Int>()
+    private val creator = HashMap<Int, Entry>()
+
+    /** For a node that a merge removed, the node that took its place. */
+    private val mergedInto = HashMap<Int, Int>()
+    private val nameCounts = HashMap<String, Int>()
+
+    constructor(conditions: Conditions, nodeLimit: Int, subjectShape: String) : this(conditions, nodeLimit) {
+        newNode(subjectShape, "this", null, ordinal = false)
+    }
+
+    val root: Placeholder get() = placeholder(0)
+
+    fun copy(): Branch {
+        val c = Branch(conditions, nodeLimit)
+        c.nextId = nextId
+        c.nextSeq = nextSeq
+        c.nodes.putAll(nodes)
+        for ((id, label) in labels) c.labels[id] = LinkedHashMap(label)
+        c.edges.putAll(edges)
+        c.multi.addAll(multi)
+        c.distinct.addAll(distinct)
+        c.presence.putAll(presence)
+        c.made.putAll(made)
+        c.presenceEntry.putAll(presenceEntry)
+        c.done.addAll(done)
+        c.creator.putAll(creator)
+        c.mergedInto.putAll(mergedInto)
+        c.nameCounts.putAll(nameCounts)
+        return c
+    }
+
+    // ── Nodes and names ─────────────────────────────────────────────────────
+
+    private fun find(id: Int): Int {
+        var x = id
+        while (true) x = mergedInto[x] ?: return x
+    }
+
+    fun placeholder(id: Int): Placeholder {
+        val live = find(id)
+        return Placeholder(live, nodes.getValue(live).shape)
+    }
+
+    fun nameOf(p: Placeholder): String = nodes.getValue(find(p.id)).name
+
+    private fun baseShape(name: String): String {
+        val model = conditions.model
+        return if (name in model.refinements) model.basesOf(name).singleOrNull() ?: name else name
+    }
+
+    private fun article(word: String) = if (word.first().lowercaseChar() in "aeiou") "an" else "a"
+
+    /**
+     * Adds a node. A node reached through a field is named by the path, such as `this.invoice`. Other nodes are
+     * named by what they are and what they belong to, such as "a Payment of this"; when two nodes would share
+     * a name, the later ones are called "a second Payment of this", and so on.
+     */
+    fun newNode(shape: String, described: String, by: Entry?, ordinal: Boolean = true): Int {
+        if (nodes.size >= nodeLimit) throw LimitReached("more than $nodeLimit nodes in one branch")
+        val id = nextId++
+        val name = if (!ordinal) described else {
+            val seen = nameCounts.merge(described, 1, Int::plus)!!
+            val lead = when (seen) {
+                1 -> article(described)
+                2 -> "a second"
+                3 -> "a third"
+                4 -> "a fourth"
+                else -> "another"
+            }
+            "$lead $described"
+        }
+        nodes[id] = Node(id, shape, name)
+        labels[id] = LinkedHashMap()
+        if (by != null) creator[id] = by
+        return id
+    }
+
+    fun say(c: Condition): String = ConditionPrinter.inline(c, ::nameOf)
+    fun say(v: Value): String = ConditionPrinter.value(v, ::nameOf)
+
+    // ── Links between nodes ─────────────────────────────────────────────────
+
+    /**
+     * The node that the field of [x] leads to, creating the node the first time the field is read. For an optional
+     * field, the branch must already have decided whether the field is present: otherwise this function throws
+     * [NeedsPresence]. When the field is decided to be absent, the function returns null.
+     */
+    fun followCreate(x: Placeholder, f: Field): Placeholder? {
+        val key = find(x.id) to f.name
+        edges[key]?.let { return placeholder(it) }
+        if (f.type is VType.Optional) {
+            when (presence[key]) {
+                null -> throw NeedsPresence(f)
+                false -> return null // The field is absent, so there is no record to name. The path stays as a field.
+                true -> {}
+            }
+        }
+        val shape = baseShape(f.type.instanceShape()!!)
+        val z = newNode(shape, "${nameOf(x)}.${f.name}", null, ordinal = false)
+        edges[key] = z
+        return placeholder(z)
+    }
+
+    private fun followExisting(x: Placeholder, f: Field): Placeholder? = edges[find(x.id) to f.name]?.let { placeholder(it) }
+
+    /** Puts every record that is read through a field into its canonical node. New nodes are made only when [create] is true. */
+    fun canonical(c: Condition, create: Boolean): Condition =
+        Grounder(follow = if (create) ::followCreate else ::followExisting).condition(c)
+
+    fun canonicalValue(v: Value, create: Boolean): Value =
+        Grounder(follow = if (create) ::followCreate else ::followExisting).value(v)
+
+    /**
+     * The collection with its source read as a node, or null when the source cannot be read as a node. The
+     * `from` of the collection may be a path such as `this.invoice`, which is turned into the node that the path leads to.
+     */
+    fun resolveSource(coll: Collection, create: Boolean): Collection? = when (val s = coll.source) {
+        is AllOf -> coll
+        is Related -> {
+            val from = canonicalValue(s.from, create)
+            if ((from as? RecordValue)?.record is Placeholder) coll.copy(source = Related(from, s.relationship)) else null
+        }
+        else -> null
+    }
+
+    /** Whether the label shows that node [y] meets the `where` of [coll]. */
+    fun meets(coll: Collection, y: Int): Boolean = instantiate(coll, y)?.let { holds(y, it) } ?: true
+
+    fun ground(c: Condition, subject: Placeholder): Condition =
+        Grounder(subject = subject).condition(c)
+
+    /** The condition that [coll] puts on [y], with [y] in place of the element. Null when the collection has no `where`. */
+    fun instantiate(coll: Collection, y: Int): Condition? =
+        Grounder(bound = placeholder(y), follow = ::followExisting).whereOf(coll)?.let { canonical(it, create = false) }
+
+    fun madeFor(e: Entry): List<Int>? = made[e.seq]?.map { find(it) }?.distinct()
+    fun recordMade(e: Entry, ids: List<Int>) { made[e.seq] = ids }
+
+    fun markDone(e: Entry) { done.add(e.seq) }
+    fun isDone(e: Entry) = e.seq in done
+    fun creatorOf(id: Int): Entry? = creator[find(id)]
+
+    fun markDistinct(a: Int, b: Int) { distinct.add(pair(find(a), find(b))) }
+    private fun pair(a: Int, b: Int) = if (a <= b) a to b else b to a
+    fun isDistinct(a: Int, b: Int) = pair(find(a), find(b)) in distinct
+
+    /** Whether some [k] of the nodes are known to be different from each other, pair by pair. */
+    fun hasDistinctSet(ids: List<Int>, k: Int): Boolean {
+        fun pick(from: Int, chosen: List<Int>): Boolean {
+            if (chosen.size == k) return true
+            for (i in from until ids.size) {
+                if (chosen.all { isDistinct(it, ids[i]) } && pick(i + 1, chosen + ids[i])) return true
+            }
+            return false
+        }
+        return k <= 0 || pick(0, emptyList())
+    }
+
+    /** The nodes that are in [coll] right now. */
+    fun members(coll: Collection): List<Int> {
+        val shape = coll.elementShape
+        return when (val s = coll.source) {
+            is AllOf -> nodes.values.filter { it.shape == s.shape }.map { it.id }
+            is Related -> {
+                val x = find(((s.from as RecordValue).record as Placeholder).id)
+                val rel = s.relationship
+                val found = when {
+                    rel.direction == Direction.BACKWARD && !rel.many ->
+                        edges.filter { (k, t) -> k.second == rel.field && find(t) == x }.map { it.key.first }
+                    rel.direction == Direction.BACKWARD ->
+                        multi.filter { it.second == rel.field && find(it.third) == x }.map { it.first }
+                    else -> multi.filter { find(it.first) == x && it.second == rel.field }.map { it.third }
+                }
+                found.map { find(it) }.distinct().filter { nodes.getValue(it).shape == shape }
+            }
+            else -> emptyList()
+        }
+    }
+
+    /** Puts the new node [y] into [coll]. */
+    fun link(coll: Collection, y: Int) {
+        val s = coll.source as? Related ?: return
+        val x = find(((s.from as RecordValue).record as Placeholder).id)
+        val rel = s.relationship
+        when {
+            rel.direction == Direction.BACKWARD && !rel.many -> edges[y to rel.field] = x
+            rel.direction == Direction.BACKWARD -> multi.add(Triple(y, rel.field, x))
+            else -> multi.add(Triple(x, rel.field, y))
+        }
+    }
+
+    // ── Labels ──────────────────────────────────────────────────────────────
+
+    /** The placeholder that [c] is mostly about, which decides the label that holds [c]. Null when no node is named. */
+    private fun homePlaceholder(c: Condition): Placeholder? = when (c) {
+        is Defined -> firstPlaceholder(c.record)
+        is DerivedHolds -> firstPlaceholder(c.field)
+        is Not -> if (c.inner is Defined || c.inner is DerivedHolds) homePlaceholder(c.inner) else firstPlaceholder(c)
+        is AtLeast -> (c.collection.source as? Related)?.let { firstPlaceholder(it.from) }
+        is AtMost -> (c.collection.source as? Related)?.let { firstPlaceholder(it.from) }
+        is And, is Or -> null
+        else -> firstPlaceholder(c)
+    }
+
+    private fun homeOf(c: Condition, fallback: Int): Int = homePlaceholder(c)?.let { find(it.id) } ?: fallback
+
+    /**
+     * Adds [cond] to the label of [at], or to the label of the node that the condition is about, and records where
+     * the condition came from. Returns true when the label changed. Throws [Clash] when the new condition cannot
+     * hold together with a condition that is already there.
+     */
+    fun add(at: Int, cond: Condition, rule: String, causes: List<Entry>, part: Int? = null): Boolean {
+        val presence = presenceOf(cond)
+        var c = when {
+            // Only the owner of the field is read here: the field itself is the question, not a record to name.
+            presence != null -> presence.first.copy(of = canonicalValue(presence.first.of, create = true)).let {
+                if (presence.second) Present(it) else Not(Present(it))
+            }
+            isAtom(cond) -> canonical(cond, create = true)
+            else -> canonical(cond, create = false)
+        }
+        // A record that is absent is in no refinement: a requirement to be in one clashes, and a requirement not to be in one is met.
+        if (c is InRefinement && isAbsentRecord(c.record)) throw absentClash("must be ${article(c.name)} ${c.name}", c.record, causes, rule, part)
+        if (c is Not && c.inner is InRefinement && isAbsentRecord(c.inner.record)) return false
+        if (c is Not && !isAtom(c) && c.inner !is Defined && c.inner !is DerivedHolds) c = negate(c.inner)
+        if (c == Always) return false
+        return insert(find(at), Entry(nextSeq++, c, rule, causes, part))
+    }
+
+    private fun insert(at: Int, e: Entry): Boolean {
+        if (e.cond == Never) throw Clash(listOf("A condition that can never hold is required${tail(e)}."))
+        val home = homeOf(e.cond, at)
+        val label = labels.getValue(home)
+        if (e.cond in label) return false
+        if (isAtom(e.cond)) for (other in label.values) clashBetween(other, e)?.let { throw it }
+        presenceOf(e.cond)?.let { (f, present) ->
+            val owner = (f.of as? RecordValue)?.record as? Placeholder ?: return@let
+            val key = find(owner.id) to f.name
+            if (!present && edges.containsKey(key)) {
+                throw Clash(listOf("${say(f)} must be absent${tail(e)}, but a record is linked through the field."))
+            }
+            presence[key] = present
+            presenceEntry[key] = e
+        }
+        label[e.cond] = e
+        return true
+    }
+
+    /** Every entry of every label, in the order that the entries were added, together with the node that holds the entry. */
+    fun entries(): List<Pair<Int, Entry>> =
+        labels.flatMap { (id, label) -> label.values.map { id to it } }.sortedBy { it.second.seq }
+
+    fun atomsOf(id: Int): List<Condition> = labels.getValue(id).values.map { it.cond }.filter { isAtom(it) }
+
+    /** Whether the label shows that [cond] holds. A conjunction holds when all of its parts hold. */
+    fun holds(at: Int, cond: Condition): Boolean = when (cond) {
+        Always -> true
+        is And -> cond.parts.all { holds(at, it) }
+        else -> labels[homeOf(cond, find(at))]?.containsKey(cond) == true
+    }
+
+    // ── Optional record fields ──────────────────────────────────────────────
+
+    /** Whether the value names a record that is absent: a field that holds a record, left as a field because the record is not there. */
+    fun isAbsentRecord(v: Value): Boolean = v is Field && holdsOneRecord(v)
+
+    /** The innermost optional field on the path of an absent record, which is the field that was decided to be absent. */
+    private fun absentFieldOf(v: Value): Field? {
+        var cur: Value = v
+        while (cur is Field) {
+            if (cur.of is RecordValue) return cur
+            cur = cur.of
+        }
+        return null
+    }
+
+    /** The clash that arises when the requirement [wants], about the absent record [record], cannot be met. */
+    fun absentClash(wants: String, record: Value, e: Entry): Clash = absentClash(wants, record, e.causes, e.rule, e.part, e)
+
+    private fun absentClash(wants: String, record: Value, causes: List<Entry>, rule: String, part: Int?, entry: Entry? = null): Clash {
+        val source = entry ?: Entry(-1, Always, rule, causes, part)
+        val field = absentFieldOf(record)
+        val owner = (field?.of as? RecordValue)?.record as? Placeholder
+        val reason = owner?.let { presenceEntry[find(it.id) to field.name] }
+        val why = reason?.let { tail(it) }.orEmpty().ifEmpty { " in this case" }
+        val subject = say(record)
+        return Clash(listOf("$subject $wants${tail(source)}, but ${field?.let { say(it) } ?: subject} is absent$why."))
+    }
+
+    /** Records that the optional field [f] is present or absent, as one case of a split. */
+    fun decide(f: Field, present: Boolean) {
+        val owner = (f.of as RecordValue).record as Placeholder
+        val word = if (present) "present" else "absent"
+        add(owner.id, if (present) Present(f) else Not(Present(f)), "a case split: ${say(f)} is $word", emptyList())
+    }
+
+    /** Whether the source of [coll] is a record that is absent, so that the collection holds nothing. */
+    fun isAbsentSource(coll: Collection): Boolean =
+        (coll.source as? Related)?.let { isAbsentRecord(canonicalValue(it.from, create = false)) } == true
+
+    // ── Clashes ─────────────────────────────────────────────────────────────
+
+    private fun orient(c: Compare): Compare =
+        if (c.left is Literal && c.right !is Literal) Compare(c.op.mirrored(), c.right, c.left) else c
+
+    private fun clashBetween(x: Entry, y: Entry): Clash? {
+        val a = x.cond
+        val b = y.cond
+        if (a is Not && a.inner == b) return opposite(y, x)
+        if (b is Not && b.inner == a) return opposite(x, y)
+        if (a is Compare && b is Compare) {
+            val p = orient(a)
+            val q = orient(b)
+            val sameSides = p.left == q.left && p.right == q.right
+            if (sameSides && q.op == p.op.negated()) {
+                return Clash(listOf("${say(a)} must hold${tail(x)}, and ${say(b)} must hold${tail(y)}, but the two cannot both be true."))
+            }
+            if (p.op == CompareOp.EQ && q.op == CompareOp.EQ && p.left == q.left &&
+                p.right is Literal && q.right is Literal && differ(p.right, q.right)
+            ) {
+                return Clash(listOf("${say(a)} must hold${tail(x)}, and ${say(b)} must hold${tail(y)}, but one value cannot be both."))
+            }
+        }
+        return null
+    }
+
+    /**
+     * Whether two literals are certainly different values. Numbers are compared by value, so `5` and `5.0` are the same;
+     * only literals of the same plain kind (text, boolean, or number) can be told apart this way.
+     */
+    private fun differ(a: Literal, b: Literal): Boolean {
+        val numeric = setOf("integer", "decimal")
+        return when {
+            a.kind in numeric && b.kind in numeric ->
+                runCatching { java.math.BigDecimal(a.text).compareTo(java.math.BigDecimal(b.text)) != 0 }.getOrDefault(false)
+            a.kind == b.kind && a.kind in setOf("text", "boolean") -> a.text != b.text
+            else -> false
+        }
+    }
+
+    /** A clash between a condition [pos] and a requirement [neg] that the condition must not hold. */
+    private fun opposite(pos: Entry, neg: Entry): Clash {
+        val p = pos.cond
+        if (p is InRefinement) {
+            return Clash(listOf("${say(p.record)} must be ${article(p.name)} ${p.name}${tail(pos)}, and must not be one${tail(neg)}."))
+        }
+        return Clash(listOf("${say(p)} must hold${tail(pos)}, and ${say(neg.cond)} must hold${tail(neg)}, but the two cannot both be true."))
+    }
+
+    /** The words that say which original parts an entry comes from, and which definitions the entry passed through. */
+    fun tail(e: Entry): String {
+        val parts = sortedSetOf<Int>()
+        val through = LinkedHashSet<String>()
+        fun walk(x: Entry) {
+            x.part?.let { parts.add(it) }
+            if (x.rule.startsWith("the definition of") || x.rule.startsWith("the negation of the definition of")) through.add(x.rule)
+            x.causes.forEach { walk(it) }
+        }
+        walk(e)
+        if (parts.isEmpty()) return ""
+        val from = if (parts.size == 1) "from part ${parts.first()}" else "from parts ${parts.joinToString(" and ")}"
+        return " (" + (listOf(from) + through.map { "through $it" }).joinToString(", ") + ")"
+    }
+
+    fun clash(vararg sentences: String) = Clash(sentences.toList())
+
+    // ── Merging ─────────────────────────────────────────────────────────────
+
+    /** Two shapes may describe one record when they are equal or share a base shape, as a union and one of its operands do. */
+    private fun compatible(a: String, b: String): Boolean {
+        if (a == b) return true
+        val known = conditions.model.let { m -> { n: String -> n in m.shapes || n in m.refinements } }
+        if (!known(a) || !known(b)) return true
+        return conditions.model.basesOf(a).intersect(conditions.model.basesOf(b)).isNotEmpty()
+    }
+
+    private fun union(x: Int, y: Int) {
+        var a = find(x)
+        var b = find(y)
+        if (a == b) return
+        if (!compatible(nodes.getValue(a).shape, nodes.getValue(b).shape)) {
+            throw clash("${nodes.getValue(a).name} and ${nodes.getValue(b).name} would have to be the same record, but they are records of different shapes.")
+        }
+        if (distinct.any { (p, q) -> pair(find(p), find(q)) == pair(a, b) }) {
+            throw clash("${nodes.getValue(a).name} and ${nodes.getValue(b).name} would have to be the same record, but they are known to be different records.")
+        }
+        if (a > b) { val t = a; a = b; b = t }
+        mergedInto[b] = a
+    }
+
+    /**
+     * Treats the nodes [a] and [b] as one record. Every link that led to either node now leads to the merged node,
+     * the labels are joined, and two links of the same field that now start at one node force their targets to merge too.
+     */
+    fun merge(a: Int, b: Int) {
+        union(a, b)
+        do {
+            var again = false
+            val fresh = LinkedHashMap<Pair<Int, String>, Int>()
+            for ((k, t) in edges) {
+                val key = find(k.first) to k.second
+                val old = fresh[key]
+                if (old == null) fresh[key] = find(t)
+                else if (find(old) != find(t)) { union(old, t); again = true }
+            }
+            edges.clear()
+            edges.putAll(fresh)
+        } while (again)
+        for (k in edges.keys.toList()) edges[k] = find(edges.getValue(k))
+        val movedMulti = multi.map { Triple(find(it.first), it.second, find(it.third)) }
+        multi.clear(); multi.addAll(movedMulti)
+        val movedDistinct = distinct.map { pair(find(it.first), find(it.second)) }
+        if (movedDistinct.any { it.first == it.second }) throw clash("Two records that must be different would be merged into one.")
+        distinct.clear(); distinct.addAll(movedDistinct)
+        for ((id, e) in creator.entries.toList()) { creator.remove(id); creator.putIfAbsent(find(id), e) }
+
+        val old = entries()
+        presence.clear()
+        presenceEntry.clear()
+        nodes.keys.removeAll { find(it) != it }
+        labels.keys.removeAll { find(it) != it }
+        for (label in labels.values) label.clear()
+        val renamer = Renamer { placeholder(it.id) }
+        for ((node, e) in old) {
+            val renamed = renamer.condition(e.cond)
+            insert(find(node), if (renamed == e.cond) e else Entry(e.seq, renamed, e.rule, e.causes, e.part))
+        }
+    }
+
+    // ── The result ──────────────────────────────────────────────────────────
+
+    fun sketch(): Sketch {
+        val nodeList = nodes.values.map { n -> SketchNode(n.name, n.shape, atomsOf(n.id).map { say(it) }) }
+        val edgeList = edges.map { (k, t) -> SketchEdge(nodes.getValue(k.first).name, k.second, nodes.getValue(t).name, false) } +
+            multi.map { SketchEdge(nodes.getValue(it.first).name, it.second, nodes.getValue(it.third).name, true) }
+        return Sketch(nodeList, edgeList)
+    }
+}

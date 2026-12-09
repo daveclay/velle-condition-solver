@@ -35,6 +35,12 @@ data class Subject(override val shape: String) : RecordRef
  */
 data class Element(val up: Int, override val shape: String) : RecordRef
 
+/**
+ * A stand-in record that only the tableau creates. A placeholder has no field values: the tableau
+ * uses the placeholder to say "some record of this shape" and never to pick a real record.
+ */
+data class Placeholder(val id: Int, override val shape: String) : RecordRef
+
 sealed interface Condition
 data object Always : Condition
 data object Never : Condition

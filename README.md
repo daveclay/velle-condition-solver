@@ -46,3 +46,58 @@ the `this` and the top of the definition, so that the element indices in the rec
 the same collections. No renumbering is needed afterwards, and the printer shows friendly labels
 `#1`, `#2`, ... that it assigns in print order. `Conditions.expanded(condition)`
 returns the expanded form, and `./gradlew run --args="--expand <spec>"` prints every condition expanded.
+
+## The tableau
+
+The package `conditionsolver.tableau` decides whether a condition can ever hold. Its question is: "Can one
+record meet every one of these conditions?" The class `Tableau` answers by trying to draw a small sketch of the
+world in which the condition is true. The sketch is made of placeholder records, such as "an Invoice", "a Payment
+of this", and "this.invoice". The tableau never picks a real value for any field. If every attempt to draw the
+sketch runs into two requirements that cannot both be true, the condition is contradictory, and the tableau
+explains the clash in plain sentences. Pass expanded conditions (`Conditions.expanded`), so that the definition of
+each refinement name is in place.
+
+The tableau keeps a label for each placeholder, which lists what must be true of that record. It then applies a
+rule to each entry of each label until nothing changes:
+
+- "All of" puts every part into the label.
+- "Any of" splits the work into one branch for each part. The tableau tries the branches in order.
+- A refinement name adds both the fact "this record is in the refinement" and the refinement's definition. The
+  negated name adds the opposite fact and the negated definition. This is how `this.invoice is IssuedInvoice` and
+  `not (this.invoice is IssuedInvoice)` meet at the same placeholder and clash.
+- "At least n" creates n new placeholders, links them to the record that owns the collection, marks them as
+  different from each other, and gives each of them the collection's `where` condition.
+- "At most 0" gives every placeholder in the collection the negation of the `where`, including placeholders that
+  join the collection later.
+- "At most n" decides for each placeholder whether the `where` holds, then, when too many placeholders qualify,
+  either reports a clash (if the placeholders are all known to be different) or tries merging two of them.
+
+A field that holds another record is a single link from one placeholder to another, so `this.invoice` always
+means the same placeholder. When the field is optional, the tableau first splits the branch in two: one case where the
+field is present, and one case where the field is absent. In the absent case there is no placeholder. A requirement
+that the absent record is in a refinement clashes, a requirement that the absent record is not in a refinement is
+met, a requirement for at least one record in a collection of the absent record clashes, a limit on such a collection
+is met, and any other condition that reads through the absent record is kept as a fact that the tableau does not
+reason about. A written `mentor is some` or `mentor is none` makes the same decision, so the opposite choice clashes.
+
+A branch closes with a clash when a condition and its opposite are both in one label, when a comparison and its
+negated form are both there, when one field must equal two different literals, when `never` is required, or when
+more different records qualify for a collection than the collection allows.
+
+The answer is one of four verdicts:
+
+- `Contradictory`: every branch clashed. The verdict carries the explanation of the last clash.
+- `Possible`: a branch finished, and the branch held only facts that the tableau understands. The verdict carries the sketch.
+- `NoClashFound`: a branch finished, but the branch holds facts that the tableau does not understand, such as
+  `amount > 5`, sums, and unresolved parts. The tableau stores those facts without reasoning about them, so
+  `amount > 5 and amount < 3` is reported as `NoClashFound`. The verdict lists those facts.
+- `CouldNotTell`: the search grew past the node limit (200 nodes in a branch by default) or past the limit on branches.
+
+The limits of this version: the tableau does not compare numbers, dates, or sums with one another, only
+true and false values and refinement names. The tableau does not reason about optional fields that may be missing.
+It does not look at the effects of rules, only at their conditions. Because the tableau never picks values, a
+`Possible` verdict says that no clash exists in the structure that the tableau understands, which is weaker
+than saying the condition is satisfiable.
+
+`./gradlew run --args="--check <spec>"` asks the tableau about every refinement and every rule of a spec, and
+prints the verdict, with the explanation or the sketch, for each.

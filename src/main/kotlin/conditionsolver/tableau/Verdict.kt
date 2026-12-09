@@ -1,0 +1,61 @@
+package conditionsolver.tableau
+
+/** The answer to the question "can this condition hold?". */
+sealed interface Verdict {
+    /** Every branch ended in a clash. [explanation] is the clash of the last branch closed, in words. */
+    data class Contradictory(val explanation: List<String>) : Verdict
+
+    /** A branch finished with no clash and contained no opaque atoms: [sketch] is a world that meets the condition. */
+    data class Possible(val sketch: Sketch) : Verdict
+
+    /**
+     * A branch finished with no clash, but the branch holds atoms this version cannot reason about
+     * (value comparisons, sums, unresolved parts). Those might still conflict.
+     */
+    data class NoClashFound(val sketch: Sketch, val opaque: List<String>) : Verdict
+
+    /** The node limit was reached. */
+    data class CouldNotTell(val why: String) : Verdict
+}
+
+/** A small world of placeholder records that meets a condition, as far as the tableau can tell. */
+data class Sketch(val nodes: List<SketchNode>, val edges: List<SketchEdge>) {
+    override fun toString(): String = buildString {
+        for (node in nodes) {
+            append(node.name).append(" (").append(node.shape).append(")\n")
+            for (edge in edges.filter { it.from == node.name }) {
+                append("  ").append(edge.field).append(if (edge.many) " includes " else " is ").append(edge.to).append('\n')
+            }
+            for (atom in node.atoms) append("  holds: ").append(atom).append('\n')
+        }
+    }.trimEnd()
+}
+
+/** One placeholder record of a [Sketch], with the conditions on the record that the tableau stores as they are. */
+data class SketchNode(val name: String, val shape: String, val atoms: List<String>)
+
+/** A link between two nodes of a [Sketch]. A [many] edge is one of several records held in a collection field. */
+data class SketchEdge(val from: String, val field: String, val to: String, val many: Boolean)
+
+/** A short word for the kind of verdict. */
+val Verdict.kind: String
+    get() = when (this) {
+        is Verdict.Contradictory -> "Contradictory"
+        is Verdict.Possible -> "Possible"
+        is Verdict.NoClashFound -> "NoClashFound"
+        is Verdict.CouldNotTell -> "CouldNotTell"
+    }
+
+/** The verdict as lines of text: the kind first, then the explanation, the opaque atoms, or the sketch, indented. */
+fun Verdict.lines(): List<String> = buildList {
+    add(kind)
+    when (val v = this@lines) {
+        is Verdict.Contradictory -> v.explanation.forEach { add("  $it") }
+        is Verdict.Possible -> v.sketch.toString().lines().forEach { add("  $it") }
+        is Verdict.NoClashFound -> {
+            add("  not reasoned about: ${v.opaque.joinToString("; ")}")
+            v.sketch.toString().lines().forEach { add("  $it") }
+        }
+        is Verdict.CouldNotTell -> add("  ${v.why}")
+    }
+}

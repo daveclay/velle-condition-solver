@@ -9,19 +9,22 @@ package conditionsolver.conditions
  */
 object ConditionPrinter {
     /** The condition as indented lines, starting at the given depth. */
-    fun print(condition: Condition, depth: Int = 0): String = Session().print(condition, depth)
+    fun print(condition: Condition, depth: Int = 0, names: (Placeholder) -> String = ::defaultName): String =
+        Session(names).print(condition, depth)
 
     /** The condition on a single line. */
-    fun inline(c: Condition): String = Session().inline(c)
+    fun inline(c: Condition, names: (Placeholder) -> String = ::defaultName): String = Session(names).inline(c)
 
-    fun value(v: Value): String = Session().value(v)
+    fun value(v: Value, names: (Placeholder) -> String = ::defaultName): String = Session(names).value(v)
+
+    private fun defaultName(p: Placeholder) = "${p.shape}#${p.id}"
 }
 
 /**
  * One printing run. The run keeps the labels of the collections entered so far, innermost last, so
  * that an element reference with index `up` is the label at position `size - 1 - up`.
  */
-private class Session {
+private class Session(private val names: (Placeholder) -> String) {
     private val step = "  "
     private val stack = ArrayList<String>()
     private var printed = 0
@@ -93,7 +96,11 @@ private class Session {
 
     fun value(v: Value): String = when (v) {
         is RecordValue -> record(v.record)
-        is Field -> "${value(v.of)}.${v.name}${if (v.derived) " (derived)" else ""}"
+        is Field -> {
+            val owner = value(v.of)
+            // A name that holds spaces, such as "a Payment of this", needs brackets before a field name.
+            "${if (v.of is RecordValue && ' ' in owner) "($owner)" else owner}.${v.name}${if (v.derived) " (derived)" else ""}"
+        }
         is DerivedValue -> "${value(v.field.of)}.${v.field.name} (= ${value(v.definition)})"
         is Literal -> if (v.kind == "text") "\"${v.text}\"" else v.text
         is Count -> "count(${collectionInline(v.collection)})"
@@ -108,6 +115,7 @@ private class Session {
     private fun record(r: RecordRef): String = when (r) {
         is Subject -> "this"
         // An index that reaches past every collection entered means the part was printed without its host.
+        is Placeholder -> names(r)
         is Element -> stack.getOrNull(stack.size - 1 - r.up) ?: "^${r.up}"
     }
 
