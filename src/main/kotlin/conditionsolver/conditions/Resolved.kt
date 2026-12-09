@@ -1,0 +1,121 @@
+package conditionsolver.conditions
+
+import velle.VType
+
+/*
+ * Resolved conditions: the result of looking up every name in a Velle condition exactly once and
+ * storing the answer. Two spellings of the same idea resolve to objects that are equal.
+ */
+
+/** A record that a condition talks about. */
+sealed interface RecordRef {
+    val shape: String
+}
+
+/** The record that the refinement, rule, or prohibition is defined over (`this`). */
+data class Subject(override val shape: String) : RecordRef
+
+/**
+ * One element of a collection. The [id] counts elements depth-first from 1 inside each top-level
+ * condition, so two spellings with the same structure number their elements the same way.
+ */
+data class Element(val id: Int, override val shape: String) : RecordRef
+
+sealed interface Condition
+data object Always : Condition
+data object Never : Condition
+
+/** Every part holds. The parts are flattened, so none of them is an [And]. */
+data class And(val parts: List<Condition>) : Condition
+
+/** At least one part holds. The parts are flattened, so none of them is an [Or]. */
+data class Or(val parts: List<Condition>) : Condition
+data class Not(val inner: Condition) : Condition
+data class Compare(val op: CompareOp, val left: Value, val right: Value) : Condition
+
+/** The value is present (`x is some`). `x is none` is `Not(Present(x))`. */
+data class Present(val value: Value) : Condition
+
+/** The record is a member of the named refinement (`x is Overdue`, or a bare `Overdue`). */
+data class InRefinement(val record: Value, val name: String) : Condition
+data class AtLeast(val n: Long, val collection: Collection) : Condition
+data class AtMost(val n: Long, val collection: Collection) : Condition
+
+/** The record is in the refinement [name], whose definition, re-anchored on [record], is [definition]. */
+data class Defined(val record: Value, val name: String, val definition: Condition) : Condition
+
+/** A boolean derived property that holds, with its definition re-anchored. */
+data class DerivedHolds(val field: Field, val definition: Condition) : Condition
+
+/** A part of the condition that this layer cannot resolve, kept with its original text. */
+data class UnresolvedCondition(val written: String, val why: String) : Condition
+
+enum class CompareOp(val symbol: String) {
+    EQ("=="), NE("!="), LT("<"), LE("<="), GT(">"), GE(">=");
+
+    /** The operator that holds exactly when this operator does not, for values that are present. */
+    fun negated(): CompareOp = when (this) {
+        EQ -> NE; NE -> EQ; LT -> GE; GE -> LT; LE -> GT; GT -> LE
+    }
+
+    /** The operator to use when the two sides swap places. */
+    fun mirrored(): CompareOp = when (this) {
+        EQ -> EQ; NE -> NE; LT -> GT; GT -> LT; LE -> GE; GE -> LE
+    }
+
+    companion object {
+        fun of(symbol: String): CompareOp? = entries.firstOrNull { it.symbol == symbol }
+    }
+}
+
+sealed interface Value
+
+/** A whole record, such as `this` or a collection element. */
+data class RecordValue(val record: RecordRef) : Value
+
+/** A field read from a record value. [owner] is the shape that the member belongs to. */
+data class Field(val of: Value, val owner: String, val name: String, val type: VType, val derived: Boolean) : Value
+
+/** The derived property [field], whose definition, re-anchored on the record the field is read from, is [definition]. */
+data class DerivedValue(val field: Field, val definition: Value) : Value
+
+/** A literal such as an integer, decimal, text, boolean, none, duration, or empty. */
+data class Literal(val kind: String, val text: String) : Value
+data class Count(val collection: Collection) : Value
+data class Sum(val collection: Collection, val field: String?) : Value
+data class Arithmetic(val op: String, val left: Value, val right: Value) : Value
+data class Call(val name: String, val args: List<Value>) : Value
+data object Now : Value
+data object Today : Value
+data class UnresolvedValue(val written: String, val why: String) : Value
+
+enum class Direction { FORWARD, BACKWARD }
+
+/**
+ * A relationship between two shapes, named by the field that declares the link.
+ * For BACKWARD, [declaredOn] holds the field that points at [target]; the related records are of
+ * [declaredOn]. For FORWARD, [declaredOn] holds a `many` field whose records are of [target].
+ * Example: `payments` on an Invoice is `Relationship("Payment", "invoice", "Invoice", BACKWARD, false)`.
+ */
+data class Relationship(
+    val declaredOn: String,
+    val field: String,
+    val target: String,
+    val direction: Direction,
+    val many: Boolean,
+) {
+    /** The shape of the records that the relationship leads to. */
+    val elementShape: String get() = if (direction == Direction.BACKWARD) declaredOn else target
+}
+
+/** A set of records, each of which is bound to [element] while the [where] condition is read. */
+data class Collection(val source: Source, val element: Element, val where: Condition?)
+
+sealed interface Source
+
+/** The records related to [from] through [relationship]. */
+data class Related(val from: Value, val relationship: Relationship) : Source
+
+/** Every record of a shape, with no link to any other record. */
+data class AllOf(val shape: String) : Source
+data class UnresolvedSource(val written: String, val why: String) : Source
