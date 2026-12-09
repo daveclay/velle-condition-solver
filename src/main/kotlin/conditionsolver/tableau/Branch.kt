@@ -54,7 +54,7 @@ internal class Clash(val sentences: List<String>) : RuntimeException(sentences.j
 internal class NeedsPresence(val field: Field) : RuntimeException(null, null, false, false)
 
 /** The branch grew past the node limit. */
-internal class LimitReached(why: String) : RuntimeException(why, null, false, false)
+internal class LimitReached(why: String, val rowCap: Boolean = false) : RuntimeException(why, null, false, false)
 
 /** Whether the field holds a single record, as `this.invoice` does, so that the tableau gives the record its own node. */
 internal fun holdsOneRecord(f: Field): Boolean = !f.derived && f.type !is VType.Coll && f.type.instanceShape() != null

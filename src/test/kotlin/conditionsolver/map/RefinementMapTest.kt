@@ -17,7 +17,7 @@ class RefinementMapTest {
           amount: decimal
           flagged: boolean
           n: integer
-          scaled: decimal = amount * 2
+          scaled: decimal = amount * n
         }
         shape Big = Item where amount > 100
         shape Huge = Item where amount > 1000
@@ -63,7 +63,7 @@ class RefinementMapTest {
         assertEquals(Relationship.NOT_SETTLED, p.relationship)
         println(p.description)
         assertTrue("not settled" in p.description, p.description)
-        // The graph treats the derived value as an unknown point that no stored field relates to, so no fact is known.
+        // The derived value is a product of two fields, which the linear reasoning cannot read, so the value is an unknown that no stored field relates to.
         assertEquals(4, Regex("is not settled").findAll(p.description).count(), p.description)
         assertTrue(listOf(p.both, p.aNotB, p.bNotA, p.neither).all { it.fact == Fact.NOT_SETTLED })
     }

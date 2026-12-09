@@ -51,6 +51,7 @@ class Tableau(
     private val nodeLimit: Int = 200,
     private val absentMembership: AbsentMembership = AbsentMembership.NOT_IN_ANY,
     val prohibitionUse: ProhibitionUse = ProhibitionUse.ALL,
+    private val rowCap: Int = ValueAnalysis.DEFAULT_ROW_CAP,
 ) {
     private val prohibitions = ProhibitionSet(conditions, prohibitionUse)
 
@@ -72,10 +73,11 @@ class Tableau(
      * also meets the prohibitions that the setting [prohibitionUse] allows, for the nodes whose shape the prohibitions are about.
      */
     fun canAllHold(subjectShape: String, parts: List<Condition>): Verdict {
-        val search = Search(conditions, nodeLimit, absentMembership, prohibitions)
+        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap)
         val verdict = search.run(subjectShape, parts)
         stats.questions++
         if (search.limitClosedBranches > 0) stats.questionsThatHitTheNodeLimit++
+        if (search.rowCapClosedBranches > 0) stats.questionsThatHitTheRowCap++
         if (verdict is Verdict.CouldNotTell) stats.couldNotTell++
         return verdict
     }
@@ -92,6 +94,9 @@ class Tableau(
 class TableauStats {
     var questions = 0
     var questionsThatHitTheNodeLimit = 0
+
+    /** The questions in which the elimination of unknowns grew past the row limit in at least one branch. */
+    var questionsThatHitTheRowCap = 0
     var couldNotTell = 0
 }
 
@@ -106,6 +111,7 @@ private class Search(
     private val nodeLimit: Int,
     private val reading: AbsentMembership,
     private val prohibitions: ProhibitionSet,
+    private val rowCap: Int,
 ) {
     private var lastClash: Clash? = null
     private var limit: String? = null
@@ -113,6 +119,10 @@ private class Search(
 
     /** The number of branches that were closed because a branch grew past the node limit. */
     var limitClosedBranches = 0
+        private set
+
+    /** The number of branches that were closed because the comparisons needed more inequalities than the row limit allows. */
+    var rowCapClosedBranches = 0
         private set
 
     /** The numbers of the prohibitions that were named in the clash of any branch that closed. */
@@ -129,7 +139,7 @@ private class Search(
 
     private fun limited(l: LimitReached) {
         limit = l.message
-        limitClosedBranches++
+        if (l.rowCap) rowCapClosedBranches++ else limitClosedBranches++
     }
 
     fun run(subjectShape: String, parts: List<Condition>): Verdict {
@@ -248,9 +258,12 @@ private class Search(
             // rules with alternatives open further branches. Without prohibitions the check waits until the branch is saturated.
             if (prohibitions.usable.isNotEmpty()) {
                 try {
-                    ValueAnalysis(b).check()
+                    ValueAnalysis(b, rowCap).check()
                 } catch (c: Clash) {
                     clashed(c, b)
+                    return null
+                } catch (l: LimitReached) {
+                    limited(l)
                     return null
                 }
             }
@@ -264,9 +277,12 @@ private class Search(
             val alternatives = choice ?: run {
                 // The branch is saturated. Before the branch counts as finished, the comparisons in the branch must be able to hold together.
                 try {
-                    ValueAnalysis(b).check()
+                    ValueAnalysis(b, rowCap).check()
                 } catch (c: Clash) {
                     clashed(c, b)
+                    return null
+                } catch (l: LimitReached) {
+                    limited(l)
                     return null
                 }
                 return b
@@ -469,8 +485,8 @@ private class Search(
     // ── The answer ──────────────────────────────────────────────────────────
 
     private fun finish(b: Branch): Verdict {
-        val values = ValueAnalysis(b)
-        val opaque = b.entries().map { it.second.cond }.filter { isOpaque(b, values, it) }.map { b.say(it) }.distinct()
+        val values = ValueAnalysis(b, rowCap)
+        val opaque = (b.entries().map { it.second.cond }.filter { isOpaque(b, values, it) }.map { b.say(it) } + values.limitations()).distinct()
         val sketch = b.sketch()
         return if (opaque.isEmpty()) Verdict.Possible(sketch) else Verdict.NoClashFound(sketch, opaque)
     }

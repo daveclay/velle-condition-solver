@@ -1,6 +1,6 @@
 # Refinement map: enrollment
 
-The map took 1 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 2 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
 ## Student
 
@@ -42,7 +42,7 @@ Course has 2 refinements. 1 pair is not settled.
 
 | A | B | relationship | evidence |
 |---|---|---|---|
-| ShortCourse | EarlyCourse | Not settled: whether ShortCourse and EarlyCourse can overlap is not settled; whether ShortCourse is always an EarlyCourse is not settled; whether EarlyCourse is always a ShortCourse is not settled; whether a record can be in neither is not settled. | Not settled, ShortCourse and EarlyCourse together: no clash found, but the tableau did not reason about: this.term < 4 weeks; this.startsAt < "09:00"<br>Not settled, ShortCourse outside EarlyCourse: no clash found, but the tableau did not reason about: this.term < 4 weeks; not this.startsAt < "09:00"<br>Not settled, EarlyCourse outside ShortCourse: no clash found, but the tableau did not reason about: this.startsAt < "09:00"; this.term >= 4 weeks<br>Not settled, outside both: no clash found, but the tableau did not reason about: this.term >= 4 weeks; not this.startsAt < "09:00" |
+| ShortCourse | EarlyCourse | Not settled: whether ShortCourse and EarlyCourse can overlap is not settled; whether ShortCourse is always an EarlyCourse is not settled; whether EarlyCourse is always a ShortCourse is not settled; whether a record can be in neither is not settled. | Not settled, ShortCourse and EarlyCourse together: no clash found, but the tableau did not reason about: this.startsAt < "09:00"<br>Not settled, ShortCourse outside EarlyCourse: no clash found, but the tableau did not reason about: not this.startsAt < "09:00"<br>Not settled, EarlyCourse outside ShortCourse: no clash found, but the tableau did not reason about: this.startsAt < "09:00"<br>Not settled, outside both: no clash found, but the tableau did not reason about: not this.startsAt < "09:00" |
 
 ### Diagram
 
