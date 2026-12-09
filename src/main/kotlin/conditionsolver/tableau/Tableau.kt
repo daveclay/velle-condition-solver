@@ -52,8 +52,14 @@ class Tableau(
     private val absentMembership: AbsentMembership = AbsentMembership.NOT_IN_ANY,
     val prohibitionUse: ProhibitionUse = ProhibitionUse.ALL,
     private val rowCap: Int = ValueAnalysis.DEFAULT_ROW_CAP,
+    /** Whether the tableau adds background facts about the sums that a comparison reads. See [CollectionFacts]. */
+    useSumFacts: Boolean = true,
 ) {
     private val prohibitions = ProhibitionSet(conditions, prohibitionUse)
+
+    /** Answers the small side questions that give the limits on the elements of a summed collection, and remembers the answers. */
+    private val bounds: CollectionBounds? =
+        if (useSumFacts) CollectionBounds(conditions, prohibitions) { shape, parts -> sideQuestion(shape, parts) } else null
 
     /** How often the search hit a limit, over every question that this tableau has answered so far. */
     val stats = TableauStats()
@@ -73,7 +79,7 @@ class Tableau(
      * also meets the prohibitions that the setting [prohibitionUse] allows, for the nodes whose shape the prohibitions are about.
      */
     fun canAllHold(subjectShape: String, parts: List<Condition>): Verdict {
-        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap)
+        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds)
         val verdict = search.run(subjectShape, parts)
         stats.questions++
         if (search.limitClosedBranches > 0) stats.questionsThatHitTheNodeLimit++
@@ -83,6 +89,12 @@ class Tableau(
     }
 
     fun canHold(subjectShape: String, condition: Condition): Verdict = canAllHold(subjectShape, listOf(condition))
+
+    /** One side question: the search is the same as for a main question, but the question is not counted in [stats]. */
+    private fun sideQuestion(shape: String, parts: List<Condition>): Verdict {
+        stats.sideQuestions++
+        return Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds).run(shape, parts)
+    }
 }
 
 /**
@@ -98,6 +110,9 @@ class TableauStats {
     /** The questions in which the elimination of unknowns grew past the row limit in at least one branch. */
     var questionsThatHitTheRowCap = 0
     var couldNotTell = 0
+
+    /** The side questions that were asked to find the limits on the elements of a summed collection. */
+    var sideQuestions = 0
 }
 
 private class GiveUp(why: String) : RuntimeException(why, null, false, false)
@@ -112,6 +127,7 @@ private class Search(
     private val reading: AbsentMembership,
     private val prohibitions: ProhibitionSet,
     private val rowCap: Int,
+    private val bounds: CollectionBounds?,
 ) {
     private var lastClash: Clash? = null
     private var limit: String? = null
@@ -143,7 +159,7 @@ private class Search(
     }
 
     fun run(subjectShape: String, parts: List<Condition>): Verdict {
-        val start = Branch(conditions, nodeLimit, subjectShape, reading, prohibitions)
+        val start = Branch(conditions, nodeLimit, subjectShape, reading, prohibitions, bounds)
         val found = try {
             explore(start) { b ->
                 parts.forEachIndexed { i, part ->
@@ -486,9 +502,12 @@ private class Search(
 
     private fun finish(b: Branch): Verdict {
         val values = ValueAnalysis(b, rowCap)
-        val opaque = (b.entries().map { it.second.cond }.filter { isOpaque(b, values, it) }.map { b.say(it) } + values.limitations()).distinct()
+        val everything = b.entries().map { it.second.cond }
+        val blockers = everything.filter { isOpaque(b, values, it) }.map { Blocker(it, b.say(it)) }
+        val limitations = values.limitations()
+        val opaque = (blockers.map { it.said } + limitations).distinct()
         val sketch = b.sketch()
-        return if (opaque.isEmpty()) Verdict.Possible(sketch) else Verdict.NoClashFound(sketch, opaque)
+        return if (opaque.isEmpty()) Verdict.Possible(sketch) else Verdict.NoClashFound(sketch, opaque, blockers, everything, limitations)
     }
 
     /**

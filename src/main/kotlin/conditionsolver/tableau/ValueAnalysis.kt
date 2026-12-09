@@ -26,8 +26,12 @@ import java.util.TreeMap
  * elimination (see FourierMotzkin.kt) then decides whether the inequalities can hold together.
  */
 
-/** One fact that the linear reasoning uses: a comparison of the branch, or a background fact such as "a count is never negative". */
-private class Fact(val entry: Entry?, val note: String?, val rows: List<Row>)
+/**
+ * One fact that the linear reasoning uses: a comparison of the branch, or a background fact such as "a count is never
+ * negative". A background fact has a [note] that says in words what the fact is. A background fact may also cite one
+ * [entry] of the branch that the fact depends on, and the numbers of the [prohibitions] that the fact was derived from.
+ */
+internal class Fact(val entry: Entry?, val note: String?, val rows: List<Row>, val prohibitions: List<Int> = emptyList())
 
 /** The answer of the linear reasoning for one branch. */
 private class Analysis(
@@ -185,24 +189,8 @@ internal class ValueAnalysis(private val b: Branch, private val rowCap: Int = DE
                 }
             }
         }
-        // Background facts about the counts that appear in the comparisons.
-        val counts = index.keys.filter { it.value is Count }
-        for (a in counts) {
-            val i = facts.size
-            facts.add(Fact(null, "a count is never negative", listOf(row(Lin(Kind.NUM, Rational.ZERO, mapOf(a to Rational.ONE)), false, i))))
-        }
-        for (e in entries) {
-            val (n, collection, atLeast) = when (val c = e.cond) {
-                is AtLeast -> Triple(c.n, c.collection, true)
-                is AtMost -> Triple(c.n, c.collection, false)
-                else -> continue
-            }
-            val a = index.keys.firstOrNull { it.value == Count(collection) } ?: continue
-            val i = facts.size
-            val count = Lin(Kind.NUM, Rational.ZERO, mapOf(a to Rational.ONE))
-            val bound = Lin(Kind.NUM, Rational.of(n), emptyMap())
-            facts.add(Fact(e, null, listOf(row(if (atLeast) count - bound else bound - count, false, i))))
-        }
+        // Background facts about the counts and sums that appear in the comparisons.
+        CollectionFacts(b, entries, linearizer).addTo(facts, { index.keys.toList() }, ::row)
 
         // The rows for both sides of each `!=` are made before the unknowns are listed, because a `!=` may mention an unknown that nothing else does.
         val checked = disequalities.take(MAX_SPLITS)
@@ -270,32 +258,36 @@ internal class ValueAnalysis(private val b: Branch, private val rowCap: Int = DE
 
     private fun explain(a: Analysis, core: Set<Int>): Clash {
         val facts = core.sorted().map { a.facts[it] }
-        val shown = facts.filter { it.entry != null }
-        val background = facts.any { it.entry == null }
+        val shown = facts.filter { it.entry != null }.map { it.entry!! }.distinct()
+        val notes = facts.mapNotNull { it.note }.distinct()
+        facts.forEach { b.involved.addAll(it.prohibitions) }
         simpleBounds(a, facts)?.let { return Clash(listOf(it)) }
 
         val namer = DerivedNamer()
         val parts = shown.map {
-            val cond: Condition = namer.condition(it.entry!!.cond)
-            "${b.say(cond)}${b.tail(it.entry)}"
+            val cond: Condition = namer.condition(it.cond)
+            "${b.say(cond)}${b.tail(it)}"
         }
         val said = names(parts)
         val defined = namer.definitions.entries.joinToString(" and ") { (f, d) -> "${b.say(f)} = ${b.say(d)}" }
-        val subject = if (background) "$said, together with the fact that a count is never negative," else said
-        val withDefinitions = if (defined.isEmpty()) subject else "$subject, where $defined,"
+        val extras = listOfNotNull(
+            if (notes.isNotEmpty()) "together with ${names(notes.map { "the fact that $it" })}" else null,
+            if (defined.isNotEmpty()) "where $defined" else null,
+        )
+        val subject = (listOf(said) + extras).joinToString(", ")
         val unequal = facts.any { f -> f.entry != null && (f.entry.cond as? Compare)?.op == CompareOp.NE }
         val ending = when {
-            parts.size == 1 && !background && unequal -> "cannot hold, because both sides are the same value"
-            parts.size == 1 && !background -> "cannot hold, because the comparison is false whatever the values are"
+            parts.size == 1 && notes.isEmpty() && unequal -> "cannot hold, because both sides are the same value"
+            parts.size == 1 && notes.isEmpty() -> "cannot hold, because the comparison is false whatever the values are"
             unequal -> "cannot hold together, because a != needs its two sides to differ and the other comparisons force them to be equal"
             else -> "cannot hold together"
         }
-        return Clash(listOf("$withDefinitions $ending."))
+        return Clash(listOf(if (extras.isEmpty()) "$subject $ending." else "$subject, $ending."))
     }
 
     /** The common case of one lower limit and one upper limit on a single value, which has a short sentence of its own. */
     private fun simpleBounds(a: Analysis, facts: List<Fact>): String? {
-        if (facts.size != 2 || facts.any { it.entry == null || it.rows.size != 1 || it.rows[0].coefs.size != 1 }) return null
+        if (facts.size != 2 || facts.any { it.entry == null || it.note != null || it.rows.size != 1 || it.rows[0].coefs.size != 1 }) return null
         val (x, y) = facts.map { it.rows[0] }
         val v = x.coefs.keys.single()
         if (y.coefs.keys.single() != v || x.coefs.getValue(v).signum() == y.coefs.getValue(v).signum()) return null

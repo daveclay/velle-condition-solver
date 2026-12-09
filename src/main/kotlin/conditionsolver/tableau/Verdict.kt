@@ -17,11 +17,23 @@ sealed interface Verdict {
      * A branch finished with no clash, but the branch holds atoms this version cannot reason about
      * (value comparisons, sums, unresolved parts). Those might still conflict.
      */
-    data class NoClashFound(val sketch: Sketch, val opaque: List<String>) : Verdict
+    data class NoClashFound(
+        val sketch: Sketch,
+        val opaque: List<String>,
+        /** The conditions of the branch that the tableau does not reason about exactly, each with its sentence. */
+        val blockers: List<Blocker> = emptyList(),
+        /** Every condition in the labels of the branch, so that a report can see which collections the branch reads. */
+        val branch: List<conditionsolver.conditions.Condition> = emptyList(),
+        /** The reasons, other than a condition, why the branch is not called possible. */
+        val limitations: List<String> = emptyList(),
+    ) : Verdict
 
     /** The node limit was reached. */
     data class CouldNotTell(val why: String) : Verdict
 }
+
+/** A condition that the tableau does not reason about exactly, with the sentence that says it. */
+data class Blocker(val condition: conditionsolver.conditions.Condition, val said: String)
 
 /** A small world of placeholder records that meets a condition, as far as the tableau can tell. */
 data class Sketch(val nodes: List<SketchNode>, val edges: List<SketchEdge>) {

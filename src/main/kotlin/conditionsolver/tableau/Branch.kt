@@ -85,6 +85,8 @@ internal class Branch private constructor(
     private val nodeLimit: Int,
     private val reading: AbsentMembership,
     private val prohibitions: ProhibitionSet,
+    /** The source of the limits on the elements of a summed collection, or null when the tableau does not use such limits. */
+    val bounds: CollectionBounds?,
 ) {
     private var nextId = 0
     private var nextSeq = 0
@@ -122,14 +124,21 @@ internal class Branch private constructor(
     /** The pairs `(node, prohibition number)` for which the negated prohibition has already been added to the node. */
     private val appliedProhibitions = HashSet<Pair<Int, Int>>()
 
-    constructor(conditions: Conditions, nodeLimit: Int, subjectShape: String, reading: AbsentMembership, prohibitions: ProhibitionSet) : this(conditions, nodeLimit, reading, prohibitions) {
+    constructor(
+        conditions: Conditions,
+        nodeLimit: Int,
+        subjectShape: String,
+        reading: AbsentMembership,
+        prohibitions: ProhibitionSet,
+        bounds: CollectionBounds?,
+    ) : this(conditions, nodeLimit, reading, prohibitions, bounds) {
         newNode(subjectShape, "this", null, ordinal = false)
     }
 
     val root: Placeholder get() = placeholder(0)
 
     fun copy(): Branch {
-        val c = Branch(conditions, nodeLimit, reading, prohibitions)
+        val c = Branch(conditions, nodeLimit, reading, prohibitions, bounds)
         c.nextId = nextId
         c.nextSeq = nextSeq
         c.nodes.putAll(nodes)

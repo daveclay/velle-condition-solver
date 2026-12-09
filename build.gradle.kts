@@ -12,6 +12,9 @@ repositories {
 dependencies {
     // Velle's parser and Model, built from ../velle by the composite build in settings.gradle.kts
     implementation("velle:compiler")
+    // The `Money` extension type library (a ServiceLoader type registration, no checking code). Without the library, the Model reads
+    // every `Money` field as an unknown type, and the tableau cannot read the amounts in the billing example.
+    runtimeOnly("velle:finance")
     testImplementation(kotlin("test"))
 }
 

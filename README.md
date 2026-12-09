@@ -95,8 +95,8 @@ The answer is one of four verdicts:
   impossible. The verdict lists those facts.
 - `CouldNotTell`: the search grew past the node limit (200 nodes in a branch by default), past the limit on branches, or past the row limit of the linear reasoning (2000 inequalities by default).
 
-The limits of this version: the tableau does not reason about text beyond equality with a literal, and does not relate
-a sum over a collection to the elements of the collection. It does not look at the effects of rules, only at their conditions. Because the tableau never picks values, a
+The limits of this version: the tableau does not reason about text beyond equality with a literal, and relates a sum over
+a collection to the elements of the collection only through the facts described under "Facts about counts and sums". It does not look at the effects of rules, only at their conditions. Because the tableau never picks values, a
 `Possible` verdict says that no clash exists in the structure that the tableau understands, which is weaker
 than saying the condition is satisfiable.
 
@@ -235,10 +235,60 @@ set of facts. A derived value is printed by its name, and its definition is prin
 this.total (from part 1) and this.balance > 0 (from part 2), where this.balance = (this.total - this.paid), cannot hold
 together." The common case of one lower limit and one upper limit on a single value has a shorter sentence of its own.
 
-The limits of the linear reasoning: a sum over a collection is an unknown that nothing relates to the amounts of the
-elements, so the tableau does not know that `sum(payments, amount)` is not negative even when every payment must have a
-positive amount; a count is related to its collection only through "at least n" and "at most n"; text is compared only
+The limits of the linear reasoning: a count is related to its collection only through "at least n" and "at most n", and a
+sum is related to the elements only through the facts described next; two different collections of the same records (a
+filtered one and an unfiltered one) are not related to each other; text is compared only
 for equality with a literal; and times of day are ordered but have no arithmetic.
+
+### Facts about counts and sums
+
+The code is in `CollectionFacts.kt`, and the file is the one place where the tableau relates a count or a sum to the
+records of a collection. A collection is identified by its structure, so two atoms over equal collections talk about the
+same records. For each count that appears, the tableau adds the facts that the count is never negative and meets the "at
+least n" and "at most n" conditions of the branch. For each sum `S = sum(c, f)` that appears, the tableau adds facts that
+come from limits on the field `f` of the elements.
+
+**Finding the limits.** The class `CollectionBounds` asks the tableau small side questions: "can a record of the element
+shape, that meets the parts of the collection's `where` that read only the record's own fields, have `f <= v`?" When the
+answer is `Contradictory`, every element counted by the sum has `f > v`. The question has four forms (`f <= v` for a strict
+lower limit, `f < v` for a lower limit that may be met, and the two mirrored forms for upper limits). The numbers `v` are zero and
+the number literals that the prohibitions about the element shape, and the filter parts, compare with `f`. Whatever prohibitions
+the tableau uses (`ProhibitionUse`) also apply to the record in the side question, so a lower limit that comes from
+`never (Payment where amount <= 0)` exists under `OWN_FIELDS` and `ALL`, and not under `OFF`, while a lower limit that comes from
+a filter part such as `payments where amount > 0` exists under every setting. Leaving out a filter part that reads other records only
+makes the side question easier to answer "yes", so a `Contradictory` answer stays true for the real collection. The answers are
+remembered for each element shape, set of filter parts, and field. A side question that itself reads a sum would need more side
+questions, so while one side question is being answered no other is asked, and the nested sum gets no limits: the chain ends, and
+the facts are weaker but never false. `Tableau.stats.sideQuestions` counts the side questions.
+
+**Absent values.** An element whose field `f` is absent adds nothing to the sum. Neither the parser nor the Model says what
+`sum` does with an absent value, so this reading is an assumption of the tableau. When a limit was found for an optional
+field and the side questions cannot show that the field is present, a positive lower limit is replaced by zero (and a
+negative upper limit by zero), because an element without the field adds zero.
+
+**The facts.** With the lower limit `lo` and the upper limit `hi`, the tableau adds `S >= lo * count(c)` and
+`S <= hi * count(c)`, where `count(c)` is the count atom of the same collection (made when no comparison mentions the count).
+The facts are never strict, even when the limit is strict, because an empty collection adds up to exactly zero. Together the two
+facts say that an empty collection adds up to zero, so `count(payments) == 0` with `sum(payments, amount) > 0` is a clash when
+both limits are known. Strictness comes from the elements that the sketch holds: when the branch has `n` records that are
+known to be members of the collection (they meet the `where`), and that are known to be different from each other, for
+example the records that an "at least n" rule made, the tableau also adds `S - f(e_1) - ... - f(e_n) >= lo * (count - n)`
+and the matching upper fact. The comparisons that the branch holds about each `f(e_i)`, such as `f > 0` from a prohibition, then
+turn the result strict, so `count(payments) >= 1` with `sum(payments, amount) <= 0` is a clash when every amount must be above zero.
+The element facts are added only when the field is certainly present.
+
+**Only clashes.** The facts make `Contradictory` answers stronger. A comparison that reads a sum stays inexact, and the verdict
+stays `NoClashFound` instead of `Possible`: showing that a sum can reach a chosen value would need records whose amounts add up to
+the value and that also meet the filter and every other condition, which the tableau cannot check. The explanation of a clash
+names the fact, as in "sum(...) >= 0 * count(...), because every Payment has amount > 0 (prohibition 1)", or "(from the filter of the
+collection)" when the proof of the limit used no prohibition. The numbers of the prohibitions in the fact are added to the
+prohibitions that the `Contradictory` verdict lists.
+
+A later step can relate two collections of the same records, for example that `count(c where p) <= count(c)`, and `sum(c where
+p, f) <= sum(c, f)` when `f` is never negative. The place for those facts is `CollectionFacts.addTo`, and `CollectionBounds.sumBounds`
+tells when `f` is never negative.
+
+`Tableau` takes the parameter `useSumFacts` (true by default) so that the behaviour without the sum facts can be compared.
 
 `./gradlew run --args="--check <spec>"` asks the tableau about every refinement and every rule of a spec, and
 prints the verdict, with the explanation or the sketch, for each.
@@ -277,3 +327,19 @@ pairs with the tableau's explanation as evidence, a Mermaid diagram, and the emp
 maps every example, the program also writes `reports/map-index.md`, which lists each spec with its counts, and prints
 the time that each spec took. A comparison that involves a derived value or a sum is never exact, so a pair that depends on
 such a comparison usually stays not settled.
+
+### What blocks the pairs that are not settled
+
+`./gradlew run --args="--inventory [spec]"` maps every example spec with every prohibition in use, asks the open questions of each
+"not settled" pair again, and sorts each condition that the tableau does not reason about exactly into a category: (a) two
+collections over the same records related by filtering, (b) a count or a sum that needs a witness, (c) equality between records or
+texts, (d) a product, division, or remainder, (e) a comparison with `now` or `today` that cannot be read, and (f) something else,
+with a note of the kind of condition. The program writes `reports/unsettled-inventory.md`, with counts per spec, the pairs that
+a category alone blocks, two examples per category, and the category of every pair. The code is in `map/Inventory.kt`.
+
+### Build note: the Money type
+
+Several example specs (billing, for one) use the extension type `Money`, which Velle registers through a type library that is a module of
+its own, `velle:finance`. Without the library on the classpath, the Model reads every `Money` field as an unknown type, and the tableau
+cannot read the stored amounts. `build.gradle.kts` therefore adds `runtimeOnly("velle:finance")`. The library holds the type and no checking code.
+
