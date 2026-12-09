@@ -175,7 +175,16 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
                 is Needs -> return split(step.branch, step.field) { search(it) }
                 Failed -> return null
             }
-            val alternatives = choice ?: return b
+            val alternatives = choice ?: run {
+                // The branch is saturated. Before the branch counts as finished, the comparisons in the branch must be able to hold together.
+                try {
+                    ValueAnalysis(b).check()
+                } catch (c: Clash) {
+                    lastClash = c
+                    return null
+                }
+                return b
+            }
             for (alternative in alternatives) explore(b, alternative)?.let { return it }
             return null
         }
@@ -374,17 +383,20 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
     // ── The answer ──────────────────────────────────────────────────────────
 
     private fun finish(b: Branch): Verdict {
-        val opaque = b.entries().map { it.second.cond }.filter { isOpaque(b, it) }.map { b.say(it) }.distinct()
+        val values = ValueAnalysis(b)
+        val opaque = b.entries().map { it.second.cond }.filter { isOpaque(b, values, it) }.map { b.say(it) }.distinct()
         val sketch = b.sketch()
         return if (opaque.isEmpty()) Verdict.Possible(sketch) else Verdict.NoClashFound(sketch, opaque)
     }
 
     /**
-     * Whether the tableau cannot reason about the condition. The tableau understands only refinement names and
-     * comparisons of a field with `true` or `false`, and whether an optional record field is present. A collection rule is also opaque when the tableau could not
-     * read the source of the collection.
+     * Whether the tableau cannot reason about the condition exactly. The tableau understands refinement names,
+     * comparisons of a field with `true` or `false`, whether an optional record field is present, and the comparisons
+     * that [ValueAnalysis.isExactCompare] accepts. A collection rule is also opaque when the tableau could not
+     * read the source of the collection. A comparison under a `not` stays opaque, because the tableau adds no
+     * edges for a negated comparison.
      */
-    private fun isOpaque(b: Branch, c: Condition): Boolean = when {
+    private fun isOpaque(b: Branch, values: ValueAnalysis, c: Condition): Boolean = when {
         // A collection held by an absent record is empty, so the collection rule is met and is not opaque.
         c is AtLeast -> b.resolveSource(c.collection, create = false) == null && !b.isAbsentSource(c.collection)
         c is AtMost -> b.resolveSource(c.collection, create = false) == null && !b.isAbsentSource(c.collection)
@@ -395,11 +407,15 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
             val atom = if (c is Not) c.inner else c
             when (atom) {
                 is InRefinement -> false
-                is Compare -> !((atom.left as? Literal)?.kind == "boolean" || (atom.right as? Literal)?.kind == "boolean")
+                is Present -> !values.isExactPresence(atom.value)
+                is Compare -> !(isBooleanTest(atom) || (c !is Not && values.isExactCompare(atom)))
                 else -> true
             }
         }
     }
+
+    private fun isBooleanTest(c: Compare) =
+        (c.left as? Literal)?.kind == "boolean" || (c.right as? Literal)?.kind == "boolean"
 
     private companion object {
         const val MAX_BRANCHES = 5000

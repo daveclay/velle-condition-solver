@@ -97,14 +97,6 @@ class TableauTest {
     }
 
     @Test
-    fun `value comparisons are opaque in this version`() {
-        val verdict = assertIs<Verdict.NoClashFound>(probe("Payment", "amount > 5 and amount < 3"))
-        assertEquals(2, verdict.opaque.size)
-        assertTrue(verdict.opaque.any { "> 5" in it })
-        assertTrue(verdict.opaque.any { "< 3" in it })
-    }
-
-    @Test
     fun `a flag cannot be both true and false`() {
         assertIs<Verdict.Contradictory>(probe("Thing", "flag and not flag"))
     }
@@ -187,5 +179,7 @@ class TableauTest {
         println("Sweep over ${specs.size} specs: $counts")
         if (skipped.isNotEmpty()) println("Specs that did not load: $skipped")
         contradictions.forEach { println("CONTRADICTORY: $it") }
+        // A spec under velle/examples is expected to have no contradictory refinement or rule, so a Contradictory verdict is a bug in the reasoner.
+        assertTrue(contradictions.isEmpty(), contradictions.joinToString("\n"))
     }
 }

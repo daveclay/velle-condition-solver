@@ -81,23 +81,76 @@ is met, and any other condition that reads through the absent record is kept as 
 reason about. A written `mentor is some` or `mentor is none` makes the same decision, so the opposite choice clashes.
 
 A branch closes with a clash when a condition and its opposite are both in one label, when a comparison and its
-negated form are both there, when one field must equal two different literals, when `never` is required, or when
-more different records qualify for a collection than the collection allows.
+negated form are both there, when one field must equal two different literals, when `never` is required, when
+the comparisons of the branch cannot hold together (see "The value graph" below), or when more different records
+qualify for a collection than the collection allows.
 
 The answer is one of four verdicts:
 
 - `Contradictory`: every branch clashed. The verdict carries the explanation of the last clash.
-- `Possible`: a branch finished, and the branch held only facts that the tableau understands. The verdict carries the sketch.
-- `NoClashFound`: a branch finished, but the branch holds facts that the tableau does not understand, such as
-  `amount > 5`, sums, and unresolved parts. The tableau stores those facts without reasoning about them, so
-  `amount > 5 and amount < 3` is reported as `NoClashFound`. The verdict lists those facts.
+- `Possible`: a branch finished, and the branch held only facts that the tableau understands exactly. The verdict carries the sketch.
+- `NoClashFound`: a branch finished, but the branch holds facts that the tableau does not understand exactly, such as
+  comparisons that involve derived values, sums, or function calls, and unresolved parts. The tableau stores those
+  facts, and still uses the comparisons among them to look for clashes, but hidden facts could still make the branch
+  impossible. The verdict lists those facts.
 - `CouldNotTell`: the search grew past the node limit (200 nodes in a branch by default) or past the limit on branches.
 
-The limits of this version: the tableau does not compare numbers, dates, or sums with one another, only
-true and false values and refinement names. The tableau does not reason about optional fields that may be missing.
-It does not look at the effects of rules, only at their conditions. Because the tableau never picks values, a
+The limits of this version: the tableau does not reason about text beyond equality with a literal, and does not reason
+about sums. It does not look at the effects of rules, only at their conditions. Because the tableau never picks values, a
 `Possible` verdict says that no clash exists in the structure that the tableau understands, which is weaker
 than saying the condition is satisfiable.
+
+### The value graph
+
+Once a branch has no rule left to apply, and again after every merge of two placeholders, the tableau reads the
+comparisons that the branch holds and asks whether the comparisons can all be true. The tableau never picks a number.
+Instead, the tableau draws a graph of how values relate to each other. Each point of the graph is a value that a
+comparison uses as a whole, such as `this.balance`, and two comparisons that mention the same value, for example the
+same field of a merged placeholder, share one point. A number written in a comparison is not a point. A special point
+named ZERO stands for 0, and the number 5 is "ZERO plus 5".
+
+An arrow from `a` to `b` with a bound `c` says "a is at most b plus c". The comparison `a <= b` gives the arrow
+from `a` to `b` with the bound 0, and `a < b` gives the same arrow marked strict, which means "less than" in place of
+"at most". The comparison `a > 5` means "ZERO plus 5 is below a", which is an arrow from ZERO to `a` with the bound
+-5, strict. A comparison `a == b` gives one arrow in each direction. A value plus or minus a written number, such as
+`a + 2`, is the point `a` with an offset of 2. Any other arithmetic, such as `a * b`, is a point of its own that the
+graph cannot look inside. When both sides of a strict arrow are whole numbers (a field declared `integer`, a count, or a
+whole-number literal), the tableau tightens "less than" to "at most one less", which is why `n > 5 and n < 6` clashes
+for an integer and not for a decimal. A count is never negative, so every count point gets an arrow from ZERO.
+
+The tableau follows every chain of arrows and adds up the bounds (the tableau uses the Floyd-Warshall method, and keeps
+the chain behind every total). A chain that leads back to its start with a total below zero, or with a total of exactly
+zero and at least one strict arrow, makes a value smaller than itself, so the comparisons are contradictory. The
+explanation names the comparisons on the chain, and where they came from. A comparison `a != b` clashes when the
+arrows force `a` and `b` to be equal.
+
+Absent values come first. Velle's logic has two values: an ordered comparison (`<`, `<=`, `>`, `>=`) holds only when both
+sides are present, and `==` does not hold between an absent value and a present one, but `!=` does. Therefore:
+
+- An ordered comparison adds its arrow even when a side is optional, because the comparison can hold only when both
+  sides are present. The same comparison also forces both sides to be present.
+- An equality adds its arrows only when one side is known to be present (a literal, a required value, or a value that
+  another comparison forces to be present). Two optional values that nothing else forces to be present might both be
+  absent, and two absent values are equal, so the tableau does not link them.
+- A `!=` takes part in a clash only when both sides are known to be present, because `!=` holds on an absent value.
+  So `a <= b and b <= a and a != b` clashes even when `a` is optional: the two ordered comparisons force `a` to be
+  present, and present values that are at most each other are equal. The comparison `a != b` alone does not clash.
+- A value that must be absent (`bonus is none`) clashes with an ordered comparison on the value, and with an equality
+  against a present value.
+- A comparison under a `not`, which the resolver keeps when a side may be absent, adds no arrows.
+
+A comparison is exact, so that a branch can be `Possible`, only when both sides are stored fields that are not derived,
+number literals, `today`, `now`, or such a field plus or minus a number literal, and when an equality does not
+compare two values that might both be absent. A comparison with a sum, a count, a derived value, a function call, or
+other arithmetic still feeds the graph, since the clashes the graph finds are sound, but the comparison stays in the
+list of facts that the tableau does not understand exactly: a hidden fact, such as how a balance relates to the total
+and the payments, could still make the branch impossible.
+
+The limits of the value graph: dates, times, and durations are ordered as whole points with no offsets, so a comparison
+of a date with a literal, or with `today - 2 days`, is not understood. The tableau handles arithmetic only as a value
+plus or minus a written number, so `a + b < c` is a point of its own. A derived value is a point that the graph
+treats as unknown, and the tableau does not use the definition of the derived value to relate the point to other
+points. Text is compared only for equality with a literal.
 
 `./gradlew run --args="--check <spec>"` asks the tableau about every refinement and every rule of a spec, and
 prints the verdict, with the explanation or the sketch, for each.
