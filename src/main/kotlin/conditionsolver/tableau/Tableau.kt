@@ -23,6 +23,17 @@ import conditionsolver.conditions.Related
 import conditionsolver.conditions.negate
 
 /**
+ * The two readings of a membership test on an absent record, as described in TODO.md.
+ */
+enum class AbsentMembership {
+    /** Reading 1: an absent record is in no refinement, so `x is R` is false and `not (x is R)` is true. */
+    NOT_IN_ANY,
+
+    /** Reading 2: a membership test on an absent record fails whichever way the test is written. */
+    FAILS_EITHER_WAY,
+}
+
+/**
  * Decides whether a condition can hold, by trying to sketch a small world of placeholder records that meets
  * the condition. The tableau never chooses a real field value. When every attempt runs into a clash, the
  * condition is contradictory, and the tableau says why.
@@ -32,13 +43,18 @@ import conditionsolver.conditions.negate
  * A field that holds a required record, such as `this.invoice`, always leads to a record. A field that holds an
  * optional record may be absent, so the first time a condition reads the field the tableau splits the branch into
  * a case where the field is present and a case where the field is absent. A record that is absent is in no
- * refinement, and a collection that belongs to an absent record is empty.
+ * refinement, and a collection that belongs to an absent record is empty. The parameter [absentMembership] chooses
+ * what a membership test means for an absent record. Nothing else depends on the choice.
  */
-class Tableau(private val conditions: Conditions, private val nodeLimit: Int = 200) {
+class Tableau(
+    private val conditions: Conditions,
+    private val nodeLimit: Int = 200,
+    private val absentMembership: AbsentMembership = AbsentMembership.NOT_IN_ANY,
+) {
 
     /** Can one record of [subjectShape] meet every one of [parts] (each written over `this`)? */
     fun canAllHold(subjectShape: String, parts: List<Condition>): Verdict =
-        Search(conditions, nodeLimit).run(subjectShape, parts)
+        Search(conditions, nodeLimit, absentMembership).run(subjectShape, parts)
 
     fun canHold(subjectShape: String, condition: Condition): Verdict = canAllHold(subjectShape, listOf(condition))
 }
@@ -49,13 +65,13 @@ private class GiveUp(why: String) : RuntimeException(why, null, false, false)
 private typealias Alternative = (Branch) -> Unit
 
 /** One run of the search for one question. The run keeps the clash of the last branch that closed. */
-private class Search(private val conditions: Conditions, private val nodeLimit: Int) {
+private class Search(private val conditions: Conditions, private val nodeLimit: Int, private val reading: AbsentMembership) {
     private var lastClash: Clash? = null
     private var limit: String? = null
     private var branches = 0
 
     fun run(subjectShape: String, parts: List<Condition>): Verdict {
-        val start = Branch(conditions, nodeLimit, subjectShape)
+        val start = Branch(conditions, nodeLimit, subjectShape, reading)
         val found = try {
             explore(start) { b ->
                 parts.forEachIndexed { i, part ->
@@ -197,8 +213,11 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
     private fun defined(b: Branch, node: Int, e: Entry, record: conditionsolver.conditions.Value, name: String, definition: Condition, holds: Boolean) {
         val named = b.canonicalValue(record, create = true)
         if (b.isAbsentRecord(named)) {
-            // A record that is absent is in no refinement. A requirement to be in one clashes, and a requirement not to be in one is met.
-            if (holds) throw b.absentClash("must be ${if (name.first() in "AEIOUaeiou") "an" else "a"} $name", named, e)
+            // A requirement to be in a refinement clashes for an absent record. A requirement not to be in one is met
+            // under reading 1 and clashes under reading 2.
+            val article = if (name.first() in "AEIOUaeiou") "an" else "a"
+            if (holds) throw b.absentClash("must be $article $name", named, e)
+            if (b.failsEitherWay) throw b.absentClash("must not be $article $name", named, e)
             return
         }
         val at = (named as? RecordValue)?.record?.let { (it as? Placeholder)?.id } ?: node
@@ -223,6 +242,7 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
             // The property of an absent record has no value, so the property cannot hold. That the property is false
             // is not certain either, so the tableau keeps the comparison as an atom that it does not reason about.
             if (holds) throw b.absentClash("must have the property $field", owner, e)
+            if (b.failsEitherWay) throw b.absentClash("must not have the property $field", owner, e)
             b.add(node, Compare(CompareOp.EQ, c.field, Literal("boolean", "false")), "the derived property $field", listOf(e))
             return
         }

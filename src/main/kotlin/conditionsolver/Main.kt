@@ -16,6 +16,10 @@ import java.io.File
 fun main(arguments: Array<String>) {
     val expand = "--expand" in arguments
     val check = "--check" in arguments
+    if ("--compare-readings" in arguments) {
+        compareReadings(arguments.firstOrNull { !it.startsWith("--") })
+        return
+    }
     val specPath = arguments.firstOrNull { !it.startsWith("--") } ?: "src/test.velle"
     val conditions = Conditions(loadModel(File(specPath)))
     if (check) {

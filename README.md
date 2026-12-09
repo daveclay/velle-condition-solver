@@ -101,3 +101,14 @@ than saying the condition is satisfiable.
 
 `./gradlew run --args="--check <spec>"` asks the tableau about every refinement and every rule of a spec, and
 prints the verdict, with the explanation or the sketch, for each.
+
+## Comparing the two readings of a membership test on an absent record
+
+`TODO.md` describes two readings of `x is R` when the record `x` is absent. The `Tableau` takes a parameter,
+`absentMembership`, that chooses between them: `NOT_IN_ANY` is reading 1 (the default), and `FAILS_EITHER_WAY` is
+reading 2. `./gradlew run --args="--compare-readings"` asks, for every refinement and rule that has one base shape and
+a membership test on an optional record path, whether a record with that path absent can meet the condition under each
+reading. The flag accepts one spec path, or no path to mean every spec under `../velle/examples`. The program prints a
+report and writes the same report as Markdown to `reports/readings-comparison.md`. The report lists the pairs whose
+verdict differs, the pairs whose verdict is the same, and the tests that are not checked because they read an element
+of a collection.

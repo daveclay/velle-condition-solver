@@ -80,6 +80,7 @@ internal fun isAtom(c: Condition): Boolean = when (c) {
 internal class Branch private constructor(
     private val conditions: Conditions,
     private val nodeLimit: Int,
+    private val reading: AbsentMembership,
 ) {
     private var nextId = 0
     private var nextSeq = 0
@@ -108,14 +109,14 @@ internal class Branch private constructor(
     private val mergedInto = HashMap<Int, Int>()
     private val nameCounts = HashMap<String, Int>()
 
-    constructor(conditions: Conditions, nodeLimit: Int, subjectShape: String) : this(conditions, nodeLimit) {
+    constructor(conditions: Conditions, nodeLimit: Int, subjectShape: String, reading: AbsentMembership) : this(conditions, nodeLimit, reading) {
         newNode(subjectShape, "this", null, ordinal = false)
     }
 
     val root: Placeholder get() = placeholder(0)
 
     fun copy(): Branch {
-        val c = Branch(conditions, nodeLimit)
+        val c = Branch(conditions, nodeLimit, reading)
         c.nextId = nextId
         c.nextSeq = nextSeq
         c.nodes.putAll(nodes)
@@ -323,9 +324,13 @@ internal class Branch private constructor(
             isAtom(cond) -> canonical(cond, create = true)
             else -> canonical(cond, create = false)
         }
-        // A record that is absent is in no refinement: a requirement to be in one clashes, and a requirement not to be in one is met.
+        // A requirement to be in a refinement clashes for an absent record. A requirement not to be in one is met under
+        // reading 1 and clashes under reading 2.
         if (c is InRefinement && isAbsentRecord(c.record)) throw absentClash("must be ${article(c.name)} ${c.name}", c.record, causes, rule, part)
-        if (c is Not && c.inner is InRefinement && isAbsentRecord(c.inner.record)) return false
+        if (c is Not && c.inner is InRefinement && isAbsentRecord(c.inner.record)) {
+            if (failsEitherWay) throw absentClash("must not be ${article(c.inner.name)} ${c.inner.name}", c.inner.record, causes, rule, part)
+            return false
+        }
         if (c is Not && !isAtom(c) && c.inner !is Defined && c.inner !is DerivedHolds) c = negate(c.inner)
         if (c == Always) return false
         return insert(find(at), Entry(nextSeq++, c, rule, causes, part))
@@ -378,6 +383,9 @@ internal class Branch private constructor(
         return null
     }
 
+    /** Whether the tableau follows reading 2, under which a membership test on an absent record fails whichever way the test is written. */
+    val failsEitherWay: Boolean get() = reading == AbsentMembership.FAILS_EITHER_WAY
+
     /** The clash that arises when the requirement [wants], about the absent record [record], cannot be met. */
     fun absentClash(wants: String, record: Value, e: Entry): Clash = absentClash(wants, record, e.causes, e.rule, e.part, e)
 
@@ -388,7 +396,9 @@ internal class Branch private constructor(
         val reason = owner?.let { presenceEntry[find(it.id) to field.name] }
         val why = reason?.let { tail(it) }.orEmpty().ifEmpty { " in this case" }
         val subject = say(record)
-        return Clash(listOf("$subject $wants${tail(source)}, but ${field?.let { say(it) } ?: subject} is absent$why."))
+        val membership = wants.startsWith("must be ") || wants.startsWith("must not be ") || wants.startsWith("must have the property") || wants.startsWith("must not have the property")
+        val readingNote = if (failsEitherWay && membership) ", and under reading 2 a membership test on an absent record fails either way" else ""
+        return Clash(listOf("$subject $wants${tail(source)}, but ${field?.let { say(it) } ?: subject} is absent$why$readingNote."))
     }
 
     /** Records that the optional field [f] is present or absent, as one case of a split. */
