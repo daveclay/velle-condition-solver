@@ -29,6 +29,9 @@ import conditionsolver.conditions.Value
 import velle.VType
 import conditionsolver.conditions.negate
 
+/** The word that introduces a prohibition in a clash sentence. The search reads the number after the word. */
+internal const val PROHIBITION_WORD = "prohibition"
+
 /**
  * One condition in the label of a node, together with where the condition came from.
  * [rule] says which expansion rule added the condition, [causes] are the entries that made the rule fire,
@@ -81,6 +84,7 @@ internal class Branch private constructor(
     private val conditions: Conditions,
     private val nodeLimit: Int,
     private val reading: AbsentMembership,
+    private val prohibitions: ProhibitionSet,
 ) {
     private var nextId = 0
     private var nextSeq = 0
@@ -109,14 +113,23 @@ internal class Branch private constructor(
     private val mergedInto = HashMap<Int, Int>()
     private val nameCounts = HashMap<String, Int>()
 
-    constructor(conditions: Conditions, nodeLimit: Int, subjectShape: String, reading: AbsentMembership) : this(conditions, nodeLimit, reading) {
+    /**
+     * The numbers of the prohibitions that a rule of this branch relied on without naming them in a clash: the prohibitions behind a
+     * limit on a collection that led the tableau to merge two records. The search adds these to the prohibitions that a clash names.
+     */
+    val involved = HashSet<Int>()
+
+    /** The pairs `(node, prohibition number)` for which the negated prohibition has already been added to the node. */
+    private val appliedProhibitions = HashSet<Pair<Int, Int>>()
+
+    constructor(conditions: Conditions, nodeLimit: Int, subjectShape: String, reading: AbsentMembership, prohibitions: ProhibitionSet) : this(conditions, nodeLimit, reading, prohibitions) {
         newNode(subjectShape, "this", null, ordinal = false)
     }
 
     val root: Placeholder get() = placeholder(0)
 
     fun copy(): Branch {
-        val c = Branch(conditions, nodeLimit, reading)
+        val c = Branch(conditions, nodeLimit, reading, prohibitions)
         c.nextId = nextId
         c.nextSeq = nextSeq
         c.nodes.putAll(nodes)
@@ -131,6 +144,8 @@ internal class Branch private constructor(
         c.creator.putAll(creator)
         c.mergedInto.putAll(mergedInto)
         c.nameCounts.putAll(nameCounts)
+        c.appliedProhibitions.addAll(appliedProhibitions)
+        c.involved.addAll(involved)
         return c
     }
 
@@ -368,6 +383,34 @@ internal class Branch private constructor(
         else -> labels[homeOf(cond, find(at))]?.containsKey(cond) == true
     }
 
+    // ── Prohibitions ────────────────────────────────────────────────────────
+
+    /**
+     * Adds, to every node whose shape a prohibition is about, the negation of the prohibition's forbidden configuration,
+     * written about that node. A node that already has the negation is left alone, so the function can be called again
+     * after the branch grows, and it then reaches the nodes that were made in the meantime. A node whose shape is a
+     * refinement, or a shape that shares its only base shape with the prohibition, receives the prohibition as well;
+     * a node of any other shape does not, because the prohibition might not be about the record. Returns true when a
+     * node received a prohibition.
+     *
+     * When the negation reads an optional record field that the branch has not decided, [NeedsPresence] is thrown
+     * before the node is marked, so the search can split the branch and call the function again.
+     */
+    fun applyProhibitions(): Boolean {
+        var changed = false
+        for (id in nodes.keys.toList()) {
+            if (find(id) != id) continue
+            for (p in prohibitions.appliesTo(conditions.model, nodes.getValue(id).shape)) {
+                val key = id to p.index
+                if (key in appliedProhibitions) continue
+                add(id, ground(p.negated, placeholder(id)), "prohibition ${p.label}", emptyList())
+                appliedProhibitions.add(key)
+                changed = true
+            }
+        }
+        return changed
+    }
+
     // ── Optional record fields ──────────────────────────────────────────────
 
     /** Whether the value names a record that is absent: a field that holds a record, left as a field because the record is not there. */
@@ -461,19 +504,35 @@ internal class Branch private constructor(
         return Clash(listOf("${say(p)} must hold${tail(pos)}, and ${say(neg.cond)} must hold${tail(neg)}, but the two cannot both be true."))
     }
 
+    /** Records that the entry [e] came from a prohibition, directly or through the entries that it grew from. */
+    fun noteInvolved(e: Entry) {
+        fun walk(x: Entry) {
+            if (x.rule.startsWith("prohibition ")) involved.add(x.rule.removePrefix("prohibition ").substringBefore(':').toInt())
+            x.causes.forEach { walk(it) }
+        }
+        walk(e)
+    }
+
     /** The words that say which original parts an entry comes from, and which definitions the entry passed through. */
     fun tail(e: Entry): String {
         val parts = sortedSetOf<Int>()
         val through = LinkedHashSet<String>()
+        val prohibited = LinkedHashSet<String>()
         fun walk(x: Entry) {
             x.part?.let { parts.add(it) }
             if (x.rule.startsWith("the definition of") || x.rule.startsWith("the negation of the definition of")) through.add(x.rule)
+            if (x.rule.startsWith("prohibition ")) prohibited.add("the $PROHIBITION_WORD ${x.rule.removePrefix("prohibition ")}")
             x.causes.forEach { walk(it) }
         }
         walk(e)
-        if (parts.isEmpty()) return ""
-        val from = if (parts.size == 1) "from part ${parts.first()}" else "from parts ${parts.joinToString(" and ")}"
-        return " (" + (listOf(from) + through.map { "through $it" }).joinToString(", ") + ")"
+        val items = buildList {
+            if (parts.isNotEmpty()) {
+                add(if (parts.size == 1) "from part ${parts.first()}" else "from parts ${parts.joinToString(" and ")}")
+                through.forEach { add("through $it") }
+            }
+            prohibited.forEach { add("from $it") }
+        }
+        return if (items.isEmpty()) "" else " (" + items.joinToString(", ") + ")"
     }
 
     fun clash(vararg sentences: String) = Clash(sentences.toList())
@@ -534,6 +593,8 @@ internal class Branch private constructor(
         nodes.keys.removeAll { find(it) != it }
         labels.keys.removeAll { find(it) != it }
         for (label in labels.values) label.clear()
+        val movedProhibitions = appliedProhibitions.map { find(it.first) to it.second }
+        appliedProhibitions.clear(); appliedProhibitions.addAll(movedProhibitions)
         val renamer = Renamer { placeholder(it.id) }
         for ((node, e) in old) {
             val renamed = renamer.condition(e.cond)

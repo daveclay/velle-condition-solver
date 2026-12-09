@@ -3,6 +3,7 @@ package conditionsolver
 import conditionsolver.conditions.Condition
 import conditionsolver.conditions.ConditionPrinter
 import conditionsolver.conditions.Conditions
+import conditionsolver.tableau.ProhibitionUse
 import conditionsolver.tableau.Tableau
 import conditionsolver.tableau.lines
 import java.io.File
@@ -13,22 +14,40 @@ import java.io.File
  * With the flag `--check`, the program instead asks the tableau whether each refinement and each rule can hold,
  * and prints the verdict for each one.
  * With the flag `--map`, the program maps how the refinements of one spec, or of every example spec, relate to each other.
+ * The flags `--check` and `--map` accept `--prohibitions off|own|all`, which chooses the prohibitions that the tableau
+ * uses as background facts (`all` when the flag is absent).
+ * With the flag `--compare-prohibitions`, the program maps one spec, or every example spec, under each of the three settings
+ * and reports the pairs of refinements that the settings classify differently.
  */
 fun main(arguments: Array<String>) {
     val expand = "--expand" in arguments
     val check = "--check" in arguments
+    val flagAt = arguments.indexOf("--prohibitions")
+    val use = if (flagAt < 0) ProhibitionUse.ALL else {
+        val word = arguments.getOrNull(flagAt + 1)
+        ProhibitionUse.of(word.orEmpty()) ?: run {
+            System.err.println("--prohibitions needs one of: off, own, all (got ${word ?: "nothing"}).")
+            return
+        }
+    }
+    // The word after --prohibitions is the value of the flag, not the path of a spec.
+    val positional = arguments.filterIndexed { i, a -> !a.startsWith("--") && !(flagAt >= 0 && i == flagAt + 1) }
     if ("--map" in arguments) {
-        mapRefinements(arguments.firstOrNull { !it.startsWith("--") })
+        mapRefinements(positional.firstOrNull(), use)
         return
     }
     if ("--compare-readings" in arguments) {
-        compareReadings(arguments.firstOrNull { !it.startsWith("--") })
+        compareReadings(positional.firstOrNull())
         return
     }
-    val specPath = arguments.firstOrNull { !it.startsWith("--") } ?: "src/test.velle"
+    if ("--compare-prohibitions" in arguments) {
+        compareProhibitions(positional.firstOrNull())
+        return
+    }
+    val specPath = positional.firstOrNull() ?: "src/test.velle"
     val conditions = Conditions(loadModel(File(specPath)))
     if (check) {
-        check(conditions, specPath)
+        check(conditions, specPath, use)
         return
     }
     fun show(c: Condition) = ConditionPrinter.print(if (expand) conditions.expanded(c) else c, 1)
@@ -48,9 +67,9 @@ fun main(arguments: Array<String>) {
 }
 
 /** Asks the tableau whether each refinement and each rule of the spec can hold, and prints each answer. */
-private fun check(conditions: Conditions, specPath: String) {
-    val tableau = Tableau(conditions)
-    println("Tableau verdicts for $specPath")
+private fun check(conditions: Conditions, specPath: String, use: ProhibitionUse) {
+    val tableau = Tableau(conditions, prohibitionUse = use)
+    println("Tableau verdicts for $specPath, with prohibitions set to ${use.word}")
     fun report(label: String, name: String, bases: Set<String>, condition: Condition) {
         println("\n$label $name")
         val shape = bases.firstOrNull()

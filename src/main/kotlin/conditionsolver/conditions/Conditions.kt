@@ -2,7 +2,10 @@ package conditionsolver.conditions
 
 import velle.Model
 import velle.NeverDecl
+import velle.NotExpr
 import velle.Printer
+import velle.RefExpr
+import velle.RefName
 import velle.RefinementDecl
 import velle.RuleDecl
 
@@ -20,7 +23,12 @@ data class ResolvedRule(
     val decl: RuleDecl,
 )
 
-/** A prohibition: [condition] describes the forbidden configuration. */
+/**
+ * A prohibition: [condition] describes the forbidden configuration, that is, the records that break the prohibition.
+ * For `never (X where c)`, the forbidden configuration is `X where c`. For `X requires c`, the forbidden
+ * configuration is `X where not c`, and a role gate such as `act A by Administrator` is the requirement
+ * `A requires actor to be Administrator`, so that the gate gets the same treatment.
+ */
 data class ResolvedProhibition(
     val keyword: String,
     val written: String,
@@ -49,9 +57,21 @@ class Conditions(val model: Model) {
             keyword = decl.keyword,
             written = Printer.prohibition(decl),
             bases = resolver.basesOf(decl.target),
-            condition = resolver.resolve(decl.target),
+            condition = resolver.resolve(forbidden(decl)),
             decl = decl,
         )
+    }
+
+    /**
+     * The forbidden configuration of a prohibition. A `never` states the configuration itself. For a requirement,
+     * the configuration is the subject with the whole predicate negated by the resolver, which knows that a
+     * comparison with an absent value fails both ways. The parser's own complement of the predicate turns
+     * `a < b` into `a >= b`, which is not the opposite when `a` or `b` may be absent: with `a` absent, the
+     * requirement `a < b` is broken, yet `a >= b` is also false, so the parser's form would miss the broken record.
+     */
+    private fun forbidden(decl: NeverDecl): RefExpr {
+        val requirement = decl.requirement ?: return decl.target
+        return RefName(requirement.subject, NotExpr(requirement.predicate))
     }
 
     /** A derived property's resolved expression: [value] for most properties, [condition] for a boolean one. */

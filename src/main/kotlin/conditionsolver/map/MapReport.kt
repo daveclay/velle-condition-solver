@@ -95,7 +95,7 @@ object MapReport {
     fun markdown(m: SpecMap): String = buildString {
         appendLine("# Refinement map: ${m.spec}")
         appendLine()
-        appendLine("The map took ${m.millis} ms. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.")
+        appendLine("The map took ${m.millis} ms, with prohibitions set to ${m.use.word}. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.")
         for (b in m.bases) {
             appendLine()
             appendLine("## ${b.base}")
@@ -129,6 +129,14 @@ object MapReport {
                 for (e in b.empty) appendLine("- ${e.name}: ${e.explanation}")
             }
         }
+        if (m.emptyShapes.isNotEmpty()) {
+            appendLine()
+            appendLine("## Base shapes with no record")
+            appendLine()
+            appendLine("The prohibitions together forbid every record of these shapes, so no record of the shape can exist at rest.")
+            appendLine()
+            for (e in m.emptyShapes) appendLine("- ${e.name}: ${e.explanation}")
+        }
         if (m.skipped.isNotEmpty()) {
             appendLine()
             appendLine("## Skipped refinements")
@@ -141,7 +149,7 @@ object MapReport {
 
     /** The text for the terminal: the paragraph, the hierarchy, and one line for each pair. */
     fun text(m: SpecMap): String = buildString {
-        appendLine("Refinement map of ${m.spec} (${m.millis} ms)")
+        appendLine("Refinement map of ${m.spec} (${m.millis} ms, prohibitions ${m.use.word})")
         for (b in m.bases) {
             appendLine()
             appendLine("${b.base}: ${paragraph(b)}")
@@ -150,6 +158,7 @@ object MapReport {
             for (e in b.empty) appendLine("  empty: ${e.name}")
         }
         for (s in m.skipped) appendLine("skipped: ${s.name}")
+        for (e in m.emptyShapes) appendLine("no record can exist: ${e.name}")
     }.trimEnd()
 
     /** The Markdown index that lists each spec with its counts. */

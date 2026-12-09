@@ -1,0 +1,167 @@
+package conditionsolver.tableau
+
+import conditionsolver.conditions.Always
+import conditionsolver.conditions.And
+import conditionsolver.conditions.Arithmetic
+import conditionsolver.conditions.AtLeast
+import conditionsolver.conditions.AtMost
+import conditionsolver.conditions.Call
+import conditionsolver.conditions.Compare
+import conditionsolver.conditions.Condition
+import conditionsolver.conditions.ConditionPrinter
+import conditionsolver.conditions.Conditions
+import conditionsolver.conditions.Count
+import conditionsolver.conditions.Defined
+import conditionsolver.conditions.DerivedHolds
+import conditionsolver.conditions.DerivedValue
+import conditionsolver.conditions.Field
+import conditionsolver.conditions.InRefinement
+import conditionsolver.conditions.Literal
+import conditionsolver.conditions.Never
+import conditionsolver.conditions.Not
+import conditionsolver.conditions.Now
+import conditionsolver.conditions.Or
+import conditionsolver.conditions.Present
+import conditionsolver.conditions.RecordValue
+import conditionsolver.conditions.Subject
+import conditionsolver.conditions.Sum
+import conditionsolver.conditions.Today
+import conditionsolver.conditions.UnresolvedCondition
+import conditionsolver.conditions.UnresolvedValue
+import conditionsolver.conditions.Value
+import conditionsolver.conditions.negate
+import conditionsolver.conditions.unresolvedReasons
+
+/**
+ * Which prohibitions (`never` and `requires`, including role gates and keys) the tableau treats as background facts.
+ *
+ * Velle checks a prohibition when a state is committed, and the tableau builds only records at rest, so a prohibition
+ * says something about every record of its shape: the forbidden configuration does not hold for the record. Whether
+ * a prohibition that reads other records, such as `never (PickUp where amountPaid < fill.amountDue)`, holds at every
+ * commit or only when its own record is created is still undecided, so the tableau offers three settings.
+ */
+enum class ProhibitionUse(val word: String) {
+    /** No prohibition is used. The tableau behaves as it did before prohibitions were added. */
+    OFF("off"),
+
+    /** Only prohibitions that read nothing but the fields of their own record are used. See [readsBeyondOwnFields]. */
+    OWN_FIELDS("own"),
+
+    /** Every prohibition whose condition the tableau can read is used. */
+    ALL("all");
+
+    companion object {
+        /** The setting that a command-line word names, or null when the word names none. */
+        fun of(word: String): ProhibitionUse? = entries.firstOrNull { it.word == word }
+    }
+}
+
+/**
+ * A prohibition that the tableau can add to a node. [negated] is the negation of the expanded forbidden configuration,
+ * written about `this`, and [base] is the shape of the records that the prohibition is about.
+ */
+internal class UsableProhibition(val index: Int, val label: String, val base: String, val negated: Condition)
+
+/** A prohibition that the tableau does not use under the chosen setting, with the reason. */
+data class SkippedProhibition(val index: Int, val written: String, val reason: String)
+
+/**
+ * The prohibitions of a spec, sorted by what the tableau can do with each one. A prohibition is left out of [usable]
+ * when the prohibition has no single base shape, when the prohibition has a part that could not be resolved, or, under
+ * [ProhibitionUse.OWN_FIELDS], when the prohibition reads beyond the fields of its own record. The two reasons that hold
+ * under every setting are listed in [unreadable]. The reason that holds only under [ProhibitionUse.OWN_FIELDS] is
+ * listed in [beyondOwnFields].
+ */
+class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse) {
+    internal val usable: List<UsableProhibition>
+
+    /** Prohibitions that no setting can use, because the tableau cannot read them. Empty under [ProhibitionUse.OFF]. */
+    val unreadable: List<SkippedProhibition>
+
+    /** Prohibitions that [ProhibitionUse.OWN_FIELDS] leaves out because they read other records. Empty under any other setting. */
+    val beyondOwnFields: List<SkippedProhibition>
+
+    init {
+        val usableList = mutableListOf<UsableProhibition>()
+        val unreadableList = mutableListOf<SkippedProhibition>()
+        val beyondList = mutableListOf<SkippedProhibition>()
+        if (use != ProhibitionUse.OFF) {
+            conditions.prohibitions.forEachIndexed { i, p ->
+                val number = i + 1
+                val written = p.written
+                val expanded = conditions.expanded(p.condition)
+                val unresolved = expanded.unresolvedReasons()
+                val base = p.bases.singleOrNull()
+                when {
+                    base == null -> unreadableList += SkippedProhibition(number, written, "the prohibition has no single base shape")
+                    unresolved.isNotEmpty() -> unreadableList += SkippedProhibition(number, written, "the condition has an unresolved part: ${unresolved.first()}")
+                    else -> {
+                        val beyond = if (use == ProhibitionUse.OWN_FIELDS) readsBeyondOwnFields(expanded) else null
+                        if (beyond != null) beyondList += SkippedProhibition(number, written, beyond)
+                        else usableList += UsableProhibition(number, "$number: $written", base, negate(expanded))
+                    }
+                }
+            }
+        }
+        usable = usableList
+        unreadable = unreadableList
+        beyondOwnFields = beyondList
+    }
+
+    /** The prohibitions that apply to a record of the shape [shape]. */
+    internal fun appliesTo(model: velle.Model, shape: String): List<UsableProhibition> =
+        usable.filter { it.base == shape || model.basesOf(shape) == setOf(it.base) }
+}
+
+/**
+ * Why a prohibition condition reads more than the fields of its own record, or null when the condition reads only those.
+ *
+ * The condition passes when everything it reads is one of these, and the reason names the first thing that is not:
+ * - a field of the subject (`this.balance`), including a field that holds a record or may be absent, as long as the
+ *   condition only tests whether the field is present or compares the field as a whole record, as in `drugA == drugB`;
+ * - a literal, `now`, or `today`, and arithmetic or a function call over things that pass;
+ * - a derived property of the subject, or a refinement that the subject itself is tested against, provided that the
+ *   definition of the property or the refinement passes by the same rules (the definition is already written about the subject).
+ *
+ * The condition fails when it reads a field through a record-valued field (`fill.amountDue`), tests whether such a
+ * record is in a refinement (`drug is Controlled`), reads any collection or count or sum (whether the collection comes
+ * from a relation or from every record of a shape), or has a part that is unresolved.
+ */
+fun readsBeyondOwnFields(c: Condition): String? = when (c) {
+    Always, Never -> null
+    is And -> c.parts.firstNotNullOfOrNull { readsBeyondOwnFields(it) }
+    is Or -> c.parts.firstNotNullOfOrNull { readsBeyondOwnFields(it) }
+    is Not -> readsBeyondOwnFields(c.inner)
+    is Compare -> readsBeyondOwnFields(c.left) ?: readsBeyondOwnFields(c.right)
+    is Present -> readsBeyondOwnFields(c.value)
+    is InRefinement -> ownRecord(c.record)?.let { "$it, to test whether the record is ${article(c.name)} ${c.name}" }
+    is Defined -> ownRecord(c.record)?.let { "$it, to test whether the record is ${article(c.name)} ${c.name}" } ?: readsBeyondOwnFields(c.definition)
+    is DerivedHolds -> ownField(c.field) ?: readsBeyondOwnFields(c.definition)
+    is AtLeast -> "the condition reads a collection of ${c.collection.elementShape} records"
+    is AtMost -> "the condition reads a collection of ${c.collection.elementShape} records"
+    is UnresolvedCondition -> "the condition has an unresolved part"
+}
+
+private fun readsBeyondOwnFields(v: Value): String? = when (v) {
+    is RecordValue -> ownRecord(v)
+    is Field -> ownField(v)
+    is Literal, Now, Today -> null
+    is Arithmetic -> readsBeyondOwnFields(v.left) ?: readsBeyondOwnFields(v.right)
+    is Call -> v.args.firstNotNullOfOrNull { readsBeyondOwnFields(it) }
+    is DerivedValue -> ownField(v.field) ?: readsBeyondOwnFields(v.definition)
+    is Count -> "the condition counts a collection of ${v.collection.elementShape} records"
+    is Sum -> "the condition sums a collection of ${v.collection.elementShape} records"
+    is UnresolvedValue -> "the condition has an unresolved part"
+}
+
+/** Null when the field is read directly from the subject, otherwise the reason that the field belongs to another record. */
+private fun ownField(f: Field): String? =
+    if ((f.of as? RecordValue)?.record is Subject) null else "the condition reads ${say(f)}, a field of another record"
+
+/** Null when the value is the subject itself, otherwise the reason that the value is another record. */
+private fun ownRecord(v: Value): String? =
+    if ((v as? RecordValue)?.record is Subject) null else "the condition reads ${say(v)}, which is another record"
+
+private fun say(v: Value) = ConditionPrinter.value(v)
+
+private fun article(word: String) = if (word.first().lowercaseChar() in "aeiou") "an" else "a"

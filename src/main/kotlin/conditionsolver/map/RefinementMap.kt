@@ -1,18 +1,24 @@
 package conditionsolver.map
 
+import conditionsolver.conditions.Always
 import conditionsolver.conditions.Conditions
 import conditionsolver.conditions.InRefinement
 import conditionsolver.conditions.Not
 import conditionsolver.conditions.RecordValue
 import conditionsolver.conditions.Subject
+import conditionsolver.tableau.ProhibitionUse
+import conditionsolver.tableau.SkippedProhibition
 import conditionsolver.tableau.Tableau
 import conditionsolver.tableau.Verdict
 
 /** What the tableau established about one question: a proof of impossibility, a sketch, or neither. */
 enum class Fact { IMPOSSIBLE, SHOWN, NOT_SETTLED }
 
-/** The answer to one question, with the evidence that the report quotes. */
-data class Answer(val fact: Fact, val evidence: String)
+/**
+ * The answer to one question, with the evidence that the report quotes. [prohibitions] holds the numbers of the
+ * prohibitions that the proof names, when the answer is a proof that the tableau drew with prohibitions in use.
+ */
+data class Answer(val fact: Fact, val evidence: String, val prohibitions: List<Int> = emptyList())
 
 /** How two refinements of the same base shape relate, as far as the tableau could settle. */
 enum class Relationship(val label: String) {
@@ -106,18 +112,36 @@ data class BaseMap(
     val notSettled get() = count(Relationship.NOT_SETTLED)
 }
 
-/** A refinement that no record can be in, with the tableau's explanation. */
-data class EmptyRefinement(val name: String, val explanation: String)
+/** A refinement that no record can be in, with the tableau's explanation and the prohibitions that the explanation names. */
+data class EmptyRefinement(val name: String, val explanation: String, val prohibitions: List<Int> = emptyList())
+
+/** A base shape that no record can have at rest, because the prohibitions together forbid every record of the shape. */
+data class EmptyShape(val name: String, val explanation: String, val prohibitions: List<Int>)
+
+/**
+ * How often the search met a limit while one map was built. [questions] is the number of questions that the tableau
+ * answered, [nodeLimitQuestions] the number of questions in which some branch grew past the node limit, and
+ * [couldNotTell] the number of questions that ended without an answer.
+ */
+data class LimitCounts(val questions: Int, val nodeLimitQuestions: Int, val couldNotTell: Int)
 
 /** A refinement that the map leaves out because the refinement does not have exactly one base shape. */
 data class SkippedRefinement(val name: String, val bases: Set<String>)
 
-/** The map of one spec. [millis] is the time that building the map took. */
+/**
+ * The map of one spec. [millis] is the time that building the map took. [use] is the setting for prohibitions,
+ * [emptyShapes] lists the base shapes that no record can have, [skippedProhibitions] lists the prohibitions that the tableau
+ * did not use under the setting, and [limits] counts the questions that met a limit.
+ */
 data class SpecMap(
     val spec: String,
     val bases: List<BaseMap>,
     val skipped: List<SkippedRefinement>,
     val millis: Long,
+    val use: ProhibitionUse = ProhibitionUse.OFF,
+    val emptyShapes: List<EmptyShape> = emptyList(),
+    val skippedProhibitions: List<SkippedProhibition> = emptyList(),
+    val limits: LimitCounts = LimitCounts(0, 0, 0),
 ) {
     val refinementCount get() = bases.sumOf { it.refinements.size + it.empty.size }
     val emptyCount get() = bases.sumOf { it.empty.size }
@@ -142,12 +166,30 @@ object RefinementMap {
     /** Builds the map for [conditions]. [spec] is the name that the reports use for the spec. */
     fun build(conditions: Conditions, spec: String, tableau: Tableau = Tableau(conditions)): SpecMap {
         val started = System.nanoTime()
+        val before = tableau.stats.let { LimitCounts(it.questions, it.questionsThatHitTheNodeLimit, it.couldNotTell) }
         val all = conditions.refinements
         val skipped = all.filter { it.bases.size != 1 }.map { SkippedRefinement(it.name, it.bases) }
         val byBase = all.filter { it.bases.size == 1 }.groupBy { it.bases.single() }
         val bases = byBase.map { (base, refinements) -> buildBase(conditions, tableau, base, refinements.map { it.name }) }
-        return SpecMap(spec, bases, skipped, (System.nanoTime() - started) / 1_000_000)
+        val emptyShapes = if (tableau.prohibitionUse == ProhibitionUse.OFF) emptyList() else emptyShapes(conditions, tableau)
+        val after = tableau.stats
+        val limits = LimitCounts(
+            after.questions - before.questions,
+            after.questionsThatHitTheNodeLimit - before.nodeLimitQuestions,
+            after.couldNotTell - before.couldNotTell,
+        )
+        return SpecMap(
+            spec, bases, skipped, (System.nanoTime() - started) / 1_000_000,
+            tableau.prohibitionUse, emptyShapes, tableau.skippedProhibitions, limits,
+        )
     }
+
+    /** The shapes of the spec that cannot have a record at rest: the question is whether one record of the shape can exist at all. */
+    private fun emptyShapes(conditions: Conditions, tableau: Tableau): List<EmptyShape> =
+        conditions.model.shapes.keys.mapNotNull { name ->
+            val verdict = try { tableau.canHold(name, Always) } catch (e: Exception) { return@mapNotNull null }
+            (verdict as? Verdict.Contradictory)?.let { EmptyShape(name, shorten(it.explanation.joinToString(" ")), it.prohibitions) }
+        }
 
     private fun buildBase(conditions: Conditions, tableau: Tableau, base: String, names: List<String>): BaseMap {
         val subject = RecordValue(Subject(base))
@@ -158,7 +200,7 @@ object RefinementMap {
         val live = mutableListOf<String>()
         for (name in names) {
             val verdict = tableau.canHold(base, inside(name))
-            if (verdict is Verdict.Contradictory) empty += EmptyRefinement(name, shorten(verdict.explanation.joinToString(" ")))
+            if (verdict is Verdict.Contradictory) empty += EmptyRefinement(name, shorten(verdict.explanation.joinToString(" ")), verdict.prohibitions)
             else live += name
         }
         val pairs = mutableListOf<PairResult>()
@@ -175,7 +217,7 @@ object RefinementMap {
     }
 
     private fun answer(v: Verdict): Answer = when (v) {
-        is Verdict.Contradictory -> Answer(Fact.IMPOSSIBLE, shorten(v.explanation.joinToString(" ")))
+        is Verdict.Contradictory -> Answer(Fact.IMPOSSIBLE, shorten(v.explanation.joinToString(" ")), v.prohibitions)
         is Verdict.Possible -> Answer(Fact.SHOWN, "a sketch of ${recordsWord(v.sketch.nodes.size)} (${v.sketch.nodes.joinToString(", ") { it.shape }})")
         is Verdict.NoClashFound -> Answer(Fact.NOT_SETTLED, "no clash found, but the tableau did not reason about: ${shorten(v.opaque.joinToString("; "))}")
         is Verdict.CouldNotTell -> Answer(Fact.NOT_SETTLED, "the tableau could not tell: ${v.why}")

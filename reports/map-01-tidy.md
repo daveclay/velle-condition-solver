@@ -1,6 +1,6 @@
 # Refinement map: 01-tidy
 
-The map took 7 ms. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 12 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
 ## Invoice
 

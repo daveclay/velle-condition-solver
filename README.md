@@ -100,6 +100,57 @@ about sums. It does not look at the effects of rules, only at their conditions. 
 `Possible` verdict says that no clash exists in the structure that the tableau understands, which is weaker
 than saying the condition is satisfiable.
 
+### Prohibitions
+
+A `never`, a `requires`, a key (`unique`), and the role gate in an act header (`act A by Administrator`, which means
+`A requires actor to be Administrator`) are all prohibitions. Each one is resolved into the forbidden configuration: for
+`never (X where c)` the configuration is `X where c`, and for `X requires c` the configuration is `X where not c`. The
+resolver negates a requirement itself, instead of using the parser's complement, so that `requires bonus > 0` with an
+optional `bonus` forbids a record whose bonus is absent.
+
+Velle checks a prohibition when a state is committed, and every sketch that the tableau builds is a record at rest. The
+tableau therefore treats a prohibition as a background fact about every record of its shape: for every record of the
+prohibition's base shape, the forbidden configuration does not hold. Whenever a node of the sketch has that shape (the
+subject, a placeholder that was reached through a field, or an element that "at least n" created, including nodes made
+later in the branch), the tableau adds the negation of the expanded prohibition to the node, with `this` replaced by
+the node. A node whose shape is a refinement of the base shape, or shares its only base shape, receives the prohibition too,
+and a node of any other shape does not. The clash sentences name the prohibition, as in "from the prohibition 1: never
+(Shipment where order is CancelledOrder)", and a `Contradictory` verdict lists the numbers of the prohibitions that the
+clashes named.
+
+Whether a prohibition that reads other records, such as `never (PickUp where amountPaid < fill.amountDue)`, holds at every
+commit or only when the record of its own shape is created is not decided, so the class `Tableau` takes a switch,
+`ProhibitionUse`:
+
+- `OFF`: no prohibition is used, and the tableau behaves as before.
+- `OWN_FIELDS`: only the prohibitions that read nothing but the fields of their own record are used. A prohibition
+  qualifies when everything that the expanded condition reads is a field of the subject (a field that holds a record counts
+  when the condition only tests whether the field is present or compares the whole record, as `drugA == drugB` does), a
+  literal, `now`, `today`, arithmetic over those, or a derived property or refinement of the subject whose definition
+  passes by the same rules. A field read through a record-valued field (`fill.amountDue`), a membership test on another
+  record (`drug is Controlled`), a collection, a count, a sum, and an unresolved part all disqualify the prohibition.
+- `ALL` (the default): every prohibition is used.
+
+A prohibition with no single base shape, or with an unresolved part, is never used. `Tableau.skippedProhibitions` lists the
+prohibitions that the chosen setting leaves out, each with the reason. A prohibition can create nodes (the negation of
+`not exists ...` asks for an element, and the element is subject to the same prohibition), so the search still ends only
+at the node limit; `Tableau.stats` counts the questions in which a branch hit the node limit, and the questions that
+ended in `CouldNotTell`. With any prohibition in use, the search also checks the comparisons of a branch before the
+branch splits, so that a comparison that already clashes does not grow into a chain of new nodes, and the search tries
+"the optional record is absent" before "the optional record is present".
+
+A prohibition adds facts, and a fact that the tableau does not reason about exactly (a derived value, a count) makes a
+`Possible` verdict into `NoClashFound`. A refinement pair that was "partly overlap" can therefore become "not settled"
+when prohibitions are on, even though nothing new is proven impossible.
+
+`./gradlew run --args="--check <spec> --prohibitions own"` and `--map <spec> --prohibitions off` choose the setting for
+those commands (`off`, `own`, or `all`). The refinement map also lists the refinements that no record can be in and the
+base shapes that no record can have, because the prohibitions together forbid every record of the shape.
+`./gradlew run --args="--compare-prohibitions [spec]"` builds the map under all three settings and writes
+`reports/prohibitions-<spec>.md`, plus `reports/prohibitions-index.md` when no spec is named. Each report lists every
+refinement pair whose classification differs between settings, with the prohibitions that the proof names, the empty
+refinements and shapes, the prohibitions that were left out, the node-limit counts, and the time.
+
 ### The value graph
 
 Once a branch has no rule left to apply, and again after every merge of two placeholders, the tableau reads the

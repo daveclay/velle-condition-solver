@@ -55,3 +55,26 @@ Undecided (Dave, 2026-12-09: on the fence between the two readings).
 ### What the example specs show
 
 `--compare-readings` asks, for every refinement and rule that tests membership through an optional field, whether a record with that field empty can meet the condition under each reading. Over the 23 specs under `velle/examples`, no condition tests membership through an optional field, so the choice between the readings changes the meaning of none of the example specs. The specs declare many optional record fields (`assignee`, `referrer`, `card`, `previous`, `listing`, and others), but only test their presence, with `is some` and `is none`. Every `x is R` and `x is not R` test, including the complement pairs such as `ApplyDiscard` and `RefuseDiscard` in moderation, is on a required field. The question therefore arises only for new specs, such as the ticket example above. The report is in `reports/readings-comparison.md`.
+
+## When a prohibition that reads other records must hold
+
+Velle checks `never` and `requires` when a state is about to be committed. A state in the middle of processing may break a prohibition for a while, and only the committed state has to satisfy every prohibition (Dave, 2026-12-09).
+
+The open question concerns a prohibition that reads records other than its own. An example from the pharmacy spec:
+
+```velle
+never (PickUp where amountPaid < fill.amountDue)
+```
+
+The prohibition certainly holds when the PickUp commits. After that, `fill.amountDue` can change. There are two readings:
+
+1. **Every commit.** The prohibition holds in every committed state, so a later change to the fill that would break the prohibition is refused.
+2. **The record's own commit only.** The prohibition guards the door: the prohibition holds when the PickUp is created, and later changes to the fill are not checked against it.
+
+A prohibition that reads only its own record's fields, such as `never (Drug where reorderPoint < 0)`, means the same thing under both readings, as long as the record's fields are checked whenever they change.
+
+Undecided. Dave (2026-12-09) expects this work may change how Velle reads "at the door" checks. The condition solver can use prohibitions in three ways (none, own fields only, all) so that the maps show which conclusions depend on the choice.
+
+## `requires` turns `a < b` into `a >= b` even when a side may be absent
+
+The parser reads `X requires c` as the prohibition `never (X where <the opposite of c>)`, and builds the opposite by flipping the comparison. Flipping is wrong when a side of the comparison may be absent. With `bonus: decimal?` and `Item requires bonus > 0`, an item with no bonus breaks the requirement, but the flipped form `bonus <= 0` does not hold for an absent bonus, so the prohibition misses the item. The condition solver works around the problem by resolving the requirement as `not c` and doing its own negation. None of the example specs has an optional value in a `requires`, so no example is affected today.

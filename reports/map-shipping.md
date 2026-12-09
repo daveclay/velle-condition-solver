@@ -1,10 +1,10 @@
 # Refinement map: shipping
 
-The map took 0 ms. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 0 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
 ## Order
 
-Order has 2 refinements. 1 pair partly overlaps.
+Order has 2 refinements. 1 pair never overlaps without covering every record.
 
 ### Hierarchy
 
@@ -15,7 +15,7 @@ Order has 2 refinements. 1 pair partly overlaps.
 
 | A | B | relationship | evidence |
 |---|---|---|---|
-| CancelledOrder | ShippedOrder | CancelledOrder and ShippedOrder partly overlap. | Shown possible, CancelledOrder and ShippedOrder together: a sketch of 3 records (Order, Cancellation, Shipment)<br>Shown possible, CancelledOrder outside ShippedOrder: a sketch of 2 records (Order, Cancellation)<br>Shown possible, ShippedOrder outside CancelledOrder: a sketch of 2 records (Order, Shipment)<br>Shown possible, outside both: a sketch of 1 record (Order) |
+| CancelledOrder | ShippedOrder | CancelledOrder and ShippedOrder never overlap. | Proven impossible, CancelledOrder and ShippedOrder together: this must be a CancelledOrder (from part 1), and must not be one (from the prohibition 1: never (Shipment where order is CancelledOrder)).<br>Shown possible, CancelledOrder outside ShippedOrder: a sketch of 2 records (Order, Cancellation)<br>Shown possible, ShippedOrder outside CancelledOrder: a sketch of 2 records (Order, Shipment)<br>Shown possible, outside both: a sketch of 1 record (Order) |
 
 ### Diagram
 
@@ -23,4 +23,5 @@ Order has 2 refinements. 1 pair partly overlaps.
 graph TD
   CancelledOrder["CancelledOrder"]
   ShippedOrder["ShippedOrder"]
+  CancelledOrder -. never overlap .- ShippedOrder
 ```

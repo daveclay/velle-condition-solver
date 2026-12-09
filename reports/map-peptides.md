@@ -1,6 +1,6 @@
 # Refinement map: peptides
 
-The map took 41 ms. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 59 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
 ## Assay
 
@@ -197,7 +197,7 @@ CorrectObservation has 2 refinements. 1 pair splits the CorrectObservation recor
 
 | A | B | relationship | evidence |
 |---|---|---|---|
-| ApplicableCorrection | RefusedCorrection | ApplicableCorrection and RefusedCorrection split the records between them: every record is in exactly one of the two. | Proven impossible, ApplicableCorrection and RefusedCorrection together: this.observation must be a LockedObservation (from part 2, through the definition of RefusedCorrection), and must not be one (from part 1, through the definition of ApplicableCorrection).<br>Shown possible, ApplicableCorrection outside RefusedCorrection: a sketch of 4 records (CorrectObservation, PlotObservation, GreenhousePlot, GreenhouseTrial)<br>Shown possible, RefusedCorrection outside ApplicableCorrection: a sketch of 5 records (CorrectObservation, PlotObservation, GreenhousePlot, GreenhouseTrial, GreenhouseResult)<br>Proven impossible, outside both: this.observation must be a LockedObservation (from part 1, through the negation of the definition of ApplicableCorrection), and must not be one (from part 2, through the negation of the definition of RefusedCorrection). |
+| ApplicableCorrection | RefusedCorrection | ApplicableCorrection and RefusedCorrection split the records between them: every record is in exactly one of the two. | Proven impossible, ApplicableCorrection and RefusedCorrection together: this.observation must be a LockedObservation (from part 2, through the definition of RefusedCorrection), and must not be one (from part 1, through the definition of ApplicableCorrection).<br>Shown possible, ApplicableCorrection outside RefusedCorrection: a sketch of 5 records (CorrectObservation, PlotObservation, GreenhousePlot, GreenhouseTrial, Treatment)<br>Shown possible, RefusedCorrection outside ApplicableCorrection: a sketch of 6 records (CorrectObservation, PlotObservation, GreenhousePlot, GreenhouseTrial, GreenhouseResult, Treatment)<br>Proven impossible, outside both: this.observation must be a LockedObservation (from part 1, through the negation of the definition of ApplicableCorrection), and must not be one (from part 2, through the negation of the definition of RefusedCorrection). |
 
 ### Diagram
 
@@ -221,7 +221,7 @@ VoidObservation has 2 refinements. 1 pair splits the VoidObservation records bet
 
 | A | B | relationship | evidence |
 |---|---|---|---|
-| ApplicableVoid | RefusedVoid | ApplicableVoid and RefusedVoid split the records between them: every record is in exactly one of the two. | Proven impossible, ApplicableVoid and RefusedVoid together: this.observation must be a LockedObservation (from part 2, through the definition of RefusedVoid), and must not be one (from part 1, through the definition of ApplicableVoid).<br>Shown possible, ApplicableVoid outside RefusedVoid: a sketch of 4 records (VoidObservation, PlotObservation, GreenhousePlot, GreenhouseTrial)<br>Shown possible, RefusedVoid outside ApplicableVoid: a sketch of 5 records (VoidObservation, PlotObservation, GreenhousePlot, GreenhouseTrial, GreenhouseResult)<br>Proven impossible, outside both: this.observation must be a LockedObservation (from part 1, through the negation of the definition of ApplicableVoid), and must not be one (from part 2, through the negation of the definition of RefusedVoid). |
+| ApplicableVoid | RefusedVoid | ApplicableVoid and RefusedVoid split the records between them: every record is in exactly one of the two. | Proven impossible, ApplicableVoid and RefusedVoid together: this.observation must be a LockedObservation (from part 2, through the definition of RefusedVoid), and must not be one (from part 1, through the definition of ApplicableVoid).<br>Shown possible, ApplicableVoid outside RefusedVoid: a sketch of 5 records (VoidObservation, PlotObservation, GreenhousePlot, GreenhouseTrial, Treatment)<br>Shown possible, RefusedVoid outside ApplicableVoid: a sketch of 6 records (VoidObservation, PlotObservation, GreenhousePlot, GreenhouseTrial, GreenhouseResult, Treatment)<br>Proven impossible, outside both: this.observation must be a LockedObservation (from part 1, through the negation of the definition of ApplicableVoid), and must not be one (from part 2, through the negation of the definition of RefusedVoid). |
 
 ### Diagram
 

@@ -50,13 +50,49 @@ class Tableau(
     private val conditions: Conditions,
     private val nodeLimit: Int = 200,
     private val absentMembership: AbsentMembership = AbsentMembership.NOT_IN_ANY,
+    val prohibitionUse: ProhibitionUse = ProhibitionUse.ALL,
 ) {
+    private val prohibitions = ProhibitionSet(conditions, prohibitionUse)
 
-    /** Can one record of [subjectShape] meet every one of [parts] (each written over `this`)? */
-    fun canAllHold(subjectShape: String, parts: List<Condition>): Verdict =
-        Search(conditions, nodeLimit, absentMembership).run(subjectShape, parts)
+    /** How often the search hit a limit, over every question that this tableau has answered so far. */
+    val stats = TableauStats()
+
+    /**
+     * The prohibitions that this tableau does not use, with the reason for each. A prohibition appears here when the
+     * tableau cannot read the prohibition, or, under [ProhibitionUse.OWN_FIELDS], when the prohibition reads other records.
+     * Under [ProhibitionUse.OFF] the list is empty, because no prohibition is considered at all.
+     */
+    val skippedProhibitions: List<SkippedProhibition> get() = prohibitions.unreadable + prohibitions.beyondOwnFields
+
+    /** Every prohibition that the tableau uses, as `number: text`. */
+    val usedProhibitions: List<String> get() = prohibitions.usable.map { it.label }
+
+    /**
+     * Can one record of [subjectShape] meet every one of [parts] (each written over `this`)? Every node of the sketch
+     * also meets the prohibitions that the setting [prohibitionUse] allows, for the nodes whose shape the prohibitions are about.
+     */
+    fun canAllHold(subjectShape: String, parts: List<Condition>): Verdict {
+        val search = Search(conditions, nodeLimit, absentMembership, prohibitions)
+        val verdict = search.run(subjectShape, parts)
+        stats.questions++
+        if (search.limitClosedBranches > 0) stats.questionsThatHitTheNodeLimit++
+        if (verdict is Verdict.CouldNotTell) stats.couldNotTell++
+        return verdict
+    }
 
     fun canHold(subjectShape: String, condition: Condition): Verdict = canAllHold(subjectShape, listOf(condition))
+}
+
+/**
+ * Counts of how the search ended, so that a report can say how often a limit mattered.
+ * [questionsThatHitTheNodeLimit] counts questions in which at least one branch was closed because the branch grew past
+ * the node limit, even when another branch still gave an answer. [couldNotTell] counts the questions whose answer is
+ * `CouldNotTell`, for the node limit or for the limit on branches.
+ */
+class TableauStats {
+    var questions = 0
+    var questionsThatHitTheNodeLimit = 0
+    var couldNotTell = 0
 }
 
 private class GiveUp(why: String) : RuntimeException(why, null, false, false)
@@ -65,13 +101,39 @@ private class GiveUp(why: String) : RuntimeException(why, null, false, false)
 private typealias Alternative = (Branch) -> Unit
 
 /** One run of the search for one question. The run keeps the clash of the last branch that closed. */
-private class Search(private val conditions: Conditions, private val nodeLimit: Int, private val reading: AbsentMembership) {
+private class Search(
+    private val conditions: Conditions,
+    private val nodeLimit: Int,
+    private val reading: AbsentMembership,
+    private val prohibitions: ProhibitionSet,
+) {
     private var lastClash: Clash? = null
     private var limit: String? = null
     private var branches = 0
 
+    /** The number of branches that were closed because a branch grew past the node limit. */
+    var limitClosedBranches = 0
+        private set
+
+    /** The numbers of the prohibitions that were named in the clash of any branch that closed. */
+    private val usedProhibitions = sortedSetOf<Int>()
+
+    /** Remembers the clash that closed the branch [b], and the prohibitions that the clash and the branch name. */
+    private fun clashed(c: Clash, b: Branch) {
+        lastClash = c
+        usedProhibitions.addAll(b.involved)
+        for (sentence in c.sentences) {
+            for (m in PROHIBITION_NUMBER.findAll(sentence)) usedProhibitions.add(m.groupValues[1].toInt())
+        }
+    }
+
+    private fun limited(l: LimitReached) {
+        limit = l.message
+        limitClosedBranches++
+    }
+
     fun run(subjectShape: String, parts: List<Condition>): Verdict {
-        val start = Branch(conditions, nodeLimit, subjectShape, reading)
+        val start = Branch(conditions, nodeLimit, subjectShape, reading, prohibitions)
         val found = try {
             explore(start) { b ->
                 parts.forEachIndexed { i, part ->
@@ -83,7 +145,7 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
         }
         if (found != null) return finish(found)
         limit?.let { return Verdict.CouldNotTell(it) }
-        return Verdict.Contradictory(lastClash?.sentences ?: listOf("No branch could be built."))
+        return Verdict.Contradictory(lastClash?.sentences ?: listOf("No branch could be built."), usedProhibitions.toList())
     }
 
     // ── The search ──────────────────────────────────────────────────────────
@@ -106,10 +168,10 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
         } catch (n: NeedsPresence) {
             Needs(n.field, copy)
         } catch (c: Clash) {
-            lastClash = c
+            clashed(c, copy)
             Failed
         } catch (l: LimitReached) {
-            limit = l.message
+            limited(l)
             Failed
         }
     }
@@ -121,15 +183,18 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
      * be run again on that copy and carry on where the rule stopped.
      */
     private fun split(b: Branch, field: Field, next: (Branch) -> Branch?): Branch? {
-        for (present in listOf(true, false)) {
+        // With prohibitions in use, an optional link that the prohibitions keep reading (a referrer, for example) can lead to a
+        // chain of new records, so the absent case goes first and the chain is explored only when the absent case clashes.
+        val order = if (prohibitions.usable.isEmpty()) listOf(true, false) else listOf(false, true)
+        for (present in order) {
             val case = b.copy()
             try {
                 case.decide(field, present)
             } catch (c: Clash) {
-                lastClash = c
+                clashed(c, case)
                 continue
             } catch (l: LimitReached) {
-                limit = l.message
+                limited(l)
                 continue
             }
             next(case)?.let { return it }
@@ -149,6 +214,16 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
         if (++branches > MAX_BRANCHES) throw GiveUp("more than $MAX_BRANCHES branches were tried")
         var b = start
         while (true) {
+            // Every node that a prohibition is about receives the negated prohibition, including nodes made since the last round.
+            if (prohibitions.usable.isNotEmpty()) {
+                var added = false
+                val apply = { c: Branch -> added = c.applyProhibitions() }
+                when (val step = tryStep(b, apply)) {
+                    is Done -> { b = step.branch; if (added) continue }
+                    is Needs -> return split(step.branch, step.field) { explore(it, apply) }
+                    Failed -> return null
+                }
+            }
             // Rules that have no alternatives, in the order that the entries were added.
             val next = b.entries().firstOrNull { (node, e) -> !b.isDone(e) && runsWithoutChoice(b, node, e.cond) }
             if (next != null) {
@@ -168,6 +243,17 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
                 is Needs -> return split(step.branch, step.field) { explore(it, zero) }
                 Failed -> return null
             }
+            // When prohibitions are in use, a node can lead to endless new nodes (a Member with an optional referrer, for example).
+            // Comparisons that already clash stay in a clash however the branch grows, so the branch is closed here, before the
+            // rules with alternatives open further branches. Without prohibitions the check waits until the branch is saturated.
+            if (prohibitions.usable.isNotEmpty()) {
+                try {
+                    ValueAnalysis(b).check()
+                } catch (c: Clash) {
+                    clashed(c, b)
+                    return null
+                }
+            }
             // Rules with alternatives.
             var choice: List<Alternative>? = null
             when (val step = tryStep(b) { c -> choice = orChoice(c) ?: atMostChoice(c) }) {
@@ -180,7 +266,7 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
                 try {
                     ValueAnalysis(b).check()
                 } catch (c: Clash) {
-                    lastClash = c
+                    clashed(c, b)
                     return null
                 }
                 return b
@@ -375,7 +461,7 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
             val pairs = buildList {
                 for (i in meeting.indices) for (j in i + 1 until meeting.size) if (!b.isDistinct(meeting[i], meeting[j])) add(meeting[i] to meeting[j])
             }
-            return pairs.map { (p, q) -> { next: Branch -> next.merge(p, q) } }
+            return pairs.map { (p, q) -> { next: Branch -> next.noteInvolved(e); next.merge(p, q) } }
         }
         return null
     }
@@ -419,5 +505,6 @@ private class Search(private val conditions: Conditions, private val nodeLimit: 
 
     private companion object {
         const val MAX_BRANCHES = 5000
+        val PROHIBITION_NUMBER = Regex("the $PROHIBITION_WORD (\\d+):")
     }
 }
