@@ -11,25 +11,13 @@ package conditionsolver.conditions
  */
 class Expansion(private val conditions: Conditions, private val maxDepth: Int = 8) {
 
-    /** The condition with every name expanded and the elements renumbered from 1, depth-first. */
-    fun expand(c: Condition): Condition {
-        return renumbered(Expander().condition(c))
-    }
-
-    /**
-     * The condition with its elements numbered 1, 2, 3 ... in order of first appearance. A part taken
-     * from the middle of a larger expansion keeps the numbers of the larger tree, so renumber the part
-     * on its own before comparing it with a part from another tree.
-     */
-    fun renumbered(c: Condition): Condition = Renumberer().condition(c)
+    /** The condition with every refinement name and derived property expanded. */
+    fun expand(c: Condition): Condition = Expander().condition(c)
 
     /** Expands names while it rewrites a tree. Each call to [expand] uses a fresh instance. */
     private inner class Expander : Rewriter() {
         /** The names that are being expanded right now, outermost first. */
         private val stack = ArrayList<String>()
-
-        /** Gives each substituted definition ids of its own, so no element clashes with another. */
-        private var shift = 0
 
         private fun mayEnter(key: String) = key !in stack && stack.size < maxDepth
 
@@ -39,10 +27,10 @@ class Expansion(private val conditions: Conditions, private val maxDepth: Int = 
         }
 
         private fun anchored(definition: Condition, record: Value): Condition =
-            Substituter(record, ++shift * SHIFT_STEP).condition(definition)
+            Substituter(record).condition(definition)
 
         private fun anchored(definition: Value, record: Value): Value =
-            Substituter(record, ++shift * SHIFT_STEP).value(definition)
+            Substituter(record).value(definition)
 
         override fun condition(c: Condition): Condition = when {
             c is InRefinement -> refinement(c)
@@ -98,31 +86,41 @@ class Expansion(private val conditions: Conditions, private val maxDepth: Int = 
         }
     }
 
-    /** Replaces every `this` of a definition by [record], and moves the definition's elements up by [offset]. */
-    private class Substituter(private val record: Value, private val offset: Int) : Rewriter() {
+    /**
+     * Replaces every `this` of a definition by [record]. The definition is read from inside some number
+     * of nested collections wherever it mentions `this`, so the substituted record must be shifted: each
+     * element reference in [record] points at a collection outside the record, and each collection that
+     * the substitution passes into adds one more step between the reference and its collection. A
+     * `this` that sits under k collections of the definition therefore receives [record] with every
+     * element index raised by k.
+     *
+     * The `from` of a collection is read outside that collection, so the rewriter does not count the
+     * collection when the substitution happens in `from`.
+     */
+    internal class Substituter(private val record: Value) : Rewriter() {
         override fun value(v: Value): Value =
-            if (v is RecordValue && v.record is Subject) record else super.value(v)
-
-        override fun element(e: Element) = Element(e.id + offset, e.shape)
+            if (v is RecordValue && v.record is Subject) Shifter(depth).value(record) else super.value(v)
     }
 
-    /** Numbers the elements 1, 2, 3 ... in order of first appearance, keeping one object per element. */
-    private class Renumberer : Rewriter() {
-        private val numbered = HashMap<Element, Element>()
-        override fun element(e: Element) = numbered.getOrPut(e) { Element(numbered.size + 1, e.shape) }
-    }
-
-    private companion object {
-        /** Larger than the number of elements in any one condition. */
-        const val SHIFT_STEP = 10_000
+    /** Raises the index of every element reference in a value by [by], for a value that moves [by] collections deeper. */
+    private class Shifter(private val by: Int) : Rewriter() {
+        override fun element(e: Element) = if (by == 0) e else Element(e.up + by, e.shape)
     }
 }
 
 /**
  * Rebuilds a condition tree, part by part. A subclass overrides [condition], [value], or [element] to
  * change one kind of part, and calls the parent version to keep rebuilding the parts inside.
+ *
+ * While the rewriter walks, [depth] is the number of collections that enclose the part being rebuilt.
+ * The `from` of a collection is rebuilt at the depth of the collection's surroundings, and the `where`
+ * is rebuilt one level deeper.
  */
 internal open class Rewriter {
+    /** The number of collections that enclose the part being rebuilt. */
+    protected var depth = 0
+        private set
+
     open fun element(e: Element): Element = e
 
     open fun condition(c: Condition): Condition = when (c) {
@@ -155,7 +153,11 @@ internal open class Rewriter {
             is Related -> Related(value(s.from), s.relationship)
             is AllOf, is UnresolvedSource -> s
         }
-        val element = element(c.element)
-        return Collection(source, element, c.where?.let { condition(it) })
+        depth++
+        try {
+            return Collection(source, c.elementShape, c.where?.let { condition(it) })
+        } finally {
+            depth--
+        }
     }
 }

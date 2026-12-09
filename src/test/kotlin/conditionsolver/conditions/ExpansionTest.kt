@@ -57,7 +57,7 @@ class ExpansionTest {
         val field = Field(RecordValue(dueChange), "ChangeDueDate", "invoice", invoice.type, false)
         val issuances = Collection(
             Related(field, Relationship("Issuance", "invoice", "Invoice", Direction.BACKWARD, false)),
-            Element(1, "Issuance"),
+            "Issuance",
             null,
         )
         val expected = Defined(field, "IssuedInvoice", AtLeast(1, issuances))
@@ -73,17 +73,19 @@ class ExpansionTest {
         val defined = nodes(unserved).filterIsInstance<Defined>().single { it.name == "StandingBooking" }
         val cancellations = Collection(
             Related(
-                RecordValue(Element(1, "Booking")),
+                RecordValue(Element(0, "Booking")),
                 Relationship("Cancellation", "booking", "Booking", Direction.BACKWARD, false),
             ),
-            Element(2, "Cancellation"),
+            "Cancellation",
             null,
         )
-        assertEquals(RecordValue(Element(1, "Booking")), defined.record)
-        assertEquals(AtMost(0, cancellations), defined.definition)
+        assertEquals(
+            Defined(RecordValue(Element(0, "Booking")), "StandingBooking", AtMost(0, cancellations)),
+            defined,
+        )
         // The Defined sits inside the where of the collection of bookings.
         val outer = assertIs<AtMost>(unserved)
-        assertEquals(Element(1, "Booking"), outer.collection.element)
+        assertEquals("Booking", outer.collection.elementShape)
         assertTrue(nodes(outer.collection.where!!).contains(defined))
     }
 
@@ -108,12 +110,64 @@ class ExpansionTest {
             .filter { it.field.name == "balance" }
         val paid = balances("PaidInvoice").single()
         val overdue = balances("OverdueInvoice").single()
-        // The two trees number their elements differently, so compare each part on its own.
-        fun alone(v: DerivedValue) = Expansion(billing).renumbered(Compare(CompareOp.EQ, v, v))
-        assertNotEquals(paid, overdue)
-        assertEquals(alone(paid), alone(overdue))
+        // The two hosts place the balance at different positions, yet the relative indices agree.
+        assertEquals(paid, overdue)
         // The definition reads total, which is itself a derived property.
         assertTrue(nodes(Compare(CompareOp.EQ, paid, paid)).filterIsInstance<DerivedValue>().any { it.field.name == "total" })
+    }
+
+    private val sameSetSpec = """
+        act Customer { name: text }
+        act Invoice { customer: one Customer }
+        act Payment { invoice: one Invoice
+          amount: decimal }
+        shape A = Invoice where count(payments where amount > 5) > 0
+        shape B = Customer where exists (invoices where count(payments where amount > 5) > 0)
+    """.trimIndent()
+
+    @Test
+    fun `the same set of records is equal in different hosts`() {
+        val cs = conditions(sameSetSpec)
+        val a = cs.refinement("A")!!.condition
+        val b = assertIs<AtLeast>(cs.refinement("B")!!.condition)
+        val inner = assertIs<AtLeast>(b.collection.where)
+        assertEquals(1, inner.n)
+        // Only the `from` differs: it reads the invoice element of the outer collection instead of `this`.
+        val from = assertIs<Related>(inner.collection.source).from
+        assertEquals(RecordValue(Element(0, "Invoice")), from)
+        val a1 = assertIs<AtLeast>(a)
+        assertEquals(RecordValue(Subject("Invoice")), assertIs<Related>(a1.collection.source).from)
+        assertEquals(a1.collection.where, inner.collection.where)
+        val host = RecordValue(Element(0, "Invoice"))
+        assertEquals(inner, Expansion.Substituter(host).condition(a))
+    }
+
+    @Test
+    fun `substitution shifts the record under the collections of a definition`() {
+        val cs = conditions(
+            """
+            act Slot { name: text }
+            act Booking { slot: one Slot
+              createdOn: timestamp on create }
+            act Cancellation { booking: one Booking
+              requestedOn: timestamp on create }
+            shape Recent = Booking where not exists (Cancellation where booking == this and requestedOn > this.createdOn)
+            shape X = Slot where exists (bookings where Recent)
+            """.trimIndent(),
+        )
+        val x = assertIs<AtLeast>(expandedRefinement(cs, "X"))
+        val defined = nodes(x).filterIsInstance<Defined>().single { it.name == "Recent" }
+        assertEquals(RecordValue(Element(0, "Booking")), defined.record)
+        val cancellations = assertIs<AtMost>(defined.definition).collection
+        // The correlated `from` is read outside the cancellations collection, so the index is not shifted.
+        assertEquals(RecordValue(Element(0, "Booking")), assertIs<Related>(cancellations.source).from)
+        // The `this.createdOn` is read inside the cancellations collection, so the index is shifted by one.
+        val compare = assertIs<Compare>(cancellations.where)
+        val created = assertIs<Field>(compare.right)
+        assertEquals("createdOn", created.name)
+        assertEquals(RecordValue(Element(1, "Booking")), created.of)
+        // The cancellation's own field still reads the innermost element.
+        assertEquals(RecordValue(Element(0, "Cancellation")), assertIs<Field>(compare.left).of)
     }
 
     @Test

@@ -16,10 +16,24 @@ sealed interface RecordRef {
 data class Subject(override val shape: String) : RecordRef
 
 /**
- * One element of a collection. The [id] counts elements depth-first from 1 inside each top-level
- * condition, so two spellings with the same structure number their elements the same way.
+ * One element of a collection, named by how far away the collection is from the place that reads
+ * the element. This is a relative index, also called a de Bruijn index.
+ *
+ * Start at the place where the element is read, and count the collections that enclose that place,
+ * from the inside outward. [up] is 0 for the innermost enclosing collection, 1 for the collection
+ * around that one, and so on. A reference to `this` is not counted, because [Subject] has no index.
+ *
+ * Because the number depends only on the nesting around the reading place, and never on where the
+ * whole condition sits inside a larger condition, the same sub-structure gets the same elements in
+ * every host. One detail matters for [Related.from]: the records are related to something that
+ * exists before the collection binds its own element, so the index in `from` is counted from the
+ * scope outside the collection, not from inside the collection's `where`.
+ *
+ * Example: in `exists (payments where exists (refunds))`, the inner collection is read inside the
+ * `where` of the payments collection. Its `from` is `Element(0, "Payment")`. Inside the inner
+ * `where`, `Element(0, "Refund")` is the refund and `Element(1, "Payment")` is the payment.
  */
-data class Element(val id: Int, override val shape: String) : RecordRef
+data class Element(val up: Int, override val shape: String) : RecordRef
 
 sealed interface Condition
 data object Always : Condition
@@ -108,8 +122,11 @@ data class Relationship(
     val elementShape: String get() = if (direction == Direction.BACKWARD) declaredOn else target
 }
 
-/** A set of records, each of which is bound to [element] while the [where] condition is read. */
-data class Collection(val source: Source, val element: Element, val where: Condition?)
+/**
+ * A set of records of shape [elementShape]. While the [where] condition is read, each record in turn
+ * is the element of this collection, which the where condition names as `Element(0, elementShape)`.
+ */
+data class Collection(val source: Source, val elementShape: String, val where: Condition?)
 
 sealed interface Source
 

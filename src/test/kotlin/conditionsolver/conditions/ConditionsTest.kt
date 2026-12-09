@@ -34,7 +34,7 @@ class ConditionsTest {
 
     private fun payments(where: Condition? = null) = Collection(
         Related(RecordValue(Subject("Invoice")), Relationship("Payment", "invoice", "Invoice", Direction.BACKWARD, false)),
-        Element(1, "Payment"),
+        "Payment",
         where,
     )
 
@@ -45,16 +45,17 @@ class ConditionsTest {
         val l1 = assertIs<AtLeast>(c)
         val r1 = assertIs<Related>(l1.collection.source)
         assertEquals(Relationship("Payment", "invoice", "Invoice", Direction.BACKWARD, false), r1.relationship)
-        assertEquals(Element(1, "Payment"), l1.collection.element)
+        assertEquals("Payment", l1.collection.elementShape)
         val l2 = assertIs<AtLeast>(l1.collection.where)
         val r2 = assertIs<Related>(l2.collection.source)
         assertEquals(Relationship("Refund", "payment", "Payment", Direction.BACKWARD, false), r2.relationship)
-        assertEquals(RecordValue(Element(1, "Payment")), r2.from)
-        assertEquals(Element(2, "Refund"), l2.collection.element)
+        assertEquals(RecordValue(Element(0, "Payment")), r2.from)
+        assertEquals("Refund", l2.collection.elementShape)
         val l3 = assertIs<AtLeast>(l2.collection.where)
         val r3 = assertIs<Related>(l3.collection.source)
         assertEquals(Relationship("Approval", "refund", "Refund", Direction.BACKWARD, false), r3.relationship)
-        assertEquals(Element(3, "Approval"), l3.collection.element)
+        assertEquals(RecordValue(Element(0, "Refund")), r3.from)
+        assertEquals("Approval", l3.collection.elementShape)
         assertEquals(null, l3.collection.where)
     }
 
@@ -98,7 +99,7 @@ class ConditionsTest {
         val where = assertIs<Compare>(c.collection.where)
         assertEquals(CompareOp.GT, where.op)
         val field = assertIs<Field>(where.left)
-        assertEquals(RecordValue(Element(1, "Payment")), field.of)
+        assertEquals(RecordValue(Element(0, "Payment")), field.of)
         assertIs<Related>(c.collection.source)
     }
 
@@ -176,21 +177,21 @@ class ConditionsTest {
         val cs = Conditions(Model(Parser.parse(spec)))
         val unserved = assertIs<AtMost>(cs.refinement("Unserved")!!.condition)
         val related = assertIs<Related>(unserved.collection.source)
-        assertEquals(Element(1, "Booking"), unserved.collection.element)
+        assertEquals("Booking", unserved.collection.elementShape)
         assertEquals("slot", related.relationship.field)
         assertEquals("Booking", related.relationship.declaredOn)
         assertEquals(Direction.BACKWARD, related.relationship.direction)
         val from = assertIs<Field>(related.from)
         assertEquals("slot", from.name)
         assertEquals(RecordValue(Subject("Waitlist")), from.of)
-        assertEquals(InRefinement(RecordValue(Element(1, "Booking")), "StandingBooking"), unserved.collection.where)
+        assertEquals(InRefinement(RecordValue(Element(0, "Booking")), "StandingBooking"), unserved.collection.where)
 
         val a = assertIs<AtLeast>(cs.refinement("A")!!.condition)
         val b = assertIs<AtLeast>(cs.refinement("B")!!.condition)
         assertEquals(3, a.n)
         assertEquals(Relationship("DelinquencyFlag", "member", "Member", Direction.BACKWARD, false), (a.collection.source as Related).relationship)
         assertEquals(a.collection.source, b.collection.source)
-        assertEquals(InRefinement(RecordValue(Element(1, "DelinquencyFlag")), "OpenDelinquencyFlag"), a.collection.where)
+        assertEquals(InRefinement(RecordValue(Element(0, "DelinquencyFlag")), "OpenDelinquencyFlag"), a.collection.where)
         assertEquals(null, b.collection.where)
         assertEquals(AtLeast(1, a.collection), cs.refinement("C")!!.condition)
     }
@@ -221,7 +222,7 @@ class ConditionsTest {
         assertEquals(a, b)
         assertEquals(a, c)
         val coll = assertIs<AtLeast>(a).collection
-        assertEquals(Element(1, "Booking"), coll.element)
+        assertEquals("Booking", coll.elementShape)
         assertEquals("Booking", (coll.source as Related).relationship.declaredOn)
     }
 
@@ -229,7 +230,7 @@ class ConditionsTest {
     fun `an uncorrelated refinement source uses AllOf of the base shape`() {
         val c = assertIs<AtLeast>(conditions("shape P = Waitlist where exists (StandingBooking)", bookingSpec).refinement("P")!!.condition)
         assertEquals(AllOf("Booking"), c.collection.source)
-        assertEquals(InRefinement(RecordValue(Element(1, "Booking")), "StandingBooking"), c.collection.where)
+        assertEquals(InRefinement(RecordValue(Element(0, "Booking")), "StandingBooking"), c.collection.where)
     }
 
     @Test

@@ -1,15 +1,36 @@
 package conditionsolver.conditions
 
-/** Prints resolved conditions as indented text that shows their structure. */
+/**
+ * Prints resolved conditions as indented text that shows their structure.
+ *
+ * An [Element] carries only a relative index, which is hard to read. So the printer gives each
+ * collection a friendly label `#1`, `#2`, ... in the order that the collections are printed, and
+ * prints each element reference as the label of the collection that the index points at.
+ */
 object ConditionPrinter {
-    private const val STEP = "  "
-
     /** The condition as indented lines, starting at the given depth. */
-    fun print(condition: Condition, depth: Int = 0): String =
+    fun print(condition: Condition, depth: Int = 0): String = Session().print(condition, depth)
+
+    /** The condition on a single line. */
+    fun inline(c: Condition): String = Session().inline(c)
+
+    fun value(v: Value): String = Session().value(v)
+}
+
+/**
+ * One printing run. The run keeps the labels of the collections entered so far, innermost last, so
+ * that an element reference with index `up` is the label at position `size - 1 - up`.
+ */
+private class Session {
+    private val step = "  "
+    private val stack = ArrayList<String>()
+    private var printed = 0
+
+    fun print(condition: Condition, depth: Int): String =
         buildString { lines(condition, depth, this) }.trimEnd()
 
     private fun lines(c: Condition, depth: Int, out: StringBuilder) {
-        val pad = STEP.repeat(depth)
+        val pad = step.repeat(depth)
         when (c) {
             is And -> { out.append(pad).append("all of\n"); c.parts.forEach { lines(it, depth + 1, out) } }
             is Or -> { out.append(pad).append("any of\n"); c.parts.forEach { lines(it, depth + 1, out) } }
@@ -29,10 +50,28 @@ object ConditionPrinter {
     }
 
     private fun collectionLines(label: String, c: Collection, depth: Int, out: StringBuilder) {
-        val pad = STEP.repeat(depth)
-        out.append(pad).append(label).append(' ').append(collectionHead(c))
-        if (c.where == null) out.append('\n')
-        else { out.append(", where\n"); lines(c.where, depth + 1, out) }
+        val pad = step.repeat(depth)
+        entering(c) { head ->
+            out.append(pad).append(label).append(' ').append(head)
+            if (c.where == null) out.append('\n')
+            else { out.append(", where\n"); lines(c.where, depth + 1, out) }
+        }
+    }
+
+    /**
+     * Gives the collection the next label, makes the collection the innermost one while [body] runs,
+     * and passes the text that introduces the collection to [body]. The `from` of the collection is
+     * printed before the label is pushed, because the `from` is read outside the collection.
+     */
+    private fun <T> entering(c: Collection, body: (String) -> T): T {
+        val from = (c.source as? Related)?.let { value(it.from) }
+        val label = "#${++printed}"
+        stack.add(label)
+        try {
+            return body(collectionHead(c, label, from))
+        } finally {
+            stack.removeAt(stack.lastIndex)
+        }
     }
 
     /** The condition on a single line. */
@@ -68,20 +107,21 @@ object ConditionPrinter {
 
     private fun record(r: RecordRef): String = when (r) {
         is Subject -> "this"
-        is Element -> "#${r.id}"
+        // An index that reaches past every collection entered means the part was printed without its host.
+        is Element -> stack.getOrNull(stack.size - 1 - r.up) ?: "^${r.up}"
     }
 
-    private fun collectionHead(c: Collection): String = when (val s = c.source) {
+    private fun collectionHead(c: Collection, label: String, from: String?): String = when (val s = c.source) {
         is Related -> {
             val r = s.relationship
-            val how = if (r.direction == Direction.BACKWARD) "related to ${value(s.from)} by ${r.declaredOn}.${r.field}"
-            else "held by ${value(s.from)} in ${r.declaredOn}.${r.field}"
-            "#${c.element.id} ${c.element.shape} $how"
+            val how = if (r.direction == Direction.BACKWARD) "related to $from by ${r.declaredOn}.${r.field}"
+            else "held by $from in ${r.declaredOn}.${r.field}"
+            "$label ${c.elementShape} $how"
         }
-        is AllOf -> "#${c.element.id} every ${s.shape}"
+        is AllOf -> "$label every ${s.shape}"
         is UnresolvedSource -> "UNRESOLVED [${s.written}] (${s.why})"
     }
 
     private fun collectionInline(c: Collection): String =
-        collectionHead(c) + (c.where?.let { " where ${inline(it)}" } ?: "")
+        entering(c) { head -> head + (c.where?.let { " where ${inline(it)}" } ?: "") }
 }

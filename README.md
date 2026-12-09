@@ -20,8 +20,10 @@ The package `conditionsolver.conditions` is the first layer of an independent li
 whether a Velle condition can ever hold. The layer reads a `velle.Model` and turns each refinement,
 rule, and prohibition into a resolved condition. Every name is looked up once and the answer is
 stored, so `exists Payment for this`, `exists (Payment where invoice == this)`, `count(payments) > 0`,
-and `payments is not empty` all become the same object. Collections carry numbered elements, counts
-against whole numbers become `AtLeast` and `AtMost`, and negation is pushed inward. A part that the
+and `payments is not empty` all become the same object. Each element of a collection is named by a relative index: the number of collections that
+lie between the place that reads the element and the collection that owns the element. Because
+the index never depends on the position inside the whole condition, the same set of records is
+equal wherever the set appears. Counts against whole numbers become `AtLeast` and `AtMost`, and negation is pushed inward. A part that the
 layer cannot read is kept as an unresolved item with its original text. The layer does not reason
 about contradiction yet, and the layer does not use Velle's validation or solver code.
 
@@ -39,5 +41,8 @@ name is the quickest evidence that two conditions mean the same thing, so `Refus
 negation inside `ApplicableDueChange` expand to equal `Defined` objects. A captured derived property is
 left alone, because its value is fixed when the record enters the refinement. A name that is already being
 expanded, or that lies deeper than the depth limit (8 by default), stays a plain name, so the expansion
-always ends. Element numbers are renumbered once over the finished tree. `Conditions.expanded(condition)`
+always ends. Each substituted record is shifted by one for every collection that the definition places between
+the `this` and the top of the definition, so that the element indices in the record keep pointing at
+the same collections. No renumbering is needed afterwards, and the printer shows friendly labels
+`#1`, `#2`, ... that it assigns in print order. `Conditions.expanded(condition)`
 returns the expanded form, and `./gradlew run --args="--expand <spec>"` prints every condition expanded.

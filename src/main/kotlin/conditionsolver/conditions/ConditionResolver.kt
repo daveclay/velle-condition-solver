@@ -32,15 +32,36 @@ import velle.UnaryMinus
 import velle.VType
 import velle.WalkExpr
 
+/**
+ * The place where a record was bound: either the subject (`this`, when [depth] is null) or the element
+ * of a collection. For an element, [depth] is the number of collections that enclose the collection's
+ * `where`, counting the collection itself. The anchor does not change when the reading place moves,
+ * which is why the resolver stores anchors and turns one into an [Element] only at the moment of reading.
+ */
+private data class Anchor(val depth: Int?, val shape: String)
+
 /** What the resolver knows while it reads one place in a condition. */
 private data class Scope(
     val subject: Subject,
+    /** The number of collections that enclose the place being read. */
+    val depth: Int,
     /** The record whose fields a bare name reads. */
-    val current: RecordRef,
-    val aliases: Map<String, RecordRef>,
+    val current: Anchor,
+    val aliases: Map<String, Anchor>,
     /** For a record known to be in a refinement, the refinement whose own members the record may also read. */
-    val refined: Map<RecordRef, String> = emptyMap(),
-)
+    val refined: Map<Anchor, String> = emptyMap(),
+) {
+    /** The record that [anchor] stands for, as seen from the place that this scope reads. */
+    fun record(anchor: Anchor): RecordRef =
+        if (anchor.depth == null) Subject(anchor.shape) else Element(depth - anchor.depth, anchor.shape)
+
+    val subjectAnchor: Anchor get() = Anchor(null, subject.shape)
+}
+
+private fun newScope(subject: Subject, refinedAs: String? = null): Scope {
+    val anchor = Anchor(null, subject.shape)
+    return Scope(subject, 0, anchor, emptyMap(), if (refinedAs == null) emptyMap() else mapOf(anchor to refinedAs))
+}
 
 /** The outcome of reading a dotted path. */
 private sealed interface PathResult
@@ -53,8 +74,6 @@ private data class PathFail(val why: String) : PathResult
  * spec: a part that it cannot read becomes an unresolved item that keeps the original text.
  */
 class ConditionResolver(private val model: Model) {
-    private var nextId = 0
-
     private fun known(name: String) = name in model.shapes || name in model.refinements
 
     /** The base shapes of a refinement expression, without adding any diagnostic to the Model. */
@@ -65,9 +84,8 @@ class ConditionResolver(private val model: Model) {
         is RefOr -> basesOf(expr.left) + basesOf(expr.right)
     }
 
-    /** Resolves one top-level condition. Element numbering restarts at 1. */
+    /** Resolves one top-level condition. */
     fun resolve(expr: RefExpr): Condition {
-        nextId = 0
         val written = Printer.refExpr(expr)
         return try {
             normalize(ref(expr, basesOf(expr).singleOrNull()))
@@ -78,10 +96,8 @@ class ConditionResolver(private val model: Model) {
 
     /** Resolves a predicate over a record of [subjectShape], for callers that hold only an expression. */
     fun resolveExpr(expr: Expr, subjectShape: String): Condition {
-        nextId = 0
         return try {
-            val subject = Subject(subjectShape)
-            normalize(condition(expr, Scope(subject, subject, emptyMap())))
+            normalize(condition(expr, newScope(Subject(subjectShape))))
         } catch (e: Exception) {
             UnresolvedCondition(Printer.expr(expr), "internal error: ${e.message}")
         }
@@ -89,9 +105,7 @@ class ConditionResolver(private val model: Model) {
 
     /** Resolves a derived property's expression, with [shape] as the subject: a condition for a boolean property, otherwise a value. */
     fun resolveDerived(shape: String, expr: Expr, boolean: Boolean): Pair<Value?, Condition?> {
-        nextId = 0
-        val subject = Subject(shape)
-        val scope = Scope(subject, subject, emptyMap(), mapOf(subject to shape))
+        val scope = newScope(Subject(shape), refinedAs = shape)
         return try {
             if (boolean) null to normalize(condition(expr, scope)) else normalizeValue(value(expr, scope)) to null
         } catch (e: Exception) {
@@ -108,12 +122,11 @@ class ConditionResolver(private val model: Model) {
         is RefNot -> Not(ref(expr.inner, defaultBase))
         is RefName -> when {
             expr.name in model.shapes -> {
-                val subject = Subject(expr.name)
-                expr.where?.let { condition(it, Scope(subject, subject, emptyMap())) } ?: Always
+                expr.where?.let { condition(it, newScope(Subject(expr.name))) } ?: Always
             }
             expr.name in model.refinements -> {
                 val subject = Subject(defaultBase ?: model.basesOf(expr.name).singleOrNull() ?: expr.name)
-                val scope = Scope(subject, subject, emptyMap(), mapOf(subject to expr.name))
+                val scope = newScope(subject, refinedAs = expr.name)
                 val where = expr.where?.let { condition(it, scope) } ?: Always
                 and(listOf(InRefinement(RecordValue(subject), expr.name), where))
             }
@@ -151,7 +164,7 @@ class ConditionResolver(private val model: Model) {
     private fun pathCondition(e: PathExpr, scope: Scope): Condition {
         if (e.segs.isEmpty() && e.root.first().isUpperCase()) {
             return if (e.root in model.refinements || e.root in model.shapes)
-                InRefinement(RecordValue(scope.current), e.root)
+                InRefinement(RecordValue(scope.record(scope.current)), e.root)
             else unresolved(e, "unknown name '${e.root}'")
         }
         return when (val r = path(e, scope)) {
@@ -266,19 +279,20 @@ class ConditionResolver(private val model: Model) {
         if (known(shape)) model.membersOf(shape) else null
 
     private fun path(p: PathExpr, scope: Scope): PathResult {
-        val base: Value
+        val baseAnchor: Anchor
         val names: List<String>
         when {
-            p.root == "this" -> { base = RecordValue(scope.subject); names = p.segs.map { it.name } }
-            p.root in scope.aliases -> { base = RecordValue(scope.aliases.getValue(p.root)); names = p.segs.map { it.name } }
+            p.root == "this" -> { baseAnchor = scope.subjectAnchor; names = p.segs.map { it.name } }
+            p.root in scope.aliases -> { baseAnchor = scope.aliases.getValue(p.root); names = p.segs.map { it.name } }
             p.root.first().isUpperCase() -> return PathFail("'${p.root}' is a shape name, not a record")
-            else -> { base = RecordValue(scope.current); names = listOf(p.root) + p.segs.map { it.name } }
+            else -> { baseAnchor = scope.current; names = listOf(p.root) + p.segs.map { it.name } }
         }
+        val base: Value = RecordValue(scope.record(baseAnchor))
         if (names.isEmpty()) return PathValue(base)
         var cur: Value = base
         for ((i, name) in names.withIndex()) {
             val shape = shapeOf(cur) ?: return PathFail("'$name' is read from something that is not a record")
-            val refinedShape = if (i == 0) (cur as? RecordValue)?.record?.let { scope.refined[it] } else null
+            val refinedShape = if (i == 0) scope.refined[baseAnchor] else null
             val info = refinedShape?.let { members(it)?.get(name) } ?: members(shape)?.get(name) ?: return PathFail("'$shape' has no member '$name'")
             val last = i == names.lastIndex
             val rel = relationshipOf(shape, info)
@@ -304,45 +318,46 @@ class ConditionResolver(private val model: Model) {
 
     // ── Collections ─────────────────────────────────────────────────────────
 
-    private fun unresolvedCollection(id: Int, written: String, why: String) =
-        Collection(UnresolvedSource(written, why), Element(id, "?"), null)
+    private fun unresolvedCollection(written: String, why: String) =
+        Collection(UnresolvedSource(written, why), "?", null)
 
     private fun collection(c: CollectionExpr, scope: Scope): Collection {
-        val id = ++nextId
         val written = Printer.expr(SetExpr(c))
-        val binding = c.bindings.singleOrNull() ?: return unresolvedCollection(id, written, "several bindings in one collection")
+        val binding = c.bindings.singleOrNull() ?: return unresolvedCollection(written, "several bindings in one collection")
         var source: Source
         val elementShape: String
         var sourceRefinement: String? = null
         when (val s = binding.source) {
             is PathExpr ->
                 if (s.segs.isEmpty() && s.root.first().isUpperCase()) {
-                    if (!known(s.root)) return unresolvedCollection(id, written, "unknown shape '${s.root}'")
+                    if (!known(s.root)) return unresolvedCollection(written, "unknown shape '${s.root}'")
                     source = AllOf(baseOf(s.root)); elementShape = baseOf(s.root); sourceRefinement = s.root.takeIf { it in model.refinements }
                 } else when (val r = path(s, scope)) {
                     is PathCollection -> { source = Related(r.from, r.relationship); elementShape = r.relationship.elementShape }
-                    is PathValue -> return unresolvedCollection(id, written, "'${s.root}' is not a collection")
-                    is PathFail -> return unresolvedCollection(id, written, r.why)
+                    is PathValue -> return unresolvedCollection(written, "'${s.root}' is not a collection")
+                    is PathFail -> return unresolvedCollection(written, r.why)
                 }
             is ShapeForSource -> {
-                if (!known(s.shape)) return unresolvedCollection(id, written, "unknown shape '${s.shape}'")
+                if (!known(s.shape)) return unresolvedCollection(written, "unknown shape '${s.shape}'")
                 val from = value(s.forExpr, scope)
-                val fromShape = shapeOf(from) ?: return unresolvedCollection(id, written, "'for' needs a record")
+                val fromShape = shapeOf(from) ?: return unresolvedCollection(written, "'for' needs a record")
                 val matches = singleFieldPointingAt(s.shape, fromShape)
                 if (matches.size != 1) return unresolvedCollection(
-                    id, written,
+                    written,
                     if (matches.isEmpty()) "no field of ${s.shape} points at $fromShape" else "several fields of ${s.shape} point at $fromShape: ${matches.joinToString()}",
                 )
                 elementShape = baseOf(s.shape)
                 sourceRefinement = s.shape.takeIf { it in model.refinements }
                 source = Related(from, Relationship(elementShape, matches.single(), fromShape, Direction.BACKWARD, false))
             }
-            is WalkExpr -> return unresolvedCollection(id, written, "walks are not handled yet")
-            else -> return unresolvedCollection(id, written, "collection source not handled")
+            is WalkExpr -> return unresolvedCollection(written, "walks are not handled yet")
+            else -> return unresolvedCollection(written, "collection source not handled")
         }
 
-        val element = Element(id, elementShape)
+        // Inside the where, one more collection encloses the place being read, and that collection binds the element.
+        val element = Anchor(scope.depth + 1, elementShape)
         val inner = scope.copy(
+            depth = scope.depth + 1,
             current = element,
             refined = sourceRefinement?.let { scope.refined + (element to it) } ?: scope.refined,
             aliases = binding.alias?.let { scope.aliases + (it to element) } ?: scope.aliases,
@@ -359,9 +374,9 @@ class ConditionResolver(private val model: Model) {
                 break
             }
         }
-        sourceRefinement?.let { extra.add(InRefinement(RecordValue(element), it)) }
+        sourceRefinement?.let { extra.add(InRefinement(RecordValue(inner.record(element)), it)) }
         val where = and(extra + conjuncts.map { condition(it, inner) })
-        return Collection(source, element, where.takeUnless { it == Always })
+        return Collection(source, elementShape, where.takeUnless { it == Always })
     }
 
     /** The single base shape of a refinement, or the name itself for a base shape or a union. */
@@ -395,6 +410,7 @@ class ConditionResolver(private val model: Model) {
             if (info.type is VType.Coll || info.inverse != null || info.derived != null) continue
             // A bare name inside the filter reads the filter's element, so only `this` or an enclosing alias reaches the outer scope.
             if (otherSide.root != "this" && otherSide.root !in outer.aliases) continue
+            // The other side is read in the outer scope, because the record ends up in Related.from, which sits outside the collection.
             val other = (path(otherSide, outer) as? PathValue)?.value ?: continue
             if (shapeOf(other) == null) continue
             return other to Relationship(shape, name, target, Direction.BACKWARD, false)
