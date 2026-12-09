@@ -1,0 +1,41 @@
+# Refinement map: vendors
+
+The map took 0 ms. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+
+## Staff
+
+Staff has 1 refinement. There are no pairs to compare.
+
+### Hierarchy
+
+- Administrator
+
+### Pairs
+
+There are no pairs to compare.
+
+### Diagram
+
+```mermaid
+graph TD
+  Administrator["Administrator"]
+```
+
+## Product
+
+Product has 1 refinement. There are no pairs to compare.
+
+### Hierarchy
+
+- ThinMargin
+
+### Pairs
+
+There are no pairs to compare.
+
+### Diagram
+
+```mermaid
+graph TD
+  ThinMargin["ThinMargin"]
+```

@@ -12,10 +12,15 @@ import java.io.File
  * With the flag `--expand`, each condition is printed after its names are replaced by their definitions.
  * With the flag `--check`, the program instead asks the tableau whether each refinement and each rule can hold,
  * and prints the verdict for each one.
+ * With the flag `--map`, the program maps how the refinements of one spec, or of every example spec, relate to each other.
  */
 fun main(arguments: Array<String>) {
     val expand = "--expand" in arguments
     val check = "--check" in arguments
+    if ("--map" in arguments) {
+        mapRefinements(arguments.firstOrNull { !it.startsWith("--") })
+        return
+    }
     if ("--compare-readings" in arguments) {
         compareReadings(arguments.firstOrNull { !it.startsWith("--") })
         return

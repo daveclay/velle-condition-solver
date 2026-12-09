@@ -165,3 +165,27 @@ reading. The flag accepts one spec path, or no path to mean every spec under `..
 report and writes the same report as Markdown to `reports/readings-comparison.md`. The report lists the pairs whose
 verdict differs, the pairs whose verdict is the same, and the tests that are not checked because they read an element
 of a collection.
+
+## The refinement map
+
+`./gradlew run --args="--map [spec]"` builds a map of how the refinements of a spec relate to each other. With no spec,
+the flag maps every spec under `../velle/examples`. The code lives in the package `conditionsolver.map`:
+`RefinementMap.build` returns a `SpecMap`, and `MapReport` turns the `SpecMap` into text and Markdown.
+
+For each base shape, the map takes the refinements whose single base is that shape, and lists a refinement that has
+more than one base shape (a union across shapes) as skipped. For a refinement A, `in(A)` is the expanded
+membership test, which keeps the name of A, and `out(A)` is the expanded negation of the test. The map first asks whether
+`in(A)` can hold, and an A that is contradictory is reported as empty and left out of the pairs. For every other pair
+{A, B}, the map asks the tableau four questions: can a record be in both, in A and not in B, in B and not in A, and
+in neither. Each answer is proven impossible, shown possible by a sketch, or not settled. The answers sort the pair, in
+this order, into: the same records; A is always a B (strictly when the opposite case is shown, "possibly the same" when
+the opposite case is not settled), or the other way round; never overlap (a split when no record can be in neither);
+partly overlap (all of both, A only, and B only are shown); or not settled, with a list of the facts that are known.
+
+The hierarchy is built from the proven "always a" relation. Refinements that are the same records share one entry, and a
+direct edge is dropped when a longer chain of edges gives the same fact (transitive reduction). The program prints a
+summary and writes Markdown to `reports/map-<specname>.md`: a paragraph in plain words, the hierarchy, a table of
+pairs with the tableau's explanation as evidence, a Mermaid diagram, and the empty and skipped refinements. When the flag
+maps every example, the program also writes `reports/map-index.md`, which lists each spec with its counts, and prints
+the time that each spec took. A comparison that involves a derived value or a sum is never exact, so a pair that depends on
+such a comparison usually stays not settled.
