@@ -9,7 +9,7 @@ The evidence comes from a survey of the 16 main example specs (the billing varia
 Over the 16 specs there are 89 acts, 56 transient acts, 139 plain shapes, and 164 rules.
 
 - **Acts** are submitted from outside. The person who submits an act chooses every stored field, and `initially` on an act field is only a default. So the only facts about a field of an act come from the act's own prohibitions, never from rules.
-- **Plain shapes** are created only by rules (126 of the 139), or arrive as parts of an act (11). Two shapes in vendors, `Staff` and `Vendor`, have no creator at all.
+- **Plain shapes** are created only by rules (126 of the 139), or arrive as parts of an act (11). Two shapes in vendors, `Staff` and `Vendor`, have no creator in the spec. Records of such shapes come from outside Velle, as the section on the first records explains.
 - **Rule bodies** use five kinds of statement: creation (`X from { f: e }`, 132 times), assignment (`path = e`, 38 times), `delete` (8 times, in moderation, peptides, and pharmacy), `for each` loops, and `then` to order effects.
 - **Rule timing** varies. Most rules run in the same transaction as the commit that triggers them, but 31 rules run on a schedule and 5 run `after commit`. The state between the triggering commit and a later rule is a committed state that others can see.
 
@@ -91,7 +91,7 @@ A redundant prohibition is not an error. A prohibition at the door gives a clean
 
 ### Other gaps
 
-- **vendors:** nothing creates `Staff` or `Vendor`. Under the Reference's rule that plain shapes are created only by rules, no record that needs a Staff or a Vendor can ever exist. `ListProduct` also lets a product start below cost, although `ChangePrice` forbids a price below cost afterwards.
+- **vendors:** `ListProduct` lets a product start below cost, although `ChangePrice` forbids a price below cost afterwards. (Nothing in the spec creates `Staff` or `Vendor`, but that is not a gap: see the decision on the first records below.)
 - **payments:** `IssueRefund` does not check the refund against `netPaid`, so `netPaid` can go negative.
 - **billing:** `SendReceipt` has no guard, so an invoice that leaves `PaidInvoice` and enters `PaidInvoice` again gets a second Receipt.
 
@@ -100,7 +100,13 @@ A redundant prohibition is not an error. A prohibition at the door gives a clean
 These points decide whether some facts hold:
 
 1. **Which state a rule body reads.** The Reference says a body reads the state as the state stood before the rule wrote anything, and that firing order is unspecified. The Reference does not say whether a trigger is checked again after other rules in the same transaction have changed the state. A proof of the form "the trigger held, so the write is bounded" depends on the answer.
-2. **How the first records come to exist**, for shapes that no rule or act creates (vendors).
+2. **How the first records come to exist**, for shapes that no rule or act creates (vendors). This point is now decided; see the next section.
+
+## Decided: records that come from outside Velle
+
+Dave decided this point on 2026-12-10. A shape that no act or rule creates, such as `Staff` or `Vendor` in vendors, usually stands for records of users or similar parties. Those records come from outside Velle, for example from an OAuth or identity-provider flow. More generally, nothing stops an engineer from inserting records into the database directly. When an engineer does that, the engineer takes on the responsibility, and Velle refuses an invalid record at runtime. What happens outside Velle is beyond what Velle can promise and beyond what the validator can determine.
+
+So the validator assumes that a record of a shape with no creator meets every prohibition, and assumes nothing else about the record. For such a shape, the reachable records are exactly the records that the shape and the prohibitions allow, which is what the map already describes. Facts from rules never apply to the fields of these records, in the same way that facts from rules never apply to the fields of an act. A shape with no creator is therefore not a gap to report.
 3. **How time moves.** A tick is a commit that changes `today`, but the Reference does not say whether `today` and `now` can repeat or go backward. Every fact that rests on a `today` comparison depends on the answer.
 
 ## Questions to decide
