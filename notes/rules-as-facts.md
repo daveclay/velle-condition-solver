@@ -101,13 +101,19 @@ These points decide whether some facts hold:
 
 1. **Which state a rule body reads.** The Reference says a body reads the state as the state stood before the rule wrote anything, and that firing order is unspecified. The Reference does not say whether a trigger is checked again after other rules in the same transaction have changed the state. A proof of the form "the trigger held, so the write is bounded" depends on the answer.
 2. **How the first records come to exist**, for shapes that no rule or act creates (vendors). This point is now decided; see the section after this list.
-3. **How time moves.** A tick is a commit that changes `today`, but the Reference does not say whether `today` and `now` can repeat or go backward. Every fact that rests on a `today` comparison depends on the answer.
+3. **How time moves.** A tick is a commit that changes `today`, but the Reference does not say whether `today` and `now` can repeat or go backward. This point is now decided; see the sections after this list.
 
 ## Decided: records that come from outside Velle
 
 Dave decided this point on 2026-12-10. A shape that no act or rule creates, such as `Staff` or `Vendor` in vendors, usually stands for records of users or similar parties. Those records come from outside Velle, for example from an OAuth or identity-provider flow. More generally, nothing stops an engineer from inserting records into the database directly. When an engineer does that, the engineer takes on the responsibility, and Velle refuses an invalid record at runtime. What happens outside Velle is beyond what Velle can promise and beyond what the validator can determine.
 
 So the validator assumes that a record of a shape with no creator meets every prohibition, and assumes nothing else about the record. For such a shape, the reachable records are exactly the records that the shape and the prohibitions allow, which is what the map already describes. As with an act, a record from outside starts with any values that the prohibitions allow. If a rule later changes such a record, a proof by induction about the changed field must start from the prohibitions alone, not from a creating rule. A shape with no creator is therefore not a gap to report.
+
+## Decided: time never goes backward
+
+Dave decided this point on 2026-12-10. `today` and `now` never go backward. Between two commits, each value either stays the same or moves forward, so `today` stays the same for every commit within one day. An engineer who sets the system clock back has stepped outside what Velle promises, in the same way as an engineer who inserts records directly.
+
+So a comparison between a stored date and `today` changes in only one direction. Once `d <= today` holds for a stored date `d` that no rule changes, the comparison holds in every later state. A comparison such as `d > today` can stop holding, but once the comparison has stopped holding, the comparison never holds again. A fact that rests on a `today` comparison can use this direction, for example to show that a record which has left a shape defined by a deadline never re-enters that shape.
 
 ## Questions to decide
 
