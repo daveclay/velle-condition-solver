@@ -140,11 +140,29 @@ Dave also expects, though this is not yet settled, that `now` has one value for 
 
 So a comparison between a stored date and `today` changes in only one direction. Once `d <= today` holds for a stored date `d` that no rule changes, the comparison holds in every later state. A comparison such as `d > today` can stop holding, but once the comparison has stopped holding, the comparison never holds again. A fact that rests on a `today` comparison can use this direction, for example to show that a record which has left a shape defined by a deadline never re-enters that shape.
 
+## Decided: what this project reports
+
+Dave decided question 2 on 2026-12-10, and question 1 is still open.
+
+- **A rule that can leave a refused state is an error.** Such a rule contradicts what the author states: the author wrote a rule and a prohibition, and the two cannot both have their way. "Refused state" means the settled state at the end of the transaction, because Velle checks constraints only there. A state between two commits that a later commit repairs is not a finding.
+- **A prohibition that the rules already guarantee is an advisory**, not an error. A redundant prohibition at the door can still be good style, because the door gives a clean refusal where the rules would give a rollback.
+
 ## Questions to decide
 
 1. **Which question should the map answer?** The map can describe every record the shapes and prohibitions allow, as the map does today. Or the map can describe only the states that the rules can reach. Facts that come from rules change only six pairs in the examples, and the facts depend on the unclear points above. So I recommend keeping the map as written by default, and adding the reachable-state facts as a setting, the way prohibitions have one. The comparison report would then show which relationships depend on the rules.
-2. **Should this project report rules that can produce a refused state, and prohibitions that the rules already guarantee?** These findings come from the same questions as the facts, and they look like the "validity of a spec" that `never` and `requires` should take part in. They are also close to the kind of separate check that ties in `latest` were left to. If the findings belong here, I would build them first, before the facts for the map, because the findings say more about the specs than the six changed pairs do.
 
-## A first step, if the answer to either question is yes
+## The plan for the findings
 
-Build only the mechanical part: collect the writes for each field, generate candidate bounds against literals, prove each candidate by one tableau question per write (with induction for running values), and treat a field as unchanging when no rule assigns the field. That part covers the payments facts, the running values, and the cases where a rule refuses by rollback or a prohibition is redundant. Facts from triggers, facts about collections, and rules that read other records can wait.
+The errors come first, then the advisories, then (if question 1 is answered that way) the facts for the map.
+
+**Errors: rules that can leave a refused state.** For each rule and each constraint that the rule moves (the list from `RuleWrites` and `ProhibitionMovement`), the reasoner asks one question: can the rule's writes, starting from a state the rule can read with its trigger holding, produce the configuration that the constraint forbids?
+
+- The state the rule reads depends on where the rule sits in the transaction. A rule that the input sets off directly reads the books as the input found them, where every constraint holds, plus the input itself, where the act's refusals hold. A rule further down the chain reads a state between commits, where only the prohibitions that no rule moves hold.
+- The written state is described from the read state: an assigned field takes the value of its expression, and a created record has the fields of its creation block. A count over the created shape grows by one when the new record matches the count's filter, which is what unique keys need.
+- A deleted record that a required reference still points at is a refused state too, since Velle refuses such a transaction at the end.
+- When the answer is "possible", the reasoner looks down the rule's chain: the rules that the rule's commit can set off, and the rules those set off. If no rule in the chain moves the constraint, the finding is an error. If some rule does, the finding says that the transaction rolls back unless the named rule repairs the state; following the repair is later work.
+- A prohibition that reads records the rule does not write through a path the reasoner cannot follow gives "could not tell", with the reason.
+
+The first version reads assignments and creations against the constraints on the written or created record itself, and counts and keys over the created shape. The survey's cases are the first test: bookings `Book` and `ApplyCancel`, pharmacy `RecordFill` and the unique keys on verifications and pickups, and the moderation hand-over.
+
+**Advisories: prohibitions that the rules already guarantee.** A constraint is guaranteed when the reasoner can show, without using the constraint itself, that every rule that creates a record of the shape creates the record outside the forbidden configuration, and that every rule that moves the constraint keeps the record outside. A constraint over an act, or over a shape whose records come from outside Velle, is never guaranteed, because nothing but the constraint itself speaks for those records. A refusal at the door is redundant in a different sense: every act that the refusal turns away would end in a refused state anyway, so the refusal gives a clean answer early. That case is worth reporting with a sentence that says so.
