@@ -1,0 +1,113 @@
+# Facts that come from rules
+
+The refinement map answers the question "which records do the shapes and the prohibitions allow?" In a running Velle app, records do not appear from nowhere. A record is submitted with an act, or a rule creates the record, and afterwards only rules change the record's fields. So some facts hold in every state that the app can reach, although no prohibition states them. This note explores those facts: what kinds there are, how the reasoner could prove them, what they would change, and what they reveal about the specs. The note ends with two questions to decide.
+
+The evidence comes from a survey of the 16 main example specs (the billing variants are left out). The survey's raw tables are in the scratchpad and are not part of the repository.
+
+## How records get their values
+
+Over the 16 specs there are 89 acts, 56 transient acts, 139 plain shapes, and 164 rules.
+
+- **Acts** are submitted from outside. The person who submits an act chooses every stored field, and `initially` on an act field is only a default. So the only facts about a field of an act come from the act's own prohibitions, never from rules.
+- **Plain shapes** are created only by rules (126 of the 139), or arrive as parts of an act (11). Two shapes in vendors, `Staff` and `Vendor`, have no creator at all.
+- **Rule bodies** use five kinds of statement: creation (`X from { f: e }`, 132 times), assignment (`path = e`, 38 times), `delete` (8 times, in moderation, peptides, and pharmacy), `for each` loops, and `then` to order effects.
+- **Rule timing** varies. Most rules run in the same transaction as the commit that triggers them, but 31 rules run on a schedule and 5 run `after commit`. The state between the triggering commit and a later rule is a committed state that others can see.
+
+## Kinds of fact
+
+### Copied bounds
+
+A rule copies a value from an act whose prohibitions bound the value, and no rule changes the copy afterwards. The payments spec shows the pattern:
+
+```velle
+never (PlaceOrder where amount <= 0)
+
+rule AcceptOrder when PlaceOrder {
+    Order from { customer: customer, amount: amount, dueBy: dueBy, shippingAddress: shippingAddress }
+}
+```
+
+`AcceptOrder` is the only rule that creates an Order, and no rule assigns `Order.amount`, so every Order has `amount > 0`. The survey found about a dozen facts of this kind, among them `Refund.amount > 0` and `ChargeAttempt.amount > 0` in payments, `Payment.amount > 0` in billing, `Deposit.amount > 0` in membership, and `Fill.quantity > 0` in pharmacy.
+
+### Running values
+
+A field starts at a known value and every rule that writes the field keeps a bound. Billing's `largestPayment` starts at 0 and is only ever replaced by `max(largestPayment, amount)`, so `largestPayment >= 0`. Membership's `lowestBalance <= 0` (a running minimum from 0), `visitCount >= 0`, and `engagementScore >= 0` work the same way. Proving these facts is a proof by induction: assume the bound on the old value, and show that every write keeps the bound.
+
+### Facts from a trigger
+
+A rule that fires `when R` creates a record only while `R` holds, so the trigger's condition is a fact at the moment of creation. Whether the fact lasts depends on what `R` reads:
+
+- **Lasting:** `R` reads only fields that no rule changes, or counts records that no rule deletes. Gallery's `PopularityNotice` fires when a post has at least two comments. Comments are never deleted, so the post stays popular. In peptides, a `LabHit` stores a copy of a value that met the hit threshold, and neither the copy nor the threshold changes.
+- **Only at creation:** `R` reads something that can change back. Billing's `SendReceipt when PaidInvoice` creates a Receipt, but a new line item can make the invoice unpaid again. So "every Receipt's invoice is paid" is not a fact, although "every Receipt's invoice has `total > 0`" is, because line items are never removed and are never negative.
+
+### Facts about collections
+
+A rule that creates a record can also create the record's children. In orders, `QuoteRequest` creates one `QuoteLine` per requested item, and `never (PriceRequest where count(requestedItems) == 0)` makes every Quote have at least one line. These facts hold only when the creating rules run in the same transaction. A scheduled rule or an `after commit` rule leaves committed states in between, as with membership's `ApplyCharge`, so a Charge can exist without its ChargeApplication.
+
+## What the reasoner would need
+
+**The mechanical part.** The rule bodies give every write as a fixed path, so collecting the writes for each field is a single pass. A copied bound or a running value then needs one tableau question per write: "can the rule's trigger hold while the written value breaks the bound?" The tableau can already answer questions of this kind. Candidate bounds can come from every comparison with a literal in the prohibitions, plus zero for numbers. A proven fact can be added as if the spec stated the fact as a prohibition. The survey did exactly that by hand, and the map needed no new code.
+
+**The hard part.**
+
+- **Facts that are not bounds against a literal**, such as `ChargeAttempt.amount == order.amount` or `Fill.quantity <= prescription.quantity`. The candidate has to come from the write expression, and the fact lasts only if the other side never changes either.
+- **Deciding whether a trigger's facts last**, which means sorting each part of a trigger into "never changes", "stays true once true", or "can change back".
+- **Collections**, which need lemmas such as "a loop creates one record per element", and sometimes products of two fields that linear arithmetic cannot express.
+- **Rules that read other records**, such as pharmacy's `AdjustCount`, whose correctness depends on arithmetic over a derived sum that includes the record being written.
+- **Deletes**, which break "stays true once true" for the shapes that rules delete.
+
+## What the facts would change in the map
+
+Very little. The survey added the strongest copied and running facts to copies of the specs and reran the map:
+
+- **Payments:** six pairs of Order refinements change, all from "partly overlap" to a stronger answer. Two facts are needed together, `Order.amount > 0` and `Refund.amount > 0`. For example, `SettledOrder` and `NeverCharged` now never overlap. An order with no charges has `netPaid <= 0`, and a settled order needs `netPaid >= amount > 0`. These are the six answers that `notes/filtered-collections.md` predicted.
+- **Every other spec:** no change. Most of the facts are about shapes that no refinement reads.
+
+## What the rules reveal about the specs
+
+The same questions, asked the other way round, check the specs themselves. That check may be more valuable than the facts.
+
+### Rules that can produce a state a prohibition refuses
+
+When a rule creates or changes a record in a way that a prohibition forbids, the whole transaction rolls back, including the submitted act, and no record of the refusal is kept. The survey found these cases:
+
+- **bookings:** `Book` copies the slot from the act, and the only guard is the prohibition that two standing bookings may not share a slot. A second booking for a taken slot passes the door and then rolls back. `ApplyCancel` against `booking: one Booking unique` behaves the same way for a second cancellation.
+- **pharmacy:** `RecordFill` copies `fillNumber` from the act, but only `Fill requires fillNumber == count(...)` checks the number, and no prohibition on `FillPrescription` does. A request with the wrong number passes the door and rolls back. A second verification or pickup of a fill rolls back on the unique keys.
+- **moderation:** `HandOverAndClose` deletes a seller who may still be held by a Payout. `CloseAccount` has a prohibition that refuses this case at the door, but `HandOverAndClose` does not.
+
+Some of these rollbacks may be intended. A unique key that refuses a repeat request is a reasonable design. Others look like missing refusals.
+
+### Prohibitions that the rules already guarantee
+
+| prohibition | why the rules already guarantee the prohibition |
+|---|---|
+| pharmacy `never (Fill where quantity <= 0)` | Only `RecordFill` creates a Fill, the rule copies `quantity`, and `FillPrescription` forbids `quantity <= 0`. |
+| pharmacy `never (SetReorderPoint where reorderPoint < 0)` | `ApplyReorderPoint` writes the value into Drug, and `never (Drug where reorderPoint < 0)` already refuses the result. The prohibition on Drug is the one that matters, because a Drug is an act and can be submitted with any value. |
+| pharmacy `never (CorrectEntry where quantity <= 0)` and `never (CountLot where counted < 0)` | The same reasoning, through the prohibitions on Prescription and StockLot. |
+| loyalty `never (Member where referrer == this)`, membership `never SelfReferral` | A referrer is copied once from a record that already exists and is never changed, so no member can refer to itself. |
+| membership `never (Member where count(OpenDelinquencyFlag where member == this) > 1)` | The only rule that opens a flag is guarded by `not exists OpenDelinquencyFlag for this`. |
+
+A redundant prohibition is not an error. A prohibition at the door gives a clean refusal instead of a rollback, so a redundant prohibition can be good style. The map could still point the redundancy out.
+
+### Other gaps
+
+- **vendors:** nothing creates `Staff` or `Vendor`. Under the Reference's rule that plain shapes are created only by rules, no record that needs a Staff or a Vendor can ever exist. `ListProduct` also lets a product start below cost, although `ChangePrice` forbids a price below cost afterwards.
+- **payments:** `IssueRefund` does not check the refund against `netPaid`, so `netPaid` can go negative.
+- **billing:** `SendReceipt` has no guard, so an invoice that leaves `PaidInvoice` and enters `PaidInvoice` again gets a second Receipt.
+
+## What the Reference leaves unclear
+
+These points decide whether some facts hold:
+
+1. **Which state a rule body reads.** The Reference says a body reads the state as the state stood before the rule wrote anything, and that firing order is unspecified. The Reference does not say whether a trigger is checked again after other rules in the same transaction have changed the state. A proof of the form "the trigger held, so the write is bounded" depends on the answer.
+2. **How the first records come to exist**, for shapes that no rule or act creates (vendors).
+3. **How time moves.** A tick is a commit that changes `today`, but the Reference does not say whether `today` and `now` can repeat or go backward. Every fact that rests on a `today` comparison depends on the answer.
+
+## Questions to decide
+
+1. **Which question should the map answer?** The map can describe every record the shapes and prohibitions allow, as the map does today. Or the map can describe only the states that the rules can reach. Facts that come from rules change only six pairs in the examples, and the facts depend on the unclear points above. So I recommend keeping the map as written by default, and adding the reachable-state facts as a setting, the way prohibitions have one. The comparison report would then show which relationships depend on the rules.
+2. **Should this project report rules that can produce a refused state, and prohibitions that the rules already guarantee?** These findings come from the same questions as the facts, and they look like the "validity of a spec" that `never` and `requires` should take part in. They are also close to the kind of separate check that ties in `latest` were left to. If the findings belong here, I would build them first, before the facts for the map, because the findings say more about the specs than the six changed pairs do.
+
+## A first step, if the answer to either question is yes
+
+Build only the mechanical part: collect the writes for each field, generate candidate bounds against literals, prove each candidate by one tableau question per write (with induction for running values), and treat a field as unchanging when no rule assigns the field. That part covers the payments facts, the running values, and the cases where a rule refuses by rollback or a prohibition is redundant. Facts from triggers, facts about collections, and rules that read other records can wait.
