@@ -1,0 +1,767 @@
+package conditionsolver.tableau
+
+import conditionsolver.conditions.AllOf
+import conditionsolver.conditions.Always
+import conditionsolver.conditions.And
+import conditionsolver.conditions.Arithmetic
+import conditionsolver.conditions.AtLeast
+import conditionsolver.conditions.AtMost
+import conditionsolver.conditions.Collection
+import conditionsolver.conditions.Compare
+import conditionsolver.conditions.CompareOp
+import conditionsolver.conditions.Condition
+import conditionsolver.conditions.Conditional
+import conditionsolver.conditions.Conditions
+import conditionsolver.conditions.Count
+import conditionsolver.conditions.Defined
+import conditionsolver.conditions.DerivedHolds
+import conditionsolver.conditions.DerivedValue
+import conditionsolver.conditions.Direction
+import conditionsolver.conditions.Element
+import conditionsolver.conditions.Expansion
+import conditionsolver.conditions.Field
+import conditionsolver.conditions.InRefinement
+import conditionsolver.conditions.Latest
+import conditionsolver.conditions.Literal
+import conditionsolver.conditions.Never
+import conditionsolver.conditions.Not
+import conditionsolver.conditions.Now
+import conditionsolver.conditions.Or
+import conditionsolver.conditions.Present
+import conditionsolver.conditions.RecordRef
+import conditionsolver.conditions.RecordValue
+import conditionsolver.conditions.Related
+import conditionsolver.conditions.Rewriter
+import conditionsolver.conditions.Subject
+import conditionsolver.conditions.Sum
+import conditionsolver.conditions.UnresolvedValue
+import conditionsolver.conditions.Value
+import conditionsolver.conditions.and
+import conditionsolver.conditions.atLeast
+import conditionsolver.conditions.atMost
+import conditionsolver.conditions.normalize
+import conditionsolver.conditions.or
+import conditionsolver.conditions.unresolvedReasons
+import velle.Assignment
+import velle.BodyItem
+import velle.Creation
+import velle.DeleteStmt
+import velle.ForEach
+import velle.PathExpr
+import velle.Printer
+import velle.RefName
+import velle.RuleDecl
+import velle.StoredProp
+import velle.VType
+
+/** What the tableau concludes about one rule and one constraint. */
+enum class RefusalKind(val word: String) {
+    /** The rule can leave a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads. */
+    ERROR("error"),
+
+    /** The rule can leave such a state, and a rule that the rule sets off may repair the state. */
+    MAY_ROLL_BACK("may roll back"),
+
+    /** The tableau could not decide, and the reason says what stopped the tableau. */
+    COULD_NOT_TELL("could not tell"),
+
+    /** The tableau showed that the written state never meets the forbidden configuration. */
+    SAFE("safe"),
+}
+
+/** One answer: the rule [rule], the constraint [constraint], and the write [write] that moves the constraint. */
+data class RefusalFinding(
+    val rule: String,
+    val constraint: String,
+    val write: String,
+    val kind: RefusalKind,
+    val reason: String,
+    /** The rules that the rule sets off, directly or later, and that move the constraint. */
+    val repairedBy: List<String> = emptyList(),
+    /** A sketch of a state that breaks the constraint, for an error or a possible rollback. */
+    val witness: String? = null,
+    /** The prohibitions that the tableau assumed about the state that the rule reads: "all" or "between". */
+    val readState: String = "",
+)
+
+/** Every finding of one spec, with the prohibitions that the tableau could not read. */
+data class SpecRefusals(
+    val spec: String,
+    val findings: List<RefusalFinding>,
+    val unreadable: List<SkippedProhibition>,
+    val millis: Long,
+) {
+    fun count(kind: RefusalKind) = findings.count { it.kind == kind }
+}
+
+/** A form that the first version does not follow. The message becomes the reason of a "could not tell" finding. */
+private class Unsupported(why: String) : RuntimeException(why, null, false, false)
+
+/**
+ * Finds the rules that can leave a state that a constraint refuses at the end of a transaction.
+ *
+ * A constraint is a `never` or a `requires` over a kept shape, and the constraint must hold in the settled state at the end of the
+ * transaction. A refusal is a prohibition over a transient act, and Velle checks the refusal once, when the act arrives, before any rule runs, so no
+ * rule can break a refusal. The required references that hold their target are constraints of the same kind.
+ *
+ * For each rule and each constraint that the rule moves, the analysis asks the tableau one question about the state that the
+ * rule leaves behind. The question has these parts, all written about the record that the rule is about:
+ * - the trigger of the rule holds;
+ * - the written state meets the forbidden configuration of the constraint.
+ *
+ * The state that the rule reads holds the prohibitions of [ProhibitionUse.ALL] when the input sets the rule off directly, and holds
+ * the prohibitions of [ProhibitionUse.BETWEEN_COMMITS] otherwise. See [readsBooks].
+ *
+ * How the written state is described, without a new kind of node in the tableau:
+ * - An assignment `w.f = e` changes the field `f` of the record `w`. The forbidden configuration of the constraint is read
+ *   about the record `w` itself, and every read of `f` on that record becomes `e`, which is read in the state before the write.
+ * - A creation `C from { ... }` makes a record that the pre-state does not hold. The forbidden configuration may hold for the
+ *   new record, in which case every field read on the record is replaced by the expression of the creation block (or by the
+ *   default of the field), or the forbidden configuration may hold for a record that already exists, in which case the only
+ *   change is in the counts over `C`. A count over `C` grows by one when the new record belongs to the counted collection, so
+ *   `count(c) >= n` becomes `count(c) >= n or (new record belongs and count(c) >= n - 1)`.
+ * - A deleted record that a required reference holds is a refused state when a record still points at the deleted record at the end.
+ *
+ * Anything else, such as a constraint that reads the written record through a link of another record, a sum over changed members,
+ * or a write inside a `for each` block, gives "could not tell" with the reason.
+ */
+class Refusals(private val conditions: Conditions) {
+    private val model = conditions.model
+    private val writes = RuleWrites(model)
+    private val movement = ProhibitionMovement(model, writes)
+    private val settled = Tableau(conditions, prohibitionUse = ProhibitionUse.ALL)
+    private val betweenCommits = Tableau(conditions, prohibitionUse = ProhibitionUse.BETWEEN_COMMITS)
+
+    /** A constraint that the tableau can read: [expanded] is the forbidden configuration, written about a record of [base]. */
+    private class Constraint(val number: Int, val label: String, val base: String, val expanded: Condition)
+
+    private val constraints = mutableListOf<Constraint>()
+    private val unreadable = mutableListOf<SkippedProhibition>()
+
+    init {
+        conditions.prohibitions.forEachIndexed { i, p ->
+            if (model.isOverRequestsOnly(p.decl)) return@forEachIndexed
+            val expanded = conditions.expanded(p.condition)
+            val base = p.bases.singleOrNull()
+            val unresolved = expanded.unresolvedReasons()
+            when {
+                base == null -> unreadable += SkippedProhibition(i + 1, p.written, "the prohibition has no single base shape")
+                unresolved.isNotEmpty() -> unreadable += SkippedProhibition(i + 1, p.written, "the condition has an unresolved part: ${unresolved.first()}")
+                else -> constraints += Constraint(i + 1, "${i + 1}: ${p.written}", base, expanded)
+            }
+        }
+    }
+
+    fun run(spec: String): SpecRefusals {
+        val started = System.nanoTime()
+        val findings = mutableListOf<RefusalFinding>()
+        for (rule in conditions.rules) findings += ruleFindings(rule.name)
+        return SpecRefusals(spec, findings, unreadable, (System.nanoTime() - started) / 1_000_000)
+    }
+
+    // ── The rules ───────────────────────────────────────────────────────────
+
+    private fun shapesNamed(name: String): Set<String> = setOf(name) + model.basesOf(name)
+    private fun sameShape(a: String, bs: Set<String>): Boolean = a in bs || model.basesOf(a).any { it in bs }
+    private fun sameShape(a: String, b: String): Boolean = sameShape(a, shapesNamed(b))
+
+    /** One statement of a rule body, with whether the statement sits inside a `for each` block. */
+    private class Statement<T>(val item: T, val inLoop: Boolean)
+
+    private class Body(
+        val assigns: List<Statement<Assignment>>,
+        val creates: List<Statement<Creation>>,
+        val deletes: List<Statement<DeleteStmt>>,
+    )
+
+    private fun bodyOf(items: List<BodyItem>): Body {
+        val a = mutableListOf<Statement<Assignment>>()
+        val c = mutableListOf<Statement<Creation>>()
+        val d = mutableListOf<Statement<DeleteStmt>>()
+        fun walk(list: List<BodyItem>, loop: Boolean) {
+            for (item in list) when (item) {
+                is Assignment -> a += Statement(item, loop)
+                is Creation -> c += Statement(item, loop)
+                is DeleteStmt -> d += Statement(item, loop)
+                is ForEach -> walk(item.body, true)
+                else -> {}
+            }
+        }
+        walk(items, false)
+        return Body(a, c, d)
+    }
+
+    /** Everything that [ruleFindings] needs to know about the rule, so that the questions share the work. */
+    private inner class RuleContext(val name: String) {
+        val resolved = conditions.rules.first { it.name == name }
+        val decl: RuleDecl = resolved.decl
+        val subject: String? = resolved.bases.singleOrNull()
+        val refinedAs: String? = (decl.condition as? RefName)?.name?.takeIf { it in model.refinements }
+        val body = bodyOf(decl.body)
+        val trigger: Condition = conditions.expanded(resolved.condition)
+        val booksRead = subject != null && readsBooks(this)
+        val use get() = if (booksRead) ProhibitionUse.ALL else ProhibitionUse.BETWEEN_COMMITS
+        val tableau get() = if (booksRead) settled else betweenCommits
+        val readState get() = if (booksRead) "all" else "between"
+
+        /** The parts of the question that say the rule fires: the trigger holds for the record. A rule that fires on leaving or deletion reads no fact about the record. */
+        val triggerParts: List<Condition> get() = if (decl.trigger.exit) emptyList() else listOf(trigger)
+
+        fun value(expr: velle.Expr): Value {
+            val v = conditions.writtenValue(expr, subject!!, refinedAs)
+            v.unresolvedReasons().firstOrNull()?.let { throw Unsupported("the expression ${Printer.expr(expr)} is not resolved: $it") }
+            return v
+        }
+    }
+
+    /**
+     * Whether the state that the rule reads is a settled state of the books (every constraint holds), as opposed to a state between commits.
+     * A rule on a schedule and a rule behind `after commit` run in a transaction of their own, which starts from the settled books. A rule that
+     * fires on commit reads the books when the input sets the rule off directly: the rule is about an act or a part that arrives with the
+     * act, and no other rule can bring a record into the rule's condition later (a refinement of a transient act is decided once, at arrival, and a refinement
+     * of a kept act counts only when no rule can move what the refinement reads). Every other rule reads a state between commits.
+     */
+    private fun readsBooks(ctx: RuleContext): Boolean {
+        val decl = ctx.decl
+        if (decl.preposition == "after" || decl.triggers.any { it != "commit" }) return true
+        // A transient act, and a part that arrives with one, is never in the state, so a refinement of it is decided once, when the act arrives.
+        if (ctx.resolved.bases.all { it in model.transients }) return true
+        val arrivals = model.exposed + model.exposed.flatMap { model.closureShapes(it) }
+        if (ctx.resolved.bases.any { it !in arrivals }) return false
+        val moves = movement.moves(ctx.trigger) ?: return false
+        return moves.none { it.shape != "?" }
+    }
+
+    private fun ruleFindings(ruleName: String): List<RefusalFinding> {
+        val ctx = RuleContext(ruleName)
+        val out = mutableListOf<RefusalFinding>()
+        if (ctx.subject == null) {
+            if (ctx.decl.body.isNotEmpty()) out += RefusalFinding(ruleName, "(every constraint)", "the body of the rule", RefusalKind.COULD_NOT_TELL,
+                "The rule has no single base shape, so the tableau cannot tell what the rule writes.")
+            return out
+        }
+        if (ruleName in writes.unresolvedRules) {
+            out += RefusalFinding(ruleName, "(every constraint)", "a write that the tableau cannot resolve", RefusalKind.COULD_NOT_TELL,
+                "The rule has a write whose path the tableau cannot resolve, so the tableau cannot tell which constraints the write moves. " +
+                    writes.unresolved.filter { it.startsWith("the rule $ruleName ") }.joinToString(" ") { "$it." })
+        }
+        for (c in constraints) {
+            val moves = (movement.moves(c.expanded, c.base) ?: continue).filter { it.rule == ruleName && it.shape != "?" }
+            if (moves.isEmpty()) continue
+            out += answer(ctx, c.label, c, moves)
+        }
+        for (d in ctx.body.deletes) out += deleteFindings(ctx, d)
+        return out
+    }
+
+    // ── One question about a constraint ─────────────────────────────────────
+
+    private fun answer(ctx: RuleContext, label: String, c: Constraint, allMoves: List<ProhibitionMovement.Move>): RefusalFinding {
+        var write = allMoves.first().written?.let { "the assignment $it" } ?: "a write of the rule"
+        // A write that only adds records where the constraint needs fewer of them, or only removes records where the constraint needs more of them, cannot break the constraint.
+        val (harmless, moves) = allMoves.partition { harmless(c, it) }
+        if (moves.isEmpty()) {
+            val m = harmless.first()
+            val what = if (m.kind == ProhibitionMovement.Move.Kind.DELETE) "deleting ${m.shape} records" else "creating ${m.shape} records"
+            val effect = if (m.kind == ProhibitionMovement.Move.Kind.DELETE) "only removes records that the forbidden configuration needs" else "only adds records that the forbidden configuration needs to be absent"
+            return RefusalFinding(ctx.name, label, what, RefusalKind.SAFE,
+                "The forbidden configuration reads ${m.shape} records only in a way that $what $effect, so the write cannot produce the forbidden configuration.", readState = ctx.readState)
+        }
+        return try {
+            moves.firstNotNullOfOrNull { it.unsupported }?.let { throw Unsupported(it) }
+            val asked = askedForConstraint(ctx, c, moves)
+            write = asked.write
+            conclude(ctx, label, asked.write, listOf(asked.post), repairers = { repairersOfConstraint(c) })
+        } catch (e: Unsupported) {
+            RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL, "${e.message}.".replace("..", "."), readState = ctx.readState)
+        }
+    }
+
+    /**
+     * Whether the write cannot produce the forbidden configuration of the constraint, whatever the write puts in the records. A creation of
+     * records of a shape is harmless when the forbidden configuration reads that shape only where the configuration needs the records to be
+     * absent, and the constraint is not about the created shape itself. A deletion is harmless when the configuration reads the shape only where the
+     * configuration needs the records to exist, and the configuration does not read the shape through a link of another record.
+     */
+    private fun harmless(c: Constraint, m: ProhibitionMovement.Move): Boolean {
+        val deleting = when (m.kind) {
+            ProhibitionMovement.Move.Kind.DELETE -> true
+            ProhibitionMovement.Move.Kind.CREATE -> false
+            else -> return false
+        }
+        val shapes = shapesNamed(m.shape)
+        if (!deleting && sameShape(c.base, shapes)) return false
+        return Polarity(shapes, wanted = deleting).condition(c.expanded, true)
+    }
+
+    /**
+     * Checks that every collection of the given shapes sits where [wanted] says: true when the collection must be read in a position that holds more
+     * easily when the collection has more members, false for the opposite position. A count, a sum, or a selection over such a collection has no
+     * direction, so the check fails.
+     */
+    private inner class Polarity(val shapes: Set<String>, val wanted: Boolean) {
+        private fun touches(c: Collection) = sameShape(c.elementShape, shapes)
+
+        fun condition(c: Condition, positive: Boolean): Boolean = when (c) {
+            is And -> c.parts.all { condition(it, positive) }
+            is Or -> c.parts.all { condition(it, positive) }
+            is Not -> condition(c.inner, !positive)
+            is Compare -> value(c.left) && value(c.right)
+            is Present -> value(c.value)
+            is AtLeast -> (!touches(c.collection) || positive == wanted) && collection(c.collection, positive)
+            is AtMost -> (!touches(c.collection) || !positive == wanted) && collection(c.collection, !positive)
+            is Defined -> condition(c.definition, positive)
+            is DerivedHolds -> condition(c.definition, positive)
+            else -> true
+        }
+
+        private fun collection(c: Collection, positive: Boolean): Boolean {
+            val from = (c.source as? Related)?.from?.let { value(it) } ?: true
+            return from && (c.where?.let { condition(it, positive) } ?: true)
+        }
+
+        /** A value passes when no collection of the shapes lies inside it, and the value does not read the shapes through a link. */
+        fun value(v: Value): Boolean = when (v) {
+            is Field -> value(v.of) && (wanted.not() || (v.of is RecordValue) || shapeOf(v.of)?.let { !sameShape(it, shapes) } ?: true)
+            is Arithmetic -> value(v.left) && value(v.right)
+            is conditionsolver.conditions.Call -> v.args.all { value(it) }
+            is Count -> !touchesInside(v.collection)
+            is Sum -> !touchesInside(v.collection)
+            is Latest -> !touchesInside(v.collection)
+            is Conditional -> !conditionTouches(v.condition) && value(v.then) && value(v.otherwise)
+            is DerivedValue -> value(v.definition)
+            else -> true
+        }
+
+        /** Whether a collection of the shapes lies anywhere inside the collection, the condition, or the value. */
+        private inner class Mentions : Rewriter() {
+            var found = false
+            override fun condition(c: Condition): Condition {
+                if ((c is AtLeast && touches(c.collection)) || (c is AtMost && touches(c.collection))) found = true
+                return super.condition(c)
+            }
+
+            override fun value(v: Value): Value {
+                if ((v is Count && touches(v.collection)) || (v is Sum && touches(v.collection)) || (v is Latest && touches(v.collection))) found = true
+                return super.value(v)
+            }
+        }
+
+        private fun touchesInside(c: Collection): Boolean = touches(c) || Mentions().also { it.value(Count(c)) }.found
+        private fun conditionTouches(c: Condition): Boolean = Mentions().also { it.condition(c) }.found
+    }
+
+    /** The written state, as the forbidden configuration of the constraint read after the write, and a sentence for the write. */
+    private class Asked(val write: String, val post: Condition)
+
+    private fun askedForConstraint(ctx: RuleContext, c: Constraint, moves: List<ProhibitionMovement.Move>): Asked {
+        val creations = ctx.body.creates.filter { s -> moves.any { it.kind == ProhibitionMovement.Move.Kind.CREATE && it.shape == s.item.shape } }
+        val assigns = ctx.body.assigns.filter { s -> moves.any { it.kind == ProhibitionMovement.Move.Kind.ASSIGN && it.written == Printer.expr(s.item.target) } }
+        if (moves.any { it.kind == ProhibitionMovement.Move.Kind.DELETE }) throw Unsupported("The rule deletes records that the constraint reads")
+        if ((creations + assigns).any { it.inLoop }) throw Unsupported("The write sits inside a for each block, so the rule writes many records, and the first version follows one record")
+        if (assigns.any { it.item.filter != null }) throw Unsupported("The assignment has a filtered left side, so the rule writes many records")
+        return when {
+            creations.size == 1 && assigns.isEmpty() -> created(ctx, c, creations.single().item)
+            creations.isEmpty() && assigns.isNotEmpty() -> assigned(ctx, c, assigns.map { it.item })
+            creations.isEmpty() && assigns.isEmpty() -> throw Unsupported("The tableau could not match the write to a statement of the rule body")
+            else -> throw Unsupported("The rule has several writes that the constraint reads (${creations.size} creations and ${assigns.size} assignments), and the first version follows one write")
+        }
+    }
+
+    // ── Assignment ──────────────────────────────────────────────────────────
+
+    private fun splitTarget(a: Assignment): Pair<PathExpr, String> =
+        if (a.target.segs.isEmpty()) PathExpr("this") to a.target.root
+        else PathExpr(a.target.root, a.target.segs.dropLast(1)) to a.target.segs.last().name
+
+    private fun shapeOf(v: Value): String? = when (v) {
+        is RecordValue -> v.record.shape
+        is Field -> v.type.instanceShape()
+        else -> null
+    }
+
+    private fun assigned(ctx: RuleContext, c: Constraint, assigns: List<Assignment>): Asked {
+        val prefixes = assigns.map { Printer.expr(splitTarget(it).first) }.distinct()
+        if (prefixes.size > 1) throw Unsupported("The rule assigns fields of several records (${prefixes.joinToString(", ")}), and the first version follows one record")
+        val record = ctx.value(splitTarget(assigns.first()).first)
+        val shape = shapeOf(record) ?: throw Unsupported("The record that the assignment writes is not a plain record")
+        if (!sameShape(shape, c.base)) {
+            throw Unsupported("The constraint is about ${c.base} records, and the rule writes a field of a $shape record that the constraint reaches through a link")
+        }
+        val values = linkedMapOf<String, Value>()
+        for (a in assigns) values[splitTarget(a).second] = ctx.value(a.value)
+        val anchored = Expansion.Substituter(record).condition(c.expanded)
+        val post = normalize(ChangedFields(record, values).condition(anchored))
+        val text = assigns.joinToString("; ") { "${Printer.expr(it.target)} = ${Printer.expr(it.value)}" }
+        return Asked("the assignment $text", post)
+    }
+
+    /** Replaces each read of a changed field on the record by the value that the rule writes, and drops the names of refinements, whose definitions say the same. */
+    private class ChangedFields(val record: Value, val values: Map<String, Value>) : Unnamed() {
+        override fun value(v: Value): Value =
+            if (v is Field && v.of == record && v.name in values) values.getValue(v.name) else super.value(v)
+    }
+
+    /** Keeps the definitions of refinements and derived values and drops their names, so that a name never stands for the state before a write. */
+    private open class Unnamed : Rewriter() {
+        override fun condition(c: Condition): Condition = when (c) {
+            is Defined -> condition(c.definition)
+            is DerivedHolds -> condition(c.definition)
+            else -> super.condition(c)
+        }
+
+        override fun value(v: Value): Value = if (v is DerivedValue) value(v.definition) else super.value(v)
+    }
+
+    // ── Creation ────────────────────────────────────────────────────────────
+
+    /** A record that a rule creates: the shapes that the record counts as, and the values of the fields that the creation block gives. */
+    private inner class Created(val shape: String, val values: Map<String, Value>) {
+        val shapes = shapesNamed(shape)
+        val members = model.membersOf(shape)
+    }
+
+    private fun created(ctx: RuleContext, c: Constraint, creation: Creation): Asked {
+        if (creation.forExpr != null) throw Unsupported("The creation uses the compact form with for, which the first version does not read")
+        val values = linkedMapOf<String, Value>()
+        for (f in creation.fields) values[f.name] = conditions.writtenValue(f.value, ctx.subject!!, ctx.refinedAs)
+        val made = Created(creation.shape, values)
+        val branches = mutableListOf<Condition>()
+        // The forbidden configuration holds for the new record.
+        if (sameShape(c.base, made.shapes)) branches += normalize(NewRecord(ctx, made, subjectIsNew = true, elementIsNew = false).condition(c.expanded))
+        // The forbidden configuration holds for a record that already exists, because a count over the created shape grew.
+        val existing = Element(0, c.base)
+        val anchored = Expansion.Substituter(RecordValue(existing)).condition(c.expanded)
+        // When the constraint reads the created shape in one place only, and that place is a test on a count, the write helps the forbidden configuration
+        // only through that place, and the part of the test that does not use the new record is the configuration before the write.
+        val sites = Sites(made).also { it.condition(anchored) }
+        val deltaOnly = sites.sites == 1 && sites.topLevel
+        val after = NewRecord(ctx, made, subjectIsNew = false, elementIsNew = false, deltaOnly = deltaOnly).condition(anchored)
+        // Between commits the constraint may already be broken before the write, and the question is about the write.
+        val where = if (ctx.booksRead) after else and(listOf(after, normalize(Not(anchored))))
+        if (sites.sites > 0) branches += atLeast(1, Collection(AllOf(c.base), c.base, normalize(where)))
+        val text = "the creation of a ${creation.shape} record from { ${creation.fields.joinToString(", ") { "${it.name}: ${Printer.expr(it.value)}" }} }"
+        return Asked(text, normalize(or(branches)))
+    }
+
+    /**
+     * Rewrites a condition so that it reads the state after the creation of one record. The record shows up in the condition as the subject
+     * ([subjectIsNew]), or as the element of a collection one step out ([elementIsNew], which is the element at the current depth).
+     */
+    private inner class NewRecord(
+        val ctx: RuleContext,
+        val made: Created,
+        val subjectIsNew: Boolean,
+        val elementIsNew: Boolean,
+        val deltaOnly: Boolean = false,
+    ) : Unnamed() {
+        private fun isNew(r: RecordRef): Boolean = when (r) {
+            is Subject -> subjectIsNew && sameShape(r.shape, made.shapes)
+            is Element -> elementIsNew && r.up == depth && sameShape(r.shape, made.shapes)
+            else -> false
+        }
+
+        private fun newRecord(v: Value) = v is RecordValue && isNew(v.record)
+
+        private fun touches(c: Collection) = sameShape(c.elementShape, made.shapes)
+
+        private val zero = Literal("integer", "0")
+        private val one = Literal("integer", "1")
+
+        /** The value that the new record holds in the field. */
+        private fun fieldOf(f: Field): Value {
+            made.values[f.name]?.let { given ->
+                given.unresolvedReasons().firstOrNull()?.let { throw Unsupported("The creation gives ${f.name} as an expression that is not resolved: $it") }
+                return given
+            }
+            val info = made.members[f.name] ?: throw Unsupported("The created ${made.shape} record has no member ${f.name}")
+            if (info.timestamp) return Now
+            if (info.actor) throw Unsupported("The constraint reads the actor of the created record")
+            val declared = model.shapes[made.shape]?.members?.filterIsInstance<StoredProp>()?.firstOrNull { it.name == f.name }
+            declared?.initially?.let { expr ->
+                val v = conditions.writtenValue(expr, made.shape)
+                if (v.unresolvedReasons().isEmpty() && !readsARecord(v)) return v
+                throw Unsupported("The default of ${f.name} reads other fields of the created record")
+            }
+            if (info.type is VType.Optional) return Literal("none", "none")
+            throw Unsupported("The creation gives no value for ${f.name}, and the field has no default")
+        }
+
+        private fun readsARecord(v: Value): Boolean = when (v) {
+            is Field, is RecordValue, is Count, is Sum, is Latest -> true
+            is Arithmetic -> readsARecord(v.left) || readsARecord(v.right)
+            is conditionsolver.conditions.Call -> v.args.any { readsARecord(it) }
+            else -> false
+        }
+
+        /** Whether a collection that starts from the new record holds nothing in the state before the new record exists and nothing else is created that joins it. */
+        private fun emptyBecauseNew(c: Collection): Boolean {
+            val source = c.source as? Related ?: return false
+            if (!newRecord(source.from)) return false
+            val rel = source.relationship
+            if (rel.direction == Direction.BACKWARD) {
+                if (writes.creates.any { it.rule == ctx.name && sameShape(rel.declaredOn, it.shapes) }) {
+                    throw Unsupported("The rule also creates ${rel.declaredOn} records that may point at the new record")
+                }
+            } else if (rel.field in made.values) {
+                throw Unsupported("The creation fills the collection ${rel.field}")
+            }
+            return true
+        }
+
+        /** The condition under which the new record belongs to the collection, read where the collection is read. */
+        private fun newMatches(c: Collection): Condition {
+            val source = c.source
+            val membership: Condition = when (source) {
+                is AllOf -> Always
+                is Related -> {
+                    val rel = source.relationship
+                    if (rel.direction != Direction.BACKWARD) throw Unsupported("The constraint reads a collection of ${rel.target} records that a many field holds, and the new record could join the collection")
+                    Compare(CompareOp.EQ, fieldOf(fieldNamed(rel.declaredOn, rel.field)), value(source.from))
+                }
+                else -> throw Unsupported("The constraint reads a collection that is not resolved")
+            }
+            val filter = c.where?.let { w -> unshift(NewRecord(ctx, made, subjectIsNew, elementIsNew = true).condition(w)) } ?: Always
+            return normalize(and(listOf(membership, filter)))
+        }
+
+        private fun fieldNamed(shape: String, name: String): Field {
+            val info = model.membersOf(shape)[name] ?: throw Unsupported("The shape $shape has no member $name")
+            return Field(RecordValue(Subject(shape)), info.owner, name, info.type, false)
+        }
+
+        private fun unshift(c: Condition): Condition = Unshift().condition(c)
+
+        override fun value(v: Value): Value = when {
+            v is Field && newRecord(v.of) -> fieldOf(v)
+            v is RecordValue && isNew(v.record) -> throw Unsupported("The constraint reads the created record as a whole")
+            v is Count && emptyBecauseNew(v.collection) -> zero
+            v is Count && touches(v.collection) ->
+                Arithmetic("+", Count(collection(v.collection)), Conditional(newMatches(v.collection), one, zero))
+            (v is Sum && (touches(v.collection) || emptyBecauseNew(v.collection))) -> throw Unsupported("The constraint sums a collection of ${v.collection.elementShape} records that the rule adds to")
+            (v is Latest && (touches(v.collection) || emptyBecauseNew(v.collection))) -> throw Unsupported("The constraint selects from a collection of ${v.collection.elementShape} records that the rule adds to")
+            else -> super.value(v)
+        }
+
+        override fun condition(c: Condition): Condition = when (c) {
+            is AtLeast -> when {
+                emptyBecauseNew(c.collection) -> if (c.n <= 0) Always else Never
+                touches(c.collection) -> {
+                    val matches = newMatches(c.collection)
+                    val grown = collection(c.collection)
+                    if (deltaOnly) and(listOf(matches, atLeast(c.n - 1, grown)))
+                    else or(listOf(AtLeast(c.n, grown), and(listOf(matches, atLeast(c.n - 1, grown)))))
+                }
+                else -> super.condition(c)
+            }
+            is AtMost -> when {
+                emptyBecauseNew(c.collection) -> Always
+                touches(c.collection) -> {
+                    val matches = newMatches(c.collection)
+                    val grown = collection(c.collection)
+                    if (deltaOnly) Never
+                    else and(listOf(AtMost(c.n, grown), or(listOf(normalize(Not(matches)), atMost(c.n - 1, grown)))))
+                }
+                else -> super.condition(c)
+            }
+            is Compare -> compare(c)
+            is Present -> when {
+                newRecord(c.value) -> Always
+                else -> when (val v = value(c.value)) {
+                    is Literal -> if (v.kind == "none") Never else Always
+                    else -> Present(v)
+                }
+            }
+            is InRefinement ->
+                if (newRecord(c.record)) {
+                    if (c.name in made.shapes || c.name in made.shapes.flatMap { model.basesOf(it) }) Always
+                    else throw Unsupported("The constraint tests the created record against ${c.name}, which the tableau did not expand")
+                } else super.condition(c)
+            else -> super.condition(c)
+        }
+
+        /** A new record is equal to itself and to no record that exists already. */
+        private fun compare(c: Compare): Condition {
+            val leftNew = newRecord(c.left)
+            val rightNew = newRecord(c.right)
+            if (!leftNew && !rightNew) return Compare(c.op, value(c.left), value(c.right))
+            val same = leftNew && rightNew
+            return when (c.op) {
+                CompareOp.EQ -> if (same) Always else Never
+                CompareOp.NE -> if (same) Never else Always
+                else -> throw Unsupported("The constraint orders the created record")
+            }
+        }
+    }
+
+    /** Counts the places where a condition reads a collection of the created shape, and whether the one place is a test on a count at the top of the condition. */
+    private inner class Sites(val made: Created) : Rewriter() {
+        var sites = 0
+        var topLevel = false
+
+        private fun touches(c: Collection) = sameShape(c.elementShape, made.shapes)
+
+        override fun condition(c: Condition): Condition {
+            if ((c is AtLeast && touches(c.collection)) || (c is AtMost && touches(c.collection))) {
+                sites++
+                if (depth == 0) topLevel = true
+            }
+            return super.condition(c)
+        }
+
+        override fun value(v: Value): Value {
+            if ((v is Count && touches(v.collection)) || (v is Sum && touches(v.collection)) || (v is Latest && touches(v.collection))) {
+                sites += 2
+            }
+            return super.value(v)
+        }
+    }
+
+    /** Moves every reference to a collection further out one step closer, for a condition that leaves the collection that it was read in. */
+    private class Unshift : Unnamed() {
+        override fun element(e: Element) = if (e.up > depth) Element(e.up - 1, e.shape) else e
+    }
+
+    // ── Deleting a record that a required reference holds ───────────────────
+
+    private fun deleteFindings(ctx: RuleContext, d: Statement<DeleteStmt>): List<RefusalFinding> {
+        val text = "the deletion of ${Printer.expr(d.item.target)}"
+        val out = mutableListOf<RefusalFinding>()
+        try {
+            val deleted = ctx.value(d.item.target)
+            val shape = shapeOf(deleted) ?: throw Unsupported("The deleted record is not a plain record")
+            for (holder in model.holdingFields(shape)) {
+                val label = "required reference ${holder.shape}.${holder.field}, which holds a $shape record"
+                try {
+                    if (d.inLoop) throw Unsupported("The deletion sits inside a for each block")
+                    val post = holderLeft(ctx, deleted, holder)
+                    out += conclude(ctx, label, text, listOf(post), repairers = { repairersOfReference(holder) })
+                } catch (e: Unsupported) {
+                    out += RefusalFinding(ctx.name, label, text, RefusalKind.COULD_NOT_TELL, "${e.message}.".replace("..", "."), readState = ctx.readState)
+                }
+            }
+        } catch (e: Unsupported) {
+            out += RefusalFinding(ctx.name, "(required references)", text, RefusalKind.COULD_NOT_TELL, "${e.message}.".replace("..", "."), readState = ctx.readState)
+        }
+        return out
+    }
+
+    /**
+     * The condition that a record still points at the deleted record when the rule has finished: a record that the rule neither deletes nor
+     * writes still holds the deleted record, the record that the rule re-points still holds the deleted record (when the new value is the
+     * deleted record), or a record that the rule creates holds the deleted record.
+     */
+    private fun holderLeft(ctx: RuleContext, deleted: Value, holder: velle.HoldingField): Condition {
+        val info = model.membersOf(holder.shape)[holder.field] ?: throw Unsupported("The shape ${holder.shape} has no member ${holder.field}")
+        val parts = mutableListOf<Condition>()
+        val element = RecordValue(Element(0, holder.shape))
+        val pointsAt = Compare(CompareOp.EQ, Field(element, info.owner, holder.field, info.type, false), deleted)
+
+        val writers = ctx.body.assigns.filter { s ->
+            splitTarget(s.item).second == holder.field && model.membersOf(holder.shape).containsKey(holder.field) &&
+                run {
+                    val prefix = runCatching { shapeOf(ctx.value(splitTarget(s.item).first)) }.getOrNull()
+                    prefix == null || sameShape(prefix, holder.shape)
+                }
+        }
+        if (writers.size > 1) throw Unsupported("The rule assigns ${holder.field} of several records")
+        if (writers.any { it.inLoop || it.item.filter != null }) throw Unsupported("The rule assigns ${holder.field} of many records")
+        val others = mutableListOf<Condition>(pointsAt)
+        for (other in ctx.body.deletes) {
+            val gone = ctx.value(other.item.target)
+            val goneShape = shapeOf(gone)
+            if (goneShape != null && sameShape(goneShape, holder.shape)) {
+                if (other.inLoop) throw Unsupported("The rule deletes ${holder.shape} records inside a for each block")
+                others += Compare(CompareOp.NE, element, gone)
+            }
+        }
+        val writer = writers.singleOrNull()
+        if (writer != null) {
+            val target = ctx.value(splitTarget(writer.item).first)
+            others += Compare(CompareOp.NE, element, target)
+            parts += Compare(CompareOp.EQ, ctx.value(writer.item.value), deleted)
+        }
+        parts += atLeast(1, Collection(AllOf(holder.shape), holder.shape, normalize(and(others))))
+        for (s in ctx.body.creates) {
+            if (!sameShape(s.item.shape, holder.shape)) continue
+            if (s.inLoop || s.item.forExpr != null) throw Unsupported("The rule creates ${holder.shape} records in a way that the first version does not follow")
+            val init = s.item.fields.firstOrNull { it.name == holder.field } ?: throw Unsupported("The creation of ${s.item.shape} gives no value for ${holder.field}")
+            parts += Compare(CompareOp.EQ, ctx.value(init.value), deleted)
+        }
+        return normalize(or(parts))
+    }
+
+    // ── Asking, and following the rules that the rule sets off ──────────────
+
+    private fun conclude(
+        ctx: RuleContext,
+        label: String,
+        write: String,
+        post: List<Condition>,
+        repairers: () -> Set<String>,
+    ): RefusalFinding {
+        val verdict = try {
+            ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + post)
+        } catch (e: RuntimeException) {
+            return RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL, "The tableau stopped with an error: ${e.message}.", readState = ctx.readState)
+        }
+        val exit = if (ctx.decl.trigger.exit) " The rule fires when a record leaves a state or is deleted, so the question assumes nothing about the record that the rule reads." else ""
+        return when (verdict) {
+            is Verdict.Contradictory -> RefusalFinding(ctx.name, label, write, RefusalKind.SAFE,
+                "The written state never meets the forbidden configuration.$exit", readState = ctx.readState)
+            is Verdict.CouldNotTell -> RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL, "The tableau stopped: ${verdict.why}.", readState = ctx.readState)
+            is Verdict.NoClashFound -> RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL,
+                "The tableau found no clash but could not show a state, because it does not reason exactly about ${verdict.opaque.take(3).joinToString("; ")}.", readState = ctx.readState)
+            is Verdict.Possible -> {
+                val chain = chainOf(ctx.name)
+                val repair = repairers().intersect(chain).sorted()
+                if (repair.isEmpty()) RefusalFinding(ctx.name, label, write, RefusalKind.ERROR,
+                    "The rule can leave a state that the constraint refuses. No rule that the rule sets off changes what the constraint reads, so the transaction rolls back.$exit",
+                    witness = verdict.sketch.toString(), readState = ctx.readState)
+                else RefusalFinding(ctx.name, label, write, RefusalKind.MAY_ROLL_BACK,
+                    "The rule can leave a state that the constraint refuses. The transaction rolls back unless ${repair.joinToString(", ")} repairs the state.$exit",
+                    repairedBy = repair, witness = verdict.sketch.toString(), readState = ctx.readState)
+            }
+        }
+    }
+
+    private val chainCache = HashMap<String, Set<String>>()
+
+    /** The rules that the commit of [rule] can set off in the same transaction, and the rules that those set off, without [rule] itself. */
+    private fun chainOf(rule: String): Set<String> = chainCache.getOrPut(rule) {
+        val seen = linkedSetOf<String>()
+        val queue = ArrayDeque(listOf(rule))
+        while (queue.isNotEmpty()) {
+            val next = queue.removeFirst()
+            for (q in conditions.rules) {
+                if (q.name in seen || !firesOnCommit(q.decl) || !setsOff(next, q.name)) continue
+                seen += q.name
+                queue += q.name
+            }
+        }
+        seen - rule
+    }
+
+    private fun firesOnCommit(decl: RuleDecl) = decl.preposition != "after" && decl.triggers.all { it == "commit" }
+
+    private val setOffCache = HashMap<Pair<String, String>, Boolean>()
+
+    /** Whether a write of [writer] can bring a record into the condition of [target], or take a record out, in the commit of [writer]. */
+    private fun setsOff(writer: String, target: String): Boolean = setOffCache.getOrPut(writer to target) {
+        val q = conditions.rules.first { it.name == target }
+        if (writer in writes.unresolvedRules) return@getOrPut true
+        val subject = q.bases.singleOrNull() ?: return@getOrPut true
+        if (writes.creates.any { it.rule == writer && sameShape(subject, it.shapes) }) return@getOrPut true
+        if (q.decl.trigger.exit && writes.deletes.any { it.rule == writer && sameShape(subject, it.shapes) }) return@getOrPut true
+        val moves = movement.moves(conditions.expanded(q.condition)) ?: return@getOrPut true
+        moves.any { it.rule == writer }
+    }
+
+    private fun repairersOfConstraint(c: Constraint): Set<String> =
+        (movement.moves(c.expanded, c.base) ?: emptyList()).map { it.rule }.toSet()
+
+    private fun repairersOfReference(holder: velle.HoldingField): Set<String> =
+        (writes.assigns.filter { it.field == holder.field && sameShape(holder.shape, it.shapes) }.map { it.rule } +
+            writes.deletes.filter { sameShape(holder.shape, it.shapes) }.map { it.rule } +
+            writes.unresolvedRules).toSet()
+}

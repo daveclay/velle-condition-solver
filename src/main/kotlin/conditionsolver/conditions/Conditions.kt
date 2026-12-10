@@ -38,11 +38,12 @@ data class ResolvedProhibition(
 )
 
 /**
- * Every condition of a spec, resolved. The definition of a refinement stays under its own name in
+ * Every condition of a spec, resolved. With [readHeld] set, `x is held` is read as the existence of a record that points at `x` through a required link;
+ * otherwise `is held` stays unresolved, as it has been for the map. The definition of a refinement stays under its own name in
  * [refinements], so a later layer can expand an [InRefinement] by looking the name up here.
  */
-class Conditions(val model: Model) {
-    private val resolver = ConditionResolver(model)
+class Conditions(val model: Model, readHeld: Boolean = false) {
+    private val resolver = ConditionResolver(model, readHeld)
 
     val refinements: List<ResolvedRefinement> = model.refinements.values.map { decl ->
         ResolvedRefinement(decl.name, resolver.basesOf(decl.expr), resolver.resolve(decl.expr), decl)
@@ -99,6 +100,10 @@ class Conditions(val model: Model) {
 
     /** The condition with every refinement name and derived property replaced by its re-anchored definition. */
     fun expanded(condition: Condition): Condition = expandedCache.getOrPut(condition) { expansion.expand(condition) }
+
+    /** The value that a rule body writes, resolved with the record that the rule is about as `this`, and expanded. */
+    fun writtenValue(expr: velle.Expr, subjectShape: String, refinedAs: String? = null): Value =
+        expansion.expandValue(resolver.resolveValueExpr(expr, subjectShape, refinedAs))
 
     fun refinement(name: String): ResolvedRefinement? = refinements.firstOrNull { it.name == name }
 }

@@ -14,6 +14,9 @@ class Expansion(private val conditions: Conditions, private val maxDepth: Int = 
     /** The condition with every refinement name and derived property expanded. */
     fun expand(c: Condition): Condition = Expander().condition(c)
 
+    /** The value with every refinement name and derived property expanded. */
+    fun expandValue(v: Value): Value = Expander().value(v)
+
     /** Expands names while it rewrites a tree. Each call to [expand] uses a fresh instance. */
     private inner class Expander : Rewriter() {
         /** The names that are being expanded right now, outermost first. */

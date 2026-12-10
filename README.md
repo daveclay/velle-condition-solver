@@ -462,6 +462,36 @@ report and writes the same report as Markdown to `reports/readings-comparison.md
 verdict differs, the pairs whose verdict is the same, and the tests that are not checked because they read an element
 of a collection.
 
+## Rules that can leave a refused state
+
+`--refusals [spec]` asks, for each rule and each constraint that the rule moves, whether the rule can leave a state that the constraint refuses
+at the end of the transaction. A constraint is a `never` or a `requires` over a kept shape, and a required `one` reference that holds a record
+is a constraint of the same kind. Velle rolls the whole transaction back when a constraint fails, and keeps no record of the refusal. A
+prohibition over a transient act is a refusal that Velle checks once, when the act arrives, so no rule can break a refusal, and the
+prohibition is only a fact that the rule may use. Each spec gets `reports/refusals-<spec>.md`, and the run over every example also writes
+`reports/refusals-index.md`.
+
+The code is `tableau/Refusals.kt`. Each question has two parts, both written about the record that the rule is about: the trigger of the rule
+holds, and the state that the rule writes meets the forbidden configuration of the constraint. The state that the rule reads holds every
+prohibition (`ProhibitionUse.ALL`) when the input sets the rule off directly (an act, a part of an act, a refinement of a transient act, a schedule, or
+`after commit`), and holds only the prohibitions that no rule moves (`ProhibitionUse.BETWEEN_COMMITS`) otherwise.
+
+How the written state is described, with no new kind of node in the tableau:
+
+- An assignment `w.f = e` makes the forbidden configuration be read about `w` itself, with every read of `f` on `w` replaced by `e`.
+- A creation `C from { ... }` gives two cases. The forbidden configuration holds for the new record, whose field reads are replaced by the
+  expressions of the creation block (a timestamp becomes `now`, an optional field with no value becomes absent). Or the configuration holds for a record
+  that exists already, and the only change is in the counts over `C`: `count(c) >= n` becomes `count(c) >= n or (the new record is in c and count(c) >= n - 1)`.
+  A unique key is a count, so a key needs no special case. A collection that starts from the new record is empty, because no record can point at a record that does not exist yet.
+- A delete of a record that a required reference holds asks whether a record that the rule does not delete or re-point can still hold the deleted record. The
+  `is held` test is read for this command only (`Conditions(model, readHeld = true)`), so that a guard such as `never (CloseAccount where seller is held)` is a fact.
+- A write that only adds records where the constraint needs fewer of them, or only removes records where the constraint needs more of them, is safe with no question.
+
+The answers are `error` (the question is possible, and no rule that the rule sets off, directly or later, moves the constraint), `may roll back` (some such rule moves the
+constraint, and the report names the rule; the report does not follow the repair), `could not tell` (with the reason), and `safe`. A constraint that reads the written
+record through a link of another record, a sum or a selection over a collection that the rule adds to, a write inside a `for each` block, a fan-out assignment, and
+several writes that one constraint reads all give `could not tell`. A kept act that sets a rule off is assumed to meet the constraints about its own shape.
+
 ## The refinement map
 
 `./gradlew run --args="--map [spec]"` builds a map of how the refinements of a spec relate to each other. With no spec,

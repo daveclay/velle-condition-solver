@@ -49,26 +49,37 @@ class RuleWrites(private val model: Model) {
     /** One sentence for each write that could not be resolved, naming the rule. */
     val unresolved: List<String>
 
+    /** The names of the rules that have a write in [unresolved]. */
+    val unresolvedRules: Set<String>
+
     init {
         val assigned = mutableListOf<AssignedField>()
         val created = mutableListOf<RecordsOfShape>()
         val deleted = mutableListOf<RecordsOfShape>()
         val lost = mutableListOf<String>()
+        val lostRules = linkedSetOf<String>()
         for (rule in model.rules.values) {
             val subject = subjectOf(rule)
             if (subject == null) {
                 lost += "the rule ${rule.name} has no single base shape, so the tableau cannot tell what the rule writes"
+                lostRules += rule.name
                 continue
             }
             val aliases = linkedMapOf<String, String>()
             rule.by?.let { aliases[it.name] = it.shape }
+            val before = lost.size
             Walk(rule, subject, assigned, created, deleted, lost).items(rule.body, aliases)
+            if (lost.size > before) lostRules += rule.name
         }
         assigns = assigned
         creates = created
         deletes = deleted
         unresolved = lost
+        unresolvedRules = lostRules
     }
+
+    /** The shape whose members a bare name in the body of [rule] names, or null when the rule has no single base shape. */
+    fun subjectShape(rule: RuleDecl): String? = subjectOf(rule)
 
     /** The shape whose members a bare name in the rule body names: the shape or refinement that the rule is about. */
     private fun subjectOf(rule: RuleDecl): String? =

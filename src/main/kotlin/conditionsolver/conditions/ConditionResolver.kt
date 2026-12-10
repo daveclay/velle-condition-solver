@@ -75,7 +75,7 @@ private data class PathFail(val why: String) : PathResult
  * Turns the conditions of a [Model] into resolved conditions. The resolver never throws on a valid
  * spec: a part that it cannot read becomes an unresolved item that keeps the original text.
  */
-class ConditionResolver(private val model: Model) {
+class ConditionResolver(private val model: Model, private val readHeld: Boolean = false) {
     private fun known(name: String) = name in model.shapes || name in model.refinements
 
     /** The base shapes of a refinement expression, without adding any diagnostic to the Model. */
@@ -102,6 +102,18 @@ class ConditionResolver(private val model: Model) {
             normalize(condition(expr, newScope(Subject(subjectShape))))
         } catch (e: Exception) {
             UnresolvedCondition(Printer.expr(expr), "internal error: ${e.message}")
+        }
+    }
+
+    /**
+     * Resolves a value that a rule body writes, such as the right side of an assignment or a field of a creation, with the record the rule
+     * is about as `this`. A bare name reads a field of that record. [refinedAs] is the refinement that the rule is about, when the rule is about one.
+     */
+    fun resolveValueExpr(expr: Expr, subjectShape: String, refinedAs: String? = null): Value {
+        return try {
+            normalizeValue(value(expr, newScope(Subject(subjectShape), refinedAs)))
+        } catch (e: Exception) {
+            UnresolvedValue(Printer.expr(expr), "internal error: ${e.message}")
         }
     }
 
@@ -212,10 +224,26 @@ class ConditionResolver(private val model: Model) {
         CompareOp.NE -> if (k == 0L) atLeast(1, c) else or(listOf(atMost(k - 1, c), atLeast(k + 1, c)))
     }
 
+    /**
+     * `x is held`: some record of a kept shape points at `x` through a required `one` link (Reference §6, "A required reference holds its
+     * target"). The test becomes an existence test over the records that point at `x`, one for each field that holds `x`.
+     */
+    private fun held(e: IsExpr, scope: Scope): Condition {
+        val subject = value(e.subject, scope)
+        if (subject is UnresolvedValue) return unresolved(e, subject.why)
+        val shape = shapeOf(subject) ?: return unresolved(e, "'is held' on something that is not a record")
+        val holders = model.holdingFields(shape)
+        val parts = holders.map { h ->
+            atLeast(1, Collection(Related(subject, Relationship(h.shape, h.field, shape, Direction.BACKWARD, false)), h.shape, null))
+        }
+        return or(parts)
+    }
+
     private fun isCondition(e: IsExpr, scope: Scope): Condition = when (e.kind) {
         "none" -> Not(Present(value(e.subject, scope)))
         "some" -> Present(value(e.subject, scope))
         "refinement" -> InRefinement(value(e.subject, scope), e.refinement ?: "?")
+        "held" -> if (readHeld) held(e, scope) else unresolved(e, "'is held' is not read unless the resolver is asked to read it")
         "empty", "notEmpty" -> {
             val subject = e.subject
             val ce = when (subject) {
