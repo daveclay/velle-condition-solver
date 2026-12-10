@@ -11,7 +11,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 4 |
 | safe | 6 |
 
-The tableau took 418 ms.
+The tableau took 1013 ms.
 
 ## Errors
 
@@ -97,6 +97,30 @@ For each pair below, the tableau showed that the written state never meets the f
 | RecordFill | 25: never (Fill where quantity <= 0) | the creation of a Fill record from { prescription: prescription, lot: lot, quantity: quantity, fillNumber: fillNumber, filledBy: filledBy, unitPrice: lot.drug.unitPrice } | all |
 | RecordVerification | 9: never (StockLot where onHand < 0) | the creation of a Verification record from { fill: fill, pharmacist: actor, outcome: outcome, note: note } | all |
 | ReturnUncollected | 9: never (StockLot where onHand < 0) | the creation of a ReturnToStock record from { fill: this, returnedOn: today } | all |
+
+## Advisory: constraints that the rules already guarantee
+
+Each constraint below holds in every settled state because of the rules alone. Every rule that creates a record of the constrained shape gives the new record values outside the forbidden configuration, and every other write that can move the constraint keeps the record outside the forbidden configuration. The proof never used the constraint itself as a fact about the state after a write. A redundant constraint is not an error. The constraint still keeps the promise if a later change to the rules breaks the guarantee, and the constraint tells a reader of the spec what the author intends. The proof may rest on a refusal at the door, as on every other prohibition that holds before the write, so a constraint and the refusal that the constraint rests on should not both be removed.
+
+- **25: never (Fill where quantity <= 0)**
+  Records are created by RecordFill.
+  - RecordFill, through the creation of a Fill record from { prescription: prescription, lot: lot, quantity: quantity, fillNumber: fillNumber, filledBy: filledBy, unitPrice: lot.drug.unitPrice }: The written state never meets the forbidden configuration.
+
+## Advisory: refusals that duplicate a constraint
+
+Each refusal below turns away only acts that would end in a refused state anyway. For each act that breaks the refusal, the named rule runs when the act arrives, the rule writes a state that the named constraint refuses, and no rule repairs the state, so the transaction would roll back. Keeping the refusal can still be good style, because a refusal at the door gives a clean answer instead of a rollback. The refusal may be the very guard that a guaranteed constraint above rests on, so the refusal and that constraint should not both be removed.
+
+- **6: never (SetReorderPoint where reorderPoint < 0)** over the act SetReorderPoint: the rule ApplyReorderPoint, through the assignment drug.reorderPoint = reorderPoint, breaks the constraint 7: never (Drug where reorderPoint < 0).
+
+## Advisories that the tableau could not decide
+
+No advisory is reported for the cases below, because the tableau could not tell.
+
+- 39: email: text unique: The tableau could not decide for every rule that writes records of Staff. RecordHire: The tableau found no clash but could not show a state, because it does not reason exactly about this.actor.email == this.email; (a second Staff).email == this.email; (a second Staff).email != this.actor.email.
+- 40: identityId: text unique: The tableau could not decide for every rule that writes records of Staff. RecordHire: The tableau found no clash but could not show a state, because it does not reason exactly about this.actor.identityId == this.identityId; (a second Staff).identityId == this.identityId; (a second Staff).email != this.actor.email.
+- 11: never (CountLot where counted < 0), rule AdjustCount, 9: never (StockLot where onHand < 0): The constraint sums a collection of StockAdjustment records that the rule adds to.
+- 31: HireStaff requires actor to be Administrator, rule RecordHire, 39: email: text unique: The tableau found no clash while it checked that the written state breaks the constraint, and could not show a state.
+- 31: HireStaff requires actor to be Administrator, rule RecordHire, 40: identityId: text unique: The tableau found no clash while it checked that the written state breaks the constraint, and could not show a state.
 
 ## Constraints that the tableau cannot read
 

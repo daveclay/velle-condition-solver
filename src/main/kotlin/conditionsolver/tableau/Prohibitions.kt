@@ -80,8 +80,13 @@ data class SkippedProhibition(val index: Int, val written: String, val reason: S
  * [ProhibitionUse.BETWEEN_COMMITS], when a rule can move what the prohibition reads. The two reasons that hold
  * under every setting are listed in [unreadable]. The reason that holds only under [ProhibitionUse.BETWEEN_COMMITS] is
  * listed in [movable].
+ *
+ * The prohibitions whose numbers are in [excluded] are never used, under any setting. A proof that a prohibition already follows from the rules
+ * has to leave that prohibition out, and so does a proof that a refusal at the door adds nothing, because a prohibition that is used as a fact
+ * about every node of its own shape would make the prohibition true of the very state that the proof asks about. The prohibition then
+ * appears in none of the lists, because the prohibition was left out on purpose.
  */
-class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse) {
+class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse, val excluded: Set<Int> = emptySet()) {
     internal val usable: List<UsableProhibition>
 
     /** Prohibitions that no setting can use, because the tableau cannot read them. Empty under [ProhibitionUse.OFF]. */
@@ -98,6 +103,7 @@ class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse) {
             val movement = if (use == ProhibitionUse.BETWEEN_COMMITS) ProhibitionMovement(conditions.model, RuleWrites(conditions.model)) else null
             conditions.prohibitions.forEachIndexed { i, p ->
                 val number = i + 1
+                if (number in excluded) return@forEachIndexed
                 val written = p.written
                 val expanded = conditions.expanded(p.condition)
                 val unresolved = expanded.unresolvedReasons()

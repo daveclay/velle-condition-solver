@@ -61,8 +61,10 @@ class Tableau(
      * See Closing.kt. With the value false, the tableau behaves as it did before the closing step existed.
      */
     private val closeCollections: Boolean = true,
+    /** The numbers of prohibitions (counting from 1) that the tableau leaves out on purpose. See [ProhibitionSet]. */
+    excludedProhibitions: Set<Int> = emptySet(),
 ) {
-    private val prohibitions = ProhibitionSet(conditions, prohibitionUse)
+    private val prohibitions = ProhibitionSet(conditions, prohibitionUse, excludedProhibitions)
 
     /** Answers the small side questions that give the limits on the elements of a summed collection, and remembers the answers. */
     /** How often the search hit a limit, over every question that this tableau has answered so far. */

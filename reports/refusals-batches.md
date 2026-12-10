@@ -29,6 +29,18 @@ None.
 
 None.
 
+## Advisory: constraints that the rules already guarantee
+
+None.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
+
+None.
+
 ## Constraints that the tableau cannot read
 
 No question was asked about these constraints.

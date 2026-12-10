@@ -11,7 +11,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 1 |
 
-The tableau took 7 ms.
+The tableau took 5 ms.
 
 ## Errors
 
@@ -32,6 +32,18 @@ For each pair below, the tableau showed that the written state never meets the f
 | rule | constraint | write | state read |
 |---|---|---|---|
 | ApplyVoid | 17: unique (plot, dayAfterTreatment) | deleting PlotObservation records | all |
+
+## Advisory: constraints that the rules already guarantee
+
+None.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
+
+None.
 
 ## Constraints that the tableau cannot read
 

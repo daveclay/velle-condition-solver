@@ -33,6 +33,22 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | AdmitMember | 1: never (Member where referrer == this) | the creation of a Member record from { name: name, referrer: referrer } | all |
 
+## Advisory: constraints that the rules already guarantee
+
+Each constraint below holds in every settled state because of the rules alone. Every rule that creates a record of the constrained shape gives the new record values outside the forbidden configuration, and every other write that can move the constraint keeps the record outside the forbidden configuration. The proof never used the constraint itself as a fact about the state after a write. A redundant constraint is not an error. The constraint still keeps the promise if a later change to the rules breaks the guarantee, and the constraint tells a reader of the spec what the author intends. The proof may rest on a refusal at the door, as on every other prohibition that holds before the write, so a constraint and the refusal that the constraint rests on should not both be removed.
+
+- **1: never (Member where referrer == this)**
+  Records are created by AdmitMember.
+  - AdmitMember, through the creation of a Member record from { name: name, referrer: referrer }: The written state never meets the forbidden configuration.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
+
+None.
+
 ## Constraints that the tableau cannot read
 
 None.

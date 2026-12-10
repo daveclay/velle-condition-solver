@@ -43,6 +43,18 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | ApplyClose | required reference Payout.seller, which holds a Seller record | the deletion of seller | all |
 
+## Advisory: constraints that the rules already guarantee
+
+None.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
+
+None.
+
 ## Constraints that the tableau cannot read
 
 None.

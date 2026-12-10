@@ -11,7 +11,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 4 |
 
-The tableau took 2 ms.
+The tableau took 22 ms.
 
 ## Errors
 
@@ -35,6 +35,28 @@ For each pair below, the tableau showed that the written state never meets the f
 | AdmitMember | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy } | all |
 | OpenDelinquencyEpisode | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a DelinquencyFlag record from { member: this, flaggedOn: today } | between |
 | CloseDelinquencyEpisode | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | creating DelinquencyResolution records | between |
+
+## Advisory: constraints that the rules already guarantee
+
+Each constraint below holds in every settled state because of the rules alone. Every rule that creates a record of the constrained shape gives the new record values outside the forbidden configuration, and every other write that can move the constraint keeps the record outside the forbidden configuration. The proof never used the constraint itself as a fact about the state after a write. A redundant constraint is not an error. The constraint still keeps the promise if a later change to the rules breaks the guarantee, and the constraint tells a reader of the spec what the author intends. The proof may rest on a refusal at the door, as on every other prohibition that holds before the write, so a constraint and the refusal that the constraint rests on should not both be removed.
+
+- **1: never SelfReferral**
+  Records are created by AdmitMember.
+  - AdmitMember, through the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy }: The written state never meets the forbidden configuration.
+
+- **4: never (Member where count(OpenDelinquencyFlag where member == this) > 1)**
+  Records are created by AdmitMember.
+  - AdmitMember, through the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy }: The written state never meets the forbidden configuration.
+  - OpenDelinquencyEpisode, through the creation of a DelinquencyFlag record from { member: this, flaggedOn: today }: The written state never meets the forbidden configuration.
+  - CloseDelinquencyEpisode, through creating DelinquencyResolution records: The forbidden configuration reads DelinquencyResolution records only in a way that creating DelinquencyResolution records only adds records that the forbidden configuration needs to be absent, so the write cannot produce the forbidden configuration.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
+
+None.
 
 ## Constraints that the tableau cannot read
 

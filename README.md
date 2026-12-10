@@ -492,6 +492,29 @@ constraint, and the report names the rule; the report does not follow the repair
 record through a link of another record, a sum or a selection over a collection that the rule adds to, a write inside a `for each` block, a fan-out assignment, and
 several writes that one constraint reads all give `could not tell`. A kept act that sets a rule off is assumed to meet the constraints about its own shape.
 
+### Two advisories in the same report
+
+The same command reports two cases that are not errors. Both reports leave a prohibition out of the facts on purpose, through the `excludedProhibitions`
+setting of `Tableau`, so that no question is answered by the prohibition that the question is about.
+
+**A constraint that the rules already guarantee.** The constraint P over a kept shape S holds in every settled state because of the rules alone when an
+induction over the commits goes through. The start of the induction is the empty system, so S must have at least one creating rule, S must not be an act
+(a kept act is submitted from outside), and S must not arrive as a part of an act's closure (`with`), which also comes from outside. A shape that no rule creates
+holds records that only the prohibitions promise, so no advisory is made for such a shape. The step is the question that the report already asks, for every write
+that moves P, and the step includes every creation of S, which `ProhibitionMovement.moves` counts when the base shape is given. The state before the write may meet P,
+which is the induction hypothesis. The state after the write may not: the written state is described from the state before the write, and a rule that reads a state
+between commits, where an earlier rule may have created a record that breaks P, does not use P at all. An answer of "could not tell" for any rule gives no advisory and a line
+in the list of cases that the tableau could not decide. The proof uses every other prohibition, refusals at the door included, so a guaranteed constraint may rest on a refusal
+that is itself reported below, and a reader should not remove both.
+
+**A refusal that duplicates a constraint.** The refusal Q over a transient act A is redundant for a rule R that A sets off when A arrives and a constraint P that R
+moves, when all of these hold, with Q left out of the facts: an act that breaks Q always sets off R (the forbidden configuration of Q and the negation of the trigger of R cannot
+hold together); such an act always makes R write a state that P refuses (the forbidden configuration of Q, the trigger of R, and a written state outside the forbidden configuration
+of P cannot hold together, and the state before the write meets every constraint); and no other rule that moves P is set off by R, by the rules that R sets off, or by the arrival of
+A beside R. The check also asks that some act can break Q and set off R, so that a refusal that the other refusals already make idle is not reported as duplicating P. The advisory says that a
+refusal at the door gives a clean answer instead of a rollback, so keeping the refusal can be good style. A rule that handles only some of the acts that Q turns away
+(for example `RefuseCorrection` beside `ApplyCorrection` in pharmacy) means that Q is not redundant, because the other acts get a recorded refusal and no rollback.
+
 ## The refinement map
 
 `./gradlew run --args="--map [spec]"` builds a map of how the refinements of a spec relate to each other. With no spec,

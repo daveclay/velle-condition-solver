@@ -11,7 +11,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 1 |
 | safe | 0 |
 
-The tableau took 0 ms.
+The tableau took 2 ms.
 
 ## Errors
 
@@ -29,6 +29,18 @@ For each rule below, the tableau could not decide, and the reason says what stop
   The rule has no single base shape, so the tableau cannot tell what the rule writes.
 
 ## Safe
+
+None.
+
+## Advisory: constraints that the rules already guarantee
+
+None.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
 
 None.
 

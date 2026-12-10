@@ -84,12 +84,30 @@ data class RefusalFinding(
     val readState: String = "",
 )
 
+/**
+ * An advisory: the constraint [constraint] already follows from the rules. [creators] names the rules that create records of the constrained shape,
+ * and [steps] has one sentence for each rule that creates or changes such a record.
+ */
+data class GuaranteedConstraint(val constraint: String, val creators: List<String>, val steps: List<String>)
+
+/**
+ * An advisory: the refusal [refusal] over the transient act [act] turns away only acts for which the rule [rule] would write a state that the
+ * constraint [constraint] refuses, so the transaction would roll back anyway. [write] says what the rule writes.
+ */
+data class DuplicatedRefusal(val refusal: String, val act: String, val rule: String, val constraint: String, val write: String)
+
+/** A place where an advisory could not be decided, with the reason. */
+data class AdvisoryNote(val subject: String, val why: String)
+
 /** Every finding of one spec, with the prohibitions that the tableau could not read. */
 data class SpecRefusals(
     val spec: String,
     val findings: List<RefusalFinding>,
     val unreadable: List<SkippedProhibition>,
     val millis: Long,
+    val guaranteed: List<GuaranteedConstraint> = emptyList(),
+    val duplicated: List<DuplicatedRefusal> = emptyList(),
+    val notes: List<AdvisoryNote> = emptyList(),
 ) {
     fun count(kind: RefusalKind) = findings.count { it.kind == kind }
 }
@@ -156,7 +174,12 @@ class Refusals(private val conditions: Conditions) {
         val started = System.nanoTime()
         val findings = mutableListOf<RefusalFinding>()
         for (rule in conditions.rules) findings += ruleFindings(rule.name)
-        return SpecRefusals(spec, findings, unreadable, (System.nanoTime() - started) / 1_000_000)
+        val guaranteed = mutableListOf<GuaranteedConstraint>()
+        val duplicated = mutableListOf<DuplicatedRefusal>()
+        val notes = mutableListOf<AdvisoryNote>()
+        findGuaranteed(guaranteed, notes)
+        findDuplicated(duplicated, notes)
+        return SpecRefusals(spec, findings, unreadable, (System.nanoTime() - started) / 1_000_000, guaranteed, duplicated, notes)
     }
 
     // ── The rules ───────────────────────────────────────────────────────────
@@ -201,7 +224,18 @@ class Refusals(private val conditions: Conditions) {
         val trigger: Condition = conditions.expanded(resolved.condition)
         val booksRead = subject != null && readsBooks(this)
         val use get() = if (booksRead) ProhibitionUse.ALL else ProhibitionUse.BETWEEN_COMMITS
-        val tableau get() = if (booksRead) settled else betweenCommits
+
+        /**
+         * The tableau that answers the questions about the rule. While a proof that a constraint already follows from the rules is running
+         * ([proving]), a rule that reads a state between commits must not use that constraint as a fact: the constraint may be unmoved by the rule
+         * and still be broken in that state, by a record that an earlier rule of the same transaction created. A rule that reads the settled books may
+         * use the constraint, because the settled books are the state before the write, and the proof assumes the constraint there (see [findGuaranteed]).
+         */
+        val tableau get() = when {
+            booksRead -> settled
+            proving != null -> betweenCommitsWithout(proving!!.number)
+            else -> betweenCommits
+        }
         val readState get() = if (booksRead) "all" else "between"
 
         /** The parts of the question that say the rule fires: the trigger holds for the record. A rule that fires on leaving or deletion reads no fact about the record. */
@@ -727,6 +761,18 @@ class Refusals(private val conditions: Conditions) {
 
     private val chainCache = HashMap<String, Set<String>>()
 
+    /** The constraint whose proof is running, or null. See [RuleContext.tableau]. */
+    private var proving: Constraint? = null
+
+    private val betweenWithout = HashMap<Int, Tableau>()
+    private val settledWithout = HashMap<Int, Tableau>()
+
+    private fun betweenCommitsWithout(number: Int) =
+        betweenWithout.getOrPut(number) { Tableau(conditions, prohibitionUse = ProhibitionUse.BETWEEN_COMMITS, excludedProhibitions = setOf(number)) }
+
+    private fun settledWithout(number: Int) =
+        settledWithout.getOrPut(number) { Tableau(conditions, prohibitionUse = ProhibitionUse.ALL, excludedProhibitions = setOf(number)) }
+
     /** The rules that the commit of [rule] can set off in the same transaction, and the rules that those set off, without [rule] itself. */
     private fun chainOf(rule: String): Set<String> = chainCache.getOrPut(rule) {
         val seen = linkedSetOf<String>()
@@ -764,4 +810,144 @@ class Refusals(private val conditions: Conditions) {
         (writes.assigns.filter { it.field == holder.field && sameShape(holder.shape, it.shapes) }.map { it.rule } +
             writes.deletes.filter { sameShape(holder.shape, it.shapes) }.map { it.rule } +
             writes.unresolvedRules).toSet()
+
+    // ── Advisory: a constraint that the rules already guarantee ─────────────
+
+    /**
+     * Finds the constraints that hold in every settled state because of the rules alone. The proof is an induction over the commits of the transactions.
+     *
+     * - Base: no record of the constrained shape S exists when the system starts. Every record of S then comes from a rule, so S must have a creator,
+     *   S must not be an act (the system takes in a kept act from outside), and S must not arrive as a part of an act's closure (which also comes from
+     *   outside). A shape that nothing in Velle creates holds records that only the constraints promise, and no rule can speak for those records.
+     * - Step: every write of every rule that can move the constraint is safe in the sense of [answer], and that includes the creation of a record of S,
+     *   which [ProhibitionMovement.moves] counts when it is given the base shape. The state before the write may meet the constraint, since the step
+     *   assumes the constraint there. The state after the write may not, and the proof never states the constraint about the written state: the written
+     *   state is described from the state before the write, and a rule that reads a state between commits does not use the constraint at all (see [RuleContext.tableau]).
+     *
+     * An answer of "could not tell" for any rule, and a write that [ProhibitionMovement] cannot place, gives no advisory and a note.
+     */
+    private fun findGuaranteed(out: MutableList<GuaranteedConstraint>, notes: MutableList<AdvisoryNote>) {
+        val arrivals = model.exposed + model.exposed.flatMap { model.closureShapes(it) }
+        for (c in constraints) {
+            val shapes = shapesNamed(c.base)
+            if (shapes.any { it in model.exposed || it in model.transients || it in arrivals }) continue
+            val creators = writes.creates.filter { sameShape(c.base, it.shapes) }.map { it.rule }.distinct()
+            if (creators.isEmpty()) continue
+            try {
+                guarantee(c, creators)?.let { out += it }
+            } catch (e: Unsupported) {
+                notes += AdvisoryNote(c.label, "${e.message}.".replace("..", "."))
+            }
+        }
+    }
+
+    private fun guarantee(c: Constraint, creators: List<String>): GuaranteedConstraint? {
+        val all = movement.moves(c.expanded, c.base) ?: throw Unsupported("The tableau cannot tell which rules move the constraint")
+        all.firstOrNull { it.shape == "?" }?.let { throw Unsupported("The rule ${it.rule} has a write that the tableau cannot resolve, and the write may create or change a record") }
+        val byRule = all.groupBy { it.rule }
+        for (rule in creators) {
+            if (byRule[rule].orEmpty().none { it.kind == ProhibitionMovement.Move.Kind.CREATE }) {
+                throw Unsupported("The rule $rule creates records of ${c.base}, and the tableau did not place the creation among the writes that move the constraint")
+            }
+        }
+        val steps = mutableListOf<String>()
+        val unknown = mutableListOf<String>()
+        var broken = false
+        val before = proving
+        proving = c
+        try {
+            for ((rule, moves) in byRule) {
+                val ctx = RuleContext(rule)
+                if (ctx.subject == null) throw Unsupported("The rule $rule has no single base shape")
+                val f = answer(ctx, c.label, c, moves)
+                when (f.kind) {
+                    RefusalKind.SAFE -> steps += "$rule, through ${f.write}: ${f.reason}"
+                    RefusalKind.COULD_NOT_TELL -> unknown += "$rule: ${f.reason}"
+                    else -> broken = true
+                }
+            }
+        } finally {
+            proving = before
+        }
+        if (broken) return null
+        if (unknown.isNotEmpty()) throw Unsupported("The tableau could not decide for every rule that writes records of ${c.base}. ${unknown.joinToString(" ")}")
+        return GuaranteedConstraint(c.label, creators, steps)
+    }
+
+    // ── Advisory: a refusal that duplicates a constraint ────────────────────
+
+    /**
+     * Finds the refusals over a transient act that turn away only acts which would end in a refused state anyway. Take the refusal Q over the act A, a
+     * rule R that A sets off when A arrives, and a constraint P that R moves. Q is redundant for R and P when all of these hold, where every question is
+     * asked with Q left out of the facts (a refusal that is used as a fact about the act would make every question trivial):
+     * 1. An act that breaks Q always sets off R: the forbidden configuration of Q and the negation of the trigger of R cannot hold together.
+     * 2. An act that breaks Q always makes R write a state that P refuses: the forbidden configuration of Q, the trigger of R, and a written state
+     *    outside the forbidden configuration of P cannot hold together. The state before the write meets every constraint, P included.
+     * 3. No rule repairs the state: no other rule that moves P is set off by R, by the rules that R sets off, or by the arrival of A beside R.
+     * A question that is not contradictory ends the check quietly. A question that the tableau cannot decide leaves a note.
+     * The check also asks whether an act can break Q and set off R at all. When the other refusals already rule such acts out, Q is redundant for a
+     * different reason, and the advisory would mislead.
+     */
+    private fun findDuplicated(out: MutableList<DuplicatedRefusal>, notes: MutableList<AdvisoryNote>) {
+        conditions.prohibitions.forEachIndexed { i, p ->
+            if (!model.isOverRequestsOnly(p.decl)) return@forEachIndexed
+            val act = p.bases.singleOrNull() ?: return@forEachIndexed
+            if (model.transientClosureOf[act] != act) return@forEachIndexed
+            val number = i + 1
+            val label = "$number: ${p.written}"
+            val forbidden = conditions.expanded(p.condition)
+            if (forbidden.unresolvedReasons().isNotEmpty()) return@forEachIndexed
+            val tableau = settledWithout(number)
+            val setOff = conditions.rules.filter { it.bases.singleOrNull() == act && firesOnCommit(it.decl) && !it.decl.trigger.exit }
+            for (rule in setOff) {
+                val ctx = RuleContext(rule.name)
+                if (!ctx.booksRead || ctx.subject == null) continue
+                for (c in constraints) {
+                    val moves = (movement.moves(c.expanded, c.base) ?: continue).filter { it.rule == rule.name && it.shape != "?" }
+                    val real = moves.filterNot { harmless(c, it) }
+                    if (real.isEmpty()) continue
+                    try {
+                        duplicate(ctx, number, label, forbidden, tableau, c, real, setOff.map { it.name }, notes)?.let { out += it }
+                    } catch (e: Unsupported) {
+                        notes += AdvisoryNote("$label, rule ${rule.name}, ${c.label}", "${e.message}.".replace("..", "."))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun duplicate(
+        ctx: RuleContext,
+        number: Int,
+        label: String,
+        forbidden: Condition,
+        tableau: Tableau,
+        c: Constraint,
+        moves: List<ProhibitionMovement.Move>,
+        arrivalRules: List<String>,
+        notes: MutableList<AdvisoryNote>,
+    ): DuplicatedRefusal? {
+        val act = ctx.subject!!
+        val where = "$label, rule ${ctx.name}, ${c.label}"
+        fun ask(parts: List<Condition>, what: String): Boolean? = when (val v = tableau.canAllHold(act, parts)) {
+            is Verdict.Contradictory -> true
+            is Verdict.Possible -> false
+            is Verdict.CouldNotTell -> { notes += AdvisoryNote(where, "The tableau stopped while it checked $what: ${v.why}."); null }
+            is Verdict.NoClashFound -> { notes += AdvisoryNote(where, "The tableau found no clash while it checked $what, and could not show a state."); null }
+        }
+        // 1. An act that breaks the refusal always sets off the rule.
+        if (ask(listOf(forbidden, normalize(Not(ctx.trigger))), "that an act which breaks the refusal sets off the rule") != true) return null
+        // 2. Such an act always makes the rule write a state that the constraint refuses.
+        moves.firstNotNullOfOrNull { it.unsupported }?.let { throw Unsupported(it) }
+        val asked = askedForConstraint(ctx, c, moves)
+        if (ask(listOf(forbidden) + ctx.triggerParts + normalize(Not(asked.post)), "that the written state breaks the constraint") != true) return null
+        // The refusal must also turn away some act, or the refusal is redundant for another reason.
+        if (ask(listOf(forbidden) + ctx.triggerParts, "that some act breaks the refusal and sets off the rule") != false) return null
+        // 3. No rule repairs the state. Rules that fire beside the rule on the same arrival count, and so do the rules that those set off.
+        val movers = repairersOfConstraint(c) - ctx.name
+        val reached = (arrivalRules + arrivalRules.flatMap { chainOf(it) }).toSet() - ctx.name
+        val repair = movers.intersect(reached)
+        if (repair.isNotEmpty()) return null
+        return DuplicatedRefusal(label, act, ctx.name, c.label, asked.write)
+    }
 }

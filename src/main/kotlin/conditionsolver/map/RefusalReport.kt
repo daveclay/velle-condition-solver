@@ -10,7 +10,8 @@ object RefusalReport {
 
     fun summaryLine(r: SpecRefusals) =
         "${r.spec}: ${r.count(RefusalKind.ERROR)} errors, ${r.count(RefusalKind.MAY_ROLL_BACK)} may roll back, " +
-            "${r.count(RefusalKind.COULD_NOT_TELL)} could not tell, ${r.count(RefusalKind.SAFE)} safe, ${r.millis} ms"
+            "${r.count(RefusalKind.COULD_NOT_TELL)} could not tell, ${r.count(RefusalKind.SAFE)} safe, " +
+            "${r.guaranteed.size} guaranteed constraints, ${r.duplicated.size} duplicated refusals, ${r.millis} ms"
 
     private fun StringBuilder.finding(f: RefusalFinding) {
         appendLine("- **${f.rule}**, through ${f.write}, against ${f.constraint}.")
@@ -71,6 +72,47 @@ object RefusalReport {
             for (f in safe) appendLine("| ${f.rule} | ${cell(f.constraint)} | ${cell(f.write)} | ${f.readState} |")
         }
         appendLine()
+        appendLine("## Advisory: constraints that the rules already guarantee")
+        appendLine()
+        if (r.guaranteed.isEmpty()) appendLine("None.") else {
+            appendLine(
+                "Each constraint below holds in every settled state because of the rules alone. Every rule that creates a record of the constrained shape " +
+                    "gives the new record values outside the forbidden configuration, and every other write that can move the constraint keeps the record " +
+                    "outside the forbidden configuration. The proof never used the constraint itself as a fact about the state after a write. " +
+                    "A redundant constraint is not an error. The constraint still keeps the promise if a later change to the rules breaks the guarantee, and the constraint tells a reader of the spec what the author intends. " +
+                    "The proof may rest on a refusal at the door, as on every other prohibition that holds before the write, so a constraint and the refusal that the constraint rests on should not both be removed.",
+            )
+            for (g in r.guaranteed) {
+                appendLine()
+                appendLine("- **${g.constraint}**")
+                appendLine("  Records are created by ${g.creators.joinToString(", ")}.")
+                g.steps.forEach { appendLine("  - $it") }
+            }
+        }
+        appendLine()
+        appendLine("## Advisory: refusals that duplicate a constraint")
+        appendLine()
+        if (r.duplicated.isEmpty()) appendLine("None.") else {
+            appendLine(
+                "Each refusal below turns away only acts that would end in a refused state anyway. For each act that breaks the refusal, the named rule runs when " +
+                    "the act arrives, the rule writes a state that the named constraint refuses, and no rule repairs the state, so the transaction would roll back. " +
+                    "Keeping the refusal can still be good style, because a refusal at the door gives a clean answer instead of a rollback. " +
+                    "The refusal may be the very guard that a guaranteed constraint above rests on, so the refusal and that constraint should not both be removed.",
+            )
+            for (d in r.duplicated) {
+                appendLine()
+                appendLine("- **${d.refusal}** over the act ${d.act}: the rule ${d.rule}, through ${d.write}, breaks the constraint ${d.constraint}.")
+            }
+        }
+        appendLine()
+        appendLine("## Advisories that the tableau could not decide")
+        appendLine()
+        if (r.notes.isEmpty()) appendLine("None.") else {
+            appendLine("No advisory is reported for the cases below, because the tableau could not tell.")
+            appendLine()
+            for (n in r.notes) appendLine("- ${n.subject}: ${n.why}")
+        }
+        appendLine()
         appendLine("## Constraints that the tableau cannot read")
         appendLine()
         if (r.unreadable.isEmpty()) appendLine("None.") else {
@@ -87,22 +129,31 @@ object RefusalReport {
             "Each spec was read for the rules that can leave a state that a constraint refuses at the end of a transaction. " +
                 "An error means that no rule that the rule sets off changes what the constraint reads. " +
                 "A rule that may roll back has such a repairing rule in its chain. " +
-                "\"Could not tell\" means that the written state has a form that the tableau does not follow yet, or that the tableau stopped.",
+                "\"Could not tell\" means that the written state has a form that the tableau does not follow yet, or that the tableau stopped. " +
+                "The last two columns count advisories, which are not errors: a constraint that the rules already guarantee, and a refusal at the door that duplicates a constraint.",
         )
         appendLine()
-        appendLine("| spec | errors | may roll back | could not tell | safe | ms |")
-        appendLine("|---|---|---|---|---|---|")
+        appendLine("| spec | errors | may roll back | could not tell | safe | guaranteed constraints | duplicated refusals | ms |")
+        appendLine("|---|---|---|---|---|---|---|---|")
         for (r in results) {
-            appendLine("| [${r.spec}](refusals-${r.spec}.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.MAY_ROLL_BACK)} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.SAFE)} | ${r.millis} |")
+            appendLine("| [${r.spec}](refusals-${r.spec}.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.MAY_ROLL_BACK)} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.millis} |")
         }
         fun total(k: RefusalKind) = results.sumOf { it.count(k) }
-        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.MAY_ROLL_BACK)} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.millis }} |")
+        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.MAY_ROLL_BACK)} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.millis }} |")
         val errors = results.flatMap { r -> r.findings.filter { it.kind == RefusalKind.ERROR }.map { r.spec to it } }
         appendLine()
         appendLine("## Every error")
         appendLine()
         if (errors.isEmpty()) appendLine("None.")
         for ((spec, f) in errors) appendLine("- $spec: the rule ${f.rule} against ${f.constraint}.")
+        appendLine()
+        appendLine("## Every advisory")
+        appendLine()
+        val advisories = results.flatMap { r ->
+            r.guaranteed.map { "- ${r.spec}: the rules already guarantee ${it.constraint}." } +
+                r.duplicated.map { "- ${r.spec}: the refusal ${it.refusal} duplicates the constraint ${it.constraint}, through the rule ${it.rule}." }
+        }
+        if (advisories.isEmpty()) appendLine("None.") else advisories.forEach { appendLine(it) }
         if (notLoaded.isNotEmpty()) {
             appendLine()
             appendLine("Specs that did not load: ${notLoaded.joinToString("; ")}.")

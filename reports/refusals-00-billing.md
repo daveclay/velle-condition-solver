@@ -11,7 +11,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 0 ms.
+The tableau took 1 ms.
 
 ## Errors
 
@@ -26,6 +26,18 @@ None.
 None.
 
 ## Safe
+
+None.
+
+## Advisory: constraints that the rules already guarantee
+
+None.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
 
 None.
 

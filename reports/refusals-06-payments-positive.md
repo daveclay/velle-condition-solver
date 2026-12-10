@@ -11,7 +11,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 1 |
 
-The tableau took 16 ms.
+The tableau took 36 ms.
 
 ## Errors
 
@@ -32,6 +32,24 @@ For each pair below, the tableau showed that the written state never meets the f
 | rule | constraint | write | state read |
 |---|---|---|---|
 | RecordPayment | 3: never (Payment where amount <= 0) | the creation of a Payment record from { invoice: invoice, amount: amount } | all |
+
+## Advisory: constraints that the rules already guarantee
+
+Each constraint below holds in every settled state because of the rules alone. Every rule that creates a record of the constrained shape gives the new record values outside the forbidden configuration, and every other write that can move the constraint keeps the record outside the forbidden configuration. The proof never used the constraint itself as a fact about the state after a write. A redundant constraint is not an error. The constraint still keeps the promise if a later change to the rules breaks the guarantee, and the constraint tells a reader of the spec what the author intends. The proof may rest on a refusal at the door, as on every other prohibition that holds before the write, so a constraint and the refusal that the constraint rests on should not both be removed.
+
+- **3: never (Payment where amount <= 0)**
+  Records are created by RecordPayment.
+  - RecordPayment, through the creation of a Payment record from { invoice: invoice, amount: amount }: The written state never meets the forbidden configuration.
+
+## Advisory: refusals that duplicate a constraint
+
+Each refusal below turns away only acts that would end in a refused state anyway. For each act that breaks the refusal, the named rule runs when the act arrives, the rule writes a state that the named constraint refuses, and no rule repairs the state, so the transaction would roll back. Keeping the refusal can still be good style, because a refusal at the door gives a clean answer instead of a rollback. The refusal may be the very guard that a guaranteed constraint above rests on, so the refusal and that constraint should not both be removed.
+
+- **2: never (SubmitPayment where amount <= 0)** over the act SubmitPayment: the rule RecordPayment, through the creation of a Payment record from { invoice: invoice, amount: amount }, breaks the constraint 3: never (Payment where amount <= 0).
+
+## Advisories that the tableau could not decide
+
+None.
 
 ## Constraints that the tableau cannot read
 
