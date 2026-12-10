@@ -108,7 +108,7 @@ A `never`, a `requires`, a key (`unique`), and the role gate in an act header (`
 resolver negates a requirement itself, instead of using the parser's complement, so that `requires bonus > 0` with an
 optional `bonus` forbids a record whose bonus is absent.
 
-Velle checks a prohibition when a state is committed, and every sketch that the tableau builds is a record at rest. The
+Velle checks a prohibition at the end of a transaction, and every sketch that the tableau builds is a record at rest. The
 tableau therefore treats a prohibition as a background fact about every record of its shape: for every record of the
 prohibition's base shape, the forbidden configuration does not hold. Whenever a node of the sketch has that shape (the
 subject, a placeholder that was reached through a field, or an element that "at least n" created, including nodes made
@@ -118,8 +118,8 @@ and a node of any other shape does not. The clash sentences name the prohibition
 (Shipment where order is CancelledOrder)", and a `Contradictory` verdict lists the numbers of the prohibitions that the
 clashes named.
 
-Whether a prohibition that reads other records, such as `never (PickUp where amountPaid < fill.amountDue)`, holds at every
-commit or only when the record of its own shape is created is not decided, so the class `Tableau` takes a switch,
+Whether a prohibition that reads other records, such as `never (PickUp where amountPaid < fill.amountDue)`, holds at the end of every
+transaction or only when the record of its own shape is created is not decided, so the class `Tableau` takes a switch,
 `ProhibitionUse`:
 
 - `OFF`: no prohibition is used, and the tableau behaves as before.

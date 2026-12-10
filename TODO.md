@@ -58,7 +58,7 @@ Undecided (Dave, 2026-12-09: on the fence between the two readings).
 
 ## When a prohibition that reads other records must hold
 
-Velle checks `never` and `requires` when a state is about to be committed. A state in the middle of processing may break a prohibition for a while, and only the committed state has to satisfy every prohibition (Dave, 2026-12-09).
+Velle checks `never` and `requires` at the end of a transaction. Inside a transaction, each commit lands the results of the rules that one input set off, and those results can set off more rules and more commits. A state between two commits may break a prohibition for a while, and only the settled state at the end of the transaction has to satisfy every prohibition (Dave, 2026-12-09 and 2026-12-10).
 
 The open question concerns a prohibition that reads records other than its own. An example from the pharmacy spec:
 
@@ -66,10 +66,10 @@ The open question concerns a prohibition that reads records other than its own. 
 never (PickUp where amountPaid < fill.amountDue)
 ```
 
-The prohibition certainly holds when the PickUp commits. After that, `fill.amountDue` can change. There are two readings:
+The prohibition certainly holds at the end of the transaction that creates the PickUp. After that, `fill.amountDue` can change. There are two readings:
 
-1. **Every commit.** The prohibition holds in every committed state, so a later change to the fill that would break the prohibition is refused.
-2. **The record's own commit only.** The prohibition guards the door: the prohibition holds when the PickUp is created, and later changes to the fill are not checked against it.
+1. **Every transaction.** The prohibition holds at the end of every transaction, so a later transaction that would change the fill and break the prohibition is refused.
+2. **The record's own transaction only.** The prohibition guards the door: the prohibition holds when the PickUp is created, and later changes to the fill are not checked against it.
 
 A prohibition that reads only its own record's fields, such as `never (Drug where reorderPoint < 0)`, means the same thing under both readings, as long as the record's fields are checked whenever they change.
 
