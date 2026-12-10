@@ -99,23 +99,28 @@ A redundant prohibition is not an error. A prohibition at the door gives a clean
 
 These points decide whether some facts hold:
 
-1. **Which state a rule body reads.** The Reference says a body reads the state as the state stood before the rule wrote anything, and that firing order is unspecified. The Reference does not say whether a trigger is checked again after other rules in the same transaction have changed the state. This point is now decided; see the sections after this list.
+1. **Which state a rule body reads.** The Reference says a body reads the state as the state stood before the rule wrote anything, and that firing order is unspecified. The Reference does not say whether a trigger is checked again after other rules in the same transaction have changed the state. Velle's evaluation model answers this point; see the sections after this list.
 2. **How the first records come to exist**, for shapes that no rule or act creates (vendors). This point is now decided; see the section after this list.
 3. **How time moves.** A tick starts a transaction in which `today` has moved, but the Reference does not say whether `today` and `now` can repeat or go backward. This point is now decided; see the sections after this list.
 
-## Decided: what a rule reads
+## What a rule reads
 
-Dave decided this point on 2026-12-10. A transaction is a chain of commits, and a commit is not the end of a transaction.
+Dave first described this point on 2026-12-10, and Velle's evaluation model (`Normative/evaluation.md`, "Processing one commit") then showed a different picture, which Dave accepted might be the right one. This section follows the evaluation model.
 
-1. An input arrives: an act, or a tick.
-2. Every rule that the input sets off fires. Each rule, its trigger and its body alike, reads the state as the input left it, and never the writes of another rule in the same commit. That is what makes the firing order within a commit undefined and unobservable.
-3. The commit lands the results of those rules in the transaction's working state. Nothing reaches the database yet.
-4. The landed results can set off further rules, whose results make the next commit.
-5. When no rule fires, the transaction ends. The prohibitions over kept shapes are checked against that settled state, and only then is the transaction written to the database.
+A transaction is a chain of commits, and a commit is not the end of a transaction.
 
-Two rules that fire on the same input record and write the same field make a spec invalid.
+1. An input arrives: an act, or a tick. The input is the first commit.
+2. The rules that a commit sets off are fixed from the state just before and just after that commit. Another rule's writes cannot add a rule to that set or take one away.
+3. Each rule that fires makes a commit of its own. The rule's body reads the state just before its own commit lands. The firings that one commit sets off run in an order that Velle leaves undefined, and each firing's own follow-on rules run before the next firing. So a body can read the writes of a sibling firing that ran earlier, and of the commits that the sibling set off.
+4. When no rule fires, the transaction ends. The prohibitions over kept shapes are checked against that settled state, and only then is the transaction written to the database.
 
-So a rule's trigger can never be undone by another rule in the same commit, and the fact "the trigger held, so the write is bounded" is safe: the body reads the same state in which the trigger held. A trigger can stop holding in a later commit, but a later commit is a new firing decision, with a new state as its input. Within one commit, each field gets at most one write, so the value a commit leaves in a field comes from a single rule, and a proof can treat each write on its own.
+Velle requires that the order of sibling firings never shows in the result. Two rules that fire on the same input record and write the same field make a spec invalid, and so does any other pair of siblings whose order could change the outcome.
+
+What this means for facts from rules:
+
+- A rule's trigger can never be undone for the current firing, because the firing set is fixed before any sibling runs.
+- The step "the trigger held, so the write is bounded" is safe only when no sibling firing writes what the body reads. That is the same requirement that keeps the firing order invisible. This project can assume that requirement and leave the requirement to a separate check, as it does with ties in `latest`.
+- Within one commit each field gets at most one write, so a proof can treat each write on its own.
 
 States between commits may break a prohibition; only the settled state at the end of the transaction has to meet the prohibitions over kept shapes. A prohibition over a transient act is different: such a prohibition is checked once, when the act arrives, over the books as the act finds them.
 
