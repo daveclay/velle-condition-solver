@@ -144,7 +144,8 @@ So a comparison between a stored date and `today` changes in only one direction.
 
 Dave decided question 2 on 2026-12-10, and question 1 is still open.
 
-- **A rule that can leave a refused state is an error.** Such a rule contradicts what the author states: the author wrote a rule and a prohibition, and the two cannot both have their way. "Refused state" means the settled state at the end of the transaction, because Velle checks constraints only there. A state between two commits that a later commit repairs is not a finding.
+- **A rule that every firing rolls back is an error.** Dave refined this point the same day: a spec is not invalid because someone can submit an act that is refused when the transaction ends. A spec is invalid when the spec contradicts itself whatever the input. So the error is a rule that leaves a refused state on every firing, because then no input lets the rule succeed, and the author has stated a rule and a constraint that cannot both have their way. "Refused state" means the settled state at the end of the transaction, because Velle checks constraints only there. A state between two commits that a later commit repairs is not a finding.
+- **Inputs that are refused when the transaction ends are reported, but not as errors.** A second booking for a taken slot is refused by the key when the transaction ends instead of at the door. Whether that matters depends on what the author wanted, so the report says plainly which inputs are refused where, and names no one as wrong.
 - **A prohibition that the rules already guarantee is an advisory**, not an error. A redundant prohibition at the door can still be good style, because the door gives a clean refusal where the rules would give a rollback.
 
 ## Questions to decide
