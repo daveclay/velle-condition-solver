@@ -113,6 +113,8 @@ So the validator assumes that a record of a shape with no creator meets every pr
 
 Dave decided this point on 2026-12-10. `today` and `now` never go backward. Between two commits, each value either stays the same or moves forward, so `today` stays the same for every commit within one day. An engineer who sets the system clock back has stepped outside what Velle promises, in the same way as an engineer who inserts records directly.
 
+Dave also expects, though this is not yet settled, that `now` has one value for a whole transaction. Every rule that fires in the transaction, and every prohibition checked at the commit, would then read the same `now`. Under that reading, a rule that stamps `createdAt = now` and a prohibition that compares `createdAt` with `now` in the same commit see equal values. The reasoner already treats `now` as a single unknown in each question, so this reading needs no change to the map.
+
 So a comparison between a stored date and `today` changes in only one direction. Once `d <= today` holds for a stored date `d` that no rule changes, the comparison holds in every later state. A comparison such as `d > today` can stop holding, but once the comparison has stopped holding, the comparison never holds again. A fact that rests on a `today` comparison can use this direction, for example to show that a record which has left a shape defined by a deadline never re-enters that shape.
 
 ## Questions to decide
