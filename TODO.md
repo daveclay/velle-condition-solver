@@ -79,15 +79,13 @@ Undecided. Dave (2026-12-09) expects this work may change how Velle reads "at th
 
 The parser reads `X requires c` as the prohibition `never (X where <the opposite of c>)`, and builds the opposite by flipping the comparison. Flipping is wrong when a side of the comparison may be absent. With `bonus: decimal?` and `Item requires bonus > 0`, an item with no bonus breaks the requirement, but the flipped form `bonus <= 0` does not hold for an absent bonus, so the prohibition misses the item. The condition solver works around the problem by resolving the requirement as `not c` and doing its own negation. None of the example specs has an optional value in a `requires`, so no example is affected today.
 
-## Which record `latest` and `first` pick when several records tie
+## Ties in `latest` and `first` belong to a separate check
 
-The Reference (§10, "`by` is required") says that `latest` and `first` name the properties to order by, that further properties break ties, as in `latest(fills by filledOn, fillNumber)`, and that the selection fails when the named properties do not single out a winner. The selection is deterministic: two reads of `latest(responses by respondedOn)` over the same collection in the same state give the same record, and the condition solver treats every such read as one record.
+The Reference (§10, "`by` is required") says that `latest` and `first` name the properties to order by, that further properties break ties, as in `latest(fills by filledOn, fillNumber)`, and that the selection fails when the named properties do not single out a winner.
 
-The open question is which of several tied records the Reference picks, for a state where the named properties do not single out a winner. Two readings are possible. In one reading a tie is an error, so no valid state has a tie, and the choice does not matter. In the other reading the language picks one tied record by a rule that the Reference does not state, for example the record that was created first, or the record with the smallest id.
+Whether a selection can tie is a question about the spec, and a separate check in Velle should answer that question, for example by flagging a selection whose keys do not single out one record (Dave, 2026-12-09). The contradiction reasoning in this project does not detect ties.
 
-The condition solver takes the weakest reading. The solver assumes only that the selected record is a member of the collection and that no member has a greater first key (or, for `first`, a smaller one), and that ties on the first key are broken by the later keys. Every read of the same selection is the same record. The example builder gives the members distinct first keys, and the evaluator declines to decide a read when tied records differ in the field that is read. If the Reference states a rule for ties, the evaluator can apply the rule, and a state with a tie can then be shown possible.
-
-Undecided.
+The condition solver needs only that a selection is deterministic: two reads of `latest(responses by respondedOn)` over the same collection in the same state give the same record, so the solver treats every such read as one record. Beyond that, the solver assumes only that the selected record is a member of the collection and that no member has a greater key (or, for `first`, a smaller one). These assumptions hold whichever record a tie would pick, and whether or not ties are allowed, so the solver's answers do not depend on how ties are settled. The example builder gives the members distinct keys, so the examples never contain a tie.
 
 ## What a member with an absent ordering key means in `latest` and `first`
 

@@ -346,8 +346,9 @@ the first key are broken by the later keys, and `first` uses "less than"). The s
 node under the selection written with every record as a node, and every later read of the same selection (through a derived property
 or written out) leads to the same node. Two reads that disagree, such as `latest(...).outcome == "approved"` together with
 `latest(...).outcome == "declined"`, are a clash. A merge of two records renames the keys, and two selections that become equal lead to one node.
-The Reference does not say which of several tied records wins, so the tableau allows a tie, and the example builder makes every
-other member strictly behind the selected record (the step `addStrictOrders`). The evaluator reads the selection directly from
+Whether a selection can tie is left to a separate check of the spec. The tableau assumes nothing about ties beyond "the same
+selection is always the same record", so the answers hold however ties are settled, and the example builder makes every other
+member strictly behind the selected record (the step `addStrictOrders`), so the examples never contain a tie. The evaluator reads the selection directly from
 the records of the example: it returns null when records tie on every key and differ in the field that is read. See `TODO.md`.
 
 **`if c then a else b` as a value.** The resolver reads the form as `Conditional(condition, then, otherwise)`, and a conditional that is
