@@ -22,7 +22,7 @@ class RefusalsTest {
     // ── (a) A rule copies an act field into a record, and the act does not refuse the bad value ─────────
 
     @Test
-    fun `a rule that copies a field the act does not bound is an error`() {
+    fun `a rule that copies a field the act does not bound refuses some inputs when the transaction ends`() {
         val f = only(
             """
             transient act Reserve { slot: integer }
@@ -30,9 +30,11 @@ class RefusalsTest {
             never (Hold where slot < 0)
             rule MakeHold when Reserve { Hold from { slot: slot } }
             """,
-            "MakeHold", RefusalKind.ERROR,
+            "MakeHold", RefusalKind.REFUSED_AT_END,
         )
         assertNotNull(f.witness)
+        assertTrue(f.someFiringSucceeds)
+        assertTrue("error" !in f.reason && "never succeed" !in f.reason, f.reason)
     }
 
     // ── (b) The act refuses the same bound, so the rule is safe ─────────────────────────────────────────
@@ -52,7 +54,7 @@ class RefusalsTest {
     }
 
     @Test
-    fun `an assignment that copies an unbounded act field is an error and a bounded one is safe`() {
+    fun `an assignment that copies an unbounded act field refuses some inputs at the end and a bounded one is safe`() {
         val spec = """
             transient act Resize { item: one Item
                                    qty: integer }
@@ -61,21 +63,21 @@ class RefusalsTest {
             %s
             rule Apply when Resize { item.qty = qty }
         """
-        only(spec.format(""), "Apply", RefusalKind.ERROR)
+        only(spec.format(""), "Apply", RefusalKind.REFUSED_AT_END)
         only(spec.format("never (Resize where qty < 0)"), "Apply", RefusalKind.SAFE)
     }
 
     // ── (c) A unique key on a created shape with no guard at the door ───────────────────────────────────
 
     @Test
-    fun `a unique key on a created shape with no guard at the door is an error`() {
+    fun `a unique key on a created shape with no guard at the door refuses a repeated key at the end, and is not an error`() {
         only(
             """
             transient act Claim { seat: integer }
             shape Seat { number: integer unique }
             rule Take when Claim { Seat from { number: seat } }
             """,
-            "Take", RefusalKind.ERROR,
+            "Take", RefusalKind.REFUSED_AT_END,
         )
     }
 
@@ -95,7 +97,23 @@ class RefusalsTest {
     // ── (d) A rule that the first rule sets off repairs the state ───────────────────────────────────────
 
     @Test
-    fun `a rule that a later rule can repair may roll back`() {
+    fun `a rule whose every firing is refused and that a later rule can repair is listed apart from errors`() {
+        val f = only(
+            """
+            transient act Reserve { slot: integer }
+            shape Hold { slot: integer }
+            never (Hold where slot < 0)
+            rule MakeHold when Reserve { Hold from { slot: -1 } }
+            shape Negative = Hold where slot < 0
+            rule Clamp when Negative { slot = 0 }
+            """,
+            "MakeHold", RefusalKind.UNLESS_REPAIRED,
+        )
+        assertEquals(listOf("Clamp"), f.repairedBy)
+    }
+
+    @Test
+    fun `a rule that a later rule can repair but that can also succeed is only refused at the end for some inputs`() {
         val f = only(
             """
             transient act Reserve { slot: integer }
@@ -105,9 +123,56 @@ class RefusalsTest {
             shape Negative = Hold where slot < 0
             rule Clamp when Negative { slot = 0 }
             """,
-            "MakeHold", RefusalKind.MAY_ROLL_BACK,
+            "MakeHold", RefusalKind.REFUSED_AT_END,
         )
-        assertEquals(listOf("Clamp"), f.repairedBy)
+        assertTrue(f.repairedBy.isEmpty())
+    }
+
+    // ── Every firing is refused: the spec contradicts itself ────────────────────────────────────────────
+
+    @Test
+    fun `a rule that always sets a field to a forbidden value is an error`() {
+        val f = only(
+            """
+            transient act Touch { item: one Item }
+            shape Item { f: integer }
+            never (Item where f == 0)
+            rule Zero when Touch { item.f = 0 }
+            """,
+            "Zero", RefusalKind.ERROR,
+        )
+        assertTrue("never succeed" in f.reason, f.reason)
+    }
+
+    @Test
+    fun `a rule that creates a record that the constraint always refuses is an error`() {
+        only(
+            """
+            transient act Reserve { slot: integer }
+            shape Hold { slot: integer }
+            never (Hold where slot < 5)
+            rule MakeHold when Reserve { Hold from { slot: 1 } }
+            """,
+            "MakeHold", RefusalKind.ERROR,
+        )
+    }
+
+    // ── A rule whose trigger never holds is a different finding ─────────────────────────────────────────
+
+    @Test
+    fun `a rule whose trigger can never hold is noted and is not an error`() {
+        val all = findings(
+            """
+            transient act Touch { item: one Item
+                                  qty: integer }
+            never (Touch where qty > 0)
+            shape Item { f: integer }
+            never (Item where f == 0)
+            rule Zero when (Touch where qty > 0) { item.f = 0 }
+            """,
+        ).filter { it.rule == "Zero" }
+        assertTrue(all.none { it.kind == RefusalKind.ERROR }, all.toString())
+        assertTrue(all.any { it.kind == RefusalKind.NEVER_FIRES }, all.toString())
     }
 
     // ── (e) Deleting a record that a required reference holds ──────────────────────────────────────────
@@ -121,8 +186,8 @@ class RefusalsTest {
     """
 
     @Test
-    fun `deleting a record that a required reference holds is an error without a guard`() {
-        val f = only(sellers.format(""), "ApplyClose", RefusalKind.ERROR)
+    fun `deleting a record that a required reference holds is refused at the end for the sellers that are held`() {
+        val f = only(sellers.format(""), "ApplyClose", RefusalKind.REFUSED_AT_END)
         assertTrue("Payout.seller" in f.constraint, f.constraint)
     }
 
@@ -133,7 +198,7 @@ class RefusalsTest {
     }
 
     @Test
-    fun `a rule that moves the reference and deletes the record is an error when another record may still hold it`() {
+    fun `a rule that moves the reference and deletes the record is refused at the end when another record may still hold it`() {
         only(
             """
             shape Seller { name: text }
@@ -146,7 +211,7 @@ class RefusalsTest {
                 delete departing
             }
             """,
-            "Apply", RefusalKind.ERROR,
+            "Apply", RefusalKind.REFUSED_AT_END,
         )
     }
 

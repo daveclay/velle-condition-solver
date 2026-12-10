@@ -56,11 +56,23 @@ import velle.VType
 
 /** What the tableau concludes about one rule and one constraint. */
 enum class RefusalKind(val word: String) {
-    /** The rule can leave a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads. */
+    /**
+     * Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads.
+     * The rule can never succeed, so the spec contradicts itself whatever the input.
+     */
     ERROR("error"),
 
-    /** The rule can leave such a state, and a rule that the rule sets off may repair the state. */
-    MAY_ROLL_BACK("may roll back"),
+    /** Every firing of the rule leaves a state that the constraint refuses, unless a rule that the rule sets off repairs the state. */
+    UNLESS_REPAIRED("every firing rolls back unless repaired"),
+
+    /**
+     * Some firing of the rule leaves a state that the constraint refuses, and some firing does not (or the tableau could not tell whether some firing
+     * does not). An input of the first kind is refused when the transaction ends instead of at the door. That is not an error.
+     */
+    REFUSED_AT_END("inputs refused at transaction end"),
+
+    /** The trigger of the rule can never hold, so the rule never fires. The finding is a note, not an error. */
+    NEVER_FIRES("rule can never fire"),
 
     /** The tableau could not decide, and the reason says what stopped the tableau. */
     COULD_NOT_TELL("could not tell"),
@@ -78,8 +90,10 @@ data class RefusalFinding(
     val reason: String,
     /** The rules that the rule sets off, directly or later, and that move the constraint. */
     val repairedBy: List<String> = emptyList(),
-    /** A sketch of a state that breaks the constraint, for an error or a possible rollback. */
+    /** A sketch of a state that breaks the constraint: an example of an input that is refused when the transaction ends. */
     val witness: String? = null,
+    /** For [RefusalKind.REFUSED_AT_END]: whether the tableau showed that some firing succeeds (true) or could not tell (false). */
+    val someFiringSucceeds: Boolean = true,
     /** The prohibitions that the tableau assumed about the state that the rule reads: "all" or "between". */
     val readState: String = "",
 )
@@ -285,6 +299,12 @@ class Refusals(private val conditions: Conditions) {
             out += answer(ctx, c.label, c, moves)
         }
         for (d in ctx.body.deletes) out += deleteFindings(ctx, d)
+        // A rule whose trigger can never hold is called safe above for the wrong reason, so the report says that the rule never fires.
+        if (out.any { it.kind == RefusalKind.SAFE } && !ctx.decl.trigger.exit) {
+            val alone = try { ctx.tableau.canAllHold(ctx.subject, ctx.triggerParts) } catch (e: RuntimeException) { null }
+            if (alone is Verdict.Contradictory) out += RefusalFinding(ruleName, "(every constraint)", "the trigger of the rule", RefusalKind.NEVER_FIRES,
+                "The trigger of the rule can never hold, given the facts about the state that the rule reads, so the rule never fires and every answer for the rule is safe for that reason.", readState = ctx.readState)
+        }
         return out
     }
 
@@ -747,14 +767,35 @@ class Refusals(private val conditions: Conditions) {
             is Verdict.NoClashFound -> RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL,
                 "The tableau found no clash but could not show a state, because it does not reason exactly about ${verdict.opaque.take(3).joinToString("; ")}.", readState = ctx.readState)
             is Verdict.Possible -> {
-                val chain = chainOf(ctx.name)
-                val repair = repairers().intersect(chain).sorted()
-                if (repair.isEmpty()) RefusalFinding(ctx.name, label, write, RefusalKind.ERROR,
-                    "The rule can leave a state that the constraint refuses. No rule that the rule sets off changes what the constraint reads, so the transaction rolls back.$exit",
-                    witness = verdict.sketch.toString(), readState = ctx.readState)
-                else RefusalFinding(ctx.name, label, write, RefusalKind.MAY_ROLL_BACK,
-                    "The rule can leave a state that the constraint refuses. The transaction rolls back unless ${repair.joinToString(", ")} repairs the state.$exit",
-                    repairedBy = repair, witness = verdict.sketch.toString(), readState = ctx.readState)
+                // Some firing leaves a refused state. The complementary question asks whether some firing avoids the refused state.
+                if (proving != null) {
+                    return RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END, "The rule can leave a state that the constraint refuses.", witness = verdict.sketch.toString(), readState = ctx.readState)
+                }
+                val complement = try {
+                    ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + normalize(Not(and(post))))
+                } catch (e: RuntimeException) {
+                    Verdict.CouldNotTell("the tableau stopped with an error: ${e.message}")
+                }
+                when (complement) {
+                    is Verdict.Contradictory -> {
+                        val repair = repairers().intersect(chainOf(ctx.name)).sorted()
+                        if (repair.isEmpty()) RefusalFinding(ctx.name, label, write, RefusalKind.ERROR,
+                            "Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.$exit",
+                            witness = verdict.sketch.toString(), readState = ctx.readState)
+                        else RefusalFinding(ctx.name, label, write, RefusalKind.UNLESS_REPAIRED,
+                            "Every firing of the rule leaves a state that the constraint refuses, so the transaction rolls back unless ${repair.joinToString(", ")} repairs the state. The tableau does not follow the repair.$exit",
+                            repairedBy = repair, witness = verdict.sketch.toString(), readState = ctx.readState)
+                    }
+                    is Verdict.Possible -> RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END,
+                        "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.$exit",
+                        witness = verdict.sketch.toString(), readState = ctx.readState)
+                    is Verdict.CouldNotTell -> RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END,
+                        "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. The tableau could not tell whether some firing succeeds: ${complement.why}.$exit",
+                        witness = verdict.sketch.toString(), someFiringSucceeds = false, readState = ctx.readState)
+                    is Verdict.NoClashFound -> RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END,
+                        "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. The tableau could not tell whether some firing succeeds, because the tableau does not reason exactly about ${complement.opaque.take(3).joinToString("; ")}.$exit",
+                        witness = verdict.sketch.toString(), someFiringSucceeds = false, readState = ctx.readState)
+                }
             }
         }
     }

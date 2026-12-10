@@ -462,17 +462,21 @@ report and writes the same report as Markdown to `reports/readings-comparison.md
 verdict differs, the pairs whose verdict is the same, and the tests that are not checked because they read an element
 of a collection.
 
-## Rules that can leave a refused state
+## Rules that can leave a refused state, and rules that always do
 
 `--refusals [spec]` asks, for each rule and each constraint that the rule moves, whether the rule can leave a state that the constraint refuses
-at the end of the transaction. A constraint is a `never` or a `requires` over a kept shape, and a required `one` reference that holds a record
+at the end of the transaction, and then whether the rule can also leave a state that the constraint accepts. A constraint is a `never` or a `requires` over a kept shape, and a required `one` reference that holds a record
 is a constraint of the same kind. Velle rolls the whole transaction back when a constraint fails, and keeps no record of the refusal. A
 prohibition over a transient act is a refusal that Velle checks once, when the act arrives, so no rule can break a refusal, and the
-prohibition is only a fact that the rule may use. Each spec gets `reports/refusals-<spec>.md`, and the run over every example also writes
+prohibition is only a fact that the rule may use. A spec is invalid only when the spec contradicts itself whatever the input, so the report calls a rule an
+error only when every firing of the rule leaves a refused state. An input that is refused when the transaction ends instead of at the door is reported in a
+neutral section, because whether that matters depends on what the author wanted. Each spec gets `reports/refusals-<spec>.md`, and the run over every example also writes
 `reports/refusals-index.md`.
 
 The code is `tableau/Refusals.kt`. Each question has two parts, both written about the record that the rule is about: the trigger of the rule
-holds, and the state that the rule writes meets the forbidden configuration of the constraint. The state that the rule reads holds every
+holds, and the state that the rule writes meets the forbidden configuration of the constraint. When that question is possible, a second question
+asks the complement: the trigger holds, with the same facts, and the written state is outside the forbidden configuration (for a deletion, no record still points
+at the deleted record). The state that the rule reads holds every
 prohibition (`ProhibitionUse.ALL`) when the input sets the rule off directly (an act, a part of an act, a refinement of a transient act, a schedule, or
 `after commit`), and holds only the prohibitions that no rule moves (`ProhibitionUse.BETWEEN_COMMITS`) otherwise.
 
@@ -487,14 +491,23 @@ How the written state is described, with no new kind of node in the tableau:
   `is held` test is read for this command only (`Conditions(model, readHeld = true)`), so that a guard such as `never (CloseAccount where seller is held)` is a fact.
 - A write that only adds records where the constraint needs fewer of them, or only removes records where the constraint needs more of them, is safe with no question.
 
-The answers are `error` (the question is possible, and no rule that the rule sets off, directly or later, moves the constraint), `may roll back` (some such rule moves the
-constraint, and the report names the rule; the report does not follow the repair), `could not tell` (with the reason), and `safe`. A constraint that reads the written
+The answers, when the first question is possible, depend on the second question:
+
+- `error`: the second question is contradictory, so every firing of the rule leaves a refused state, and no rule that the rule sets off, directly or later, moves the constraint.
+  The rule can never succeed, so the spec contradicts itself.
+- `every firing rolls back unless repaired`: the second question is contradictory, and some rule in the chain moves the constraint. The report names the rule and does not follow the repair. This is not listed as an error.
+- `inputs refused at transaction end`: the second question is possible, so some firing succeeds and some input is refused when the transaction ends, by the constraint. The report keeps a
+  sketch as an example of such an input and names no one as wrong. When the second question is `could not tell`, the case stays here and the report says that the tableau could not tell whether some firing succeeds.
+
+The other answers are `could not tell` (with the reason), `safe`, and `rule can never fire`. The last one is a note, not an error: the trigger of the rule alone is contradictory (the check runs for
+a rule that has a safe answer), so every answer for the rule is safe for that reason. A constraint that reads the written
 record through a link of another record, a sum or a selection over a collection that the rule adds to, a write inside a `for each` block, a fan-out assignment, and
-several writes that one constraint reads all give `could not tell`. A kept act that sets a rule off is assumed to meet the constraints about its own shape.
+several writes that one constraint reads all give `could not tell`. A kept act that sets a rule off is assumed to meet the constraints about its own shape. The index has one
+column for each answer, and the two advisory columns.
 
 ### Two advisories in the same report
 
-The same command reports two cases that are not errors. Both reports leave a prohibition out of the facts on purpose, through the `excludedProhibitions`
+The same command reports two advisories, which are not errors. Both reports leave a prohibition out of the facts on purpose, through the `excludedProhibitions`
 setting of `Tableau`, so that no question is answered by the prohibition that the question is about.
 
 **A constraint that the rules already guarantee.** The constraint P over a kept shape S holds in every settled state because of the rules alone when an

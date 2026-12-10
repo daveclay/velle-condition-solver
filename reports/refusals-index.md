@@ -1,42 +1,37 @@
 # Refusals in the examples
 
-Each spec was read for the rules that can leave a state that a constraint refuses at the end of a transaction. An error means that no rule that the rule sets off changes what the constraint reads. A rule that may roll back has such a repairing rule in its chain. "Could not tell" means that the written state has a form that the tableau does not follow yet, or that the tableau stopped. The last two columns count advisories, which are not errors: a constraint that the rules already guarantee, and a refusal at the door that duplicates a constraint.
+Each spec was read for the rules that can leave a state that a constraint refuses at the end of a transaction. A spec is invalid only when the spec contradicts itself whatever the input, so an error is a rule for which every firing leaves a refused state and no rule in the chain of the rule repairs the state. The next column counts the rules for which every firing rolls back unless a rule in the chain repairs the state. The column after that counts the questions for which some input is refused when the transaction ends instead of at the door, which is not an error. "Could not tell" means that the written state has a form that the tableau does not follow yet, or that the tableau stopped. "Never fires" counts the rules whose trigger can never hold. The last two columns count advisories, which are not errors: a constraint that the rules already guarantee, and a refusal at the door that duplicates a constraint.
 
-| spec | errors | may roll back | could not tell | safe | guaranteed constraints | duplicated refusals | ms |
-|---|---|---|---|---|---|---|---|
-| [batches](refusals-batches.md) | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| [billing](refusals-billing.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [00-billing](refusals-00-billing.md) | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| [01-tidy](refusals-01-tidy.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [02-discounts](refusals-02-discounts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [03-remind-issued](refusals-03-remind-issued.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [04-nudge](refusals-04-nudge.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [05-zero-total-receipts](refusals-05-zero-total-receipts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [06-payments-positive](refusals-06-payments-positive.md) | 0 | 0 | 0 | 1 | 1 | 1 | 36 |
-| [bookings](refusals-bookings.md) | 2 | 0 | 0 | 1 | 0 | 0 | 25 |
-| [enrollment](refusals-enrollment.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [gallery](refusals-gallery.md) | 0 | 0 | 1 | 0 | 0 | 0 | 2 |
-| [loyalty](refusals-loyalty.md) | 0 | 0 | 0 | 1 | 1 | 0 | 0 |
-| [membership](refusals-membership.md) | 0 | 0 | 0 | 4 | 2 | 0 | 22 |
-| [moderation](refusals-moderation.md) | 1 | 0 | 0 | 1 | 0 | 0 | 1 |
-| [orders](refusals-orders.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [partition_drift](refusals-partition_drift.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [payments](refusals-payments.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [peptides](refusals-peptides.md) | 0 | 0 | 0 | 1 | 0 | 0 | 5 |
-| [pharmacy](refusals-pharmacy.md) | 3 | 0 | 4 | 6 | 1 | 1 | 1013 |
-| [platelayout](refusals-platelayout.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [shipping](refusals-shipping.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [vendors](refusals-vendors.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| total | 6 | 0 | 5 | 15 | 5 | 2 | 1106 |
+| spec | errors | every firing rolls back unless repaired | inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | ms |
+|---|---|---|---|---|---|---|---|---|---|
+| [batches](refusals-batches.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| [billing](refusals-billing.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [00-billing](refusals-00-billing.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [01-tidy](refusals-01-tidy.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [02-discounts](refusals-02-discounts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [03-remind-issued](refusals-03-remind-issued.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [04-nudge](refusals-04-nudge.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [05-zero-total-receipts](refusals-05-zero-total-receipts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [06-payments-positive](refusals-06-payments-positive.md) | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 1 | 46 |
+| [bookings](refusals-bookings.md) | 0 | 0 | 2 | 0 | 0 | 1 | 0 | 0 | 29 |
+| [enrollment](refusals-enrollment.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [gallery](refusals-gallery.md) | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
+| [loyalty](refusals-loyalty.md) | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 | 1 |
+| [membership](refusals-membership.md) | 0 | 0 | 0 | 0 | 0 | 4 | 2 | 0 | 6 |
+| [moderation](refusals-moderation.md) | 0 | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 11 |
+| [orders](refusals-orders.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| [partition_drift](refusals-partition_drift.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [payments](refusals-payments.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [peptides](refusals-peptides.md) | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 6 |
+| [pharmacy](refusals-pharmacy.md) | 0 | 0 | 3 | 4 | 0 | 6 | 1 | 1 | 982 |
+| [platelayout](refusals-platelayout.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [shipping](refusals-shipping.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [vendors](refusals-vendors.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| total | 0 | 0 | 6 | 5 | 0 | 15 | 5 | 2 | 1084 |
 
-## Every error
+## Every error (every firing is refused)
 
-- bookings: the rule Book against 1: never (StandingBooking where exists (StandingBooking as other where (other.slot == this.slot) and (not (other == this)))).
-- bookings: the rule ApplyCancel against 3: booking: one Booking unique.
-- moderation: the rule ApplyHandOver against required reference Payout.seller, which holds a Seller record.
-- pharmacy: the rule RecordFill against 23: Fill requires fillNumber == count(prescription.fills where fillNumber <= this.fillNumber).
-- pharmacy: the rule RecordVerification against 42: fill: one Fill unique.
-- pharmacy: the rule RecordPickup against 43: fill: one Fill unique.
+None.
 
 ## Every advisory
 
