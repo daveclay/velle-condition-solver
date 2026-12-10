@@ -1,5 +1,6 @@
 package conditionsolver.map
 
+import conditionsolver.tableau.Attention
 import conditionsolver.tableau.RefusalFinding
 import conditionsolver.tableau.RefusalKind
 import conditionsolver.tableau.SpecRefusals
@@ -10,13 +11,31 @@ object RefusalReport {
 
     fun summaryLine(r: SpecRefusals) =
         "${r.spec}: ${r.count(RefusalKind.ERROR)} errors, ${r.count(RefusalKind.UNLESS_REPAIRED)} roll back unless repaired, " +
-            "${r.count(RefusalKind.REFUSED_AT_END)} refused at transaction end, ${r.count(RefusalKind.COULD_NOT_TELL)} could not tell, " +
+            "${r.count(Attention.DOOR_GAP)} door refusals with a gap, ${r.count(Attention.MISSING_DOOR_CHECK)} value checks the door could make, " +
+            "${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} other inputs refused at transaction end, ${r.count(RefusalKind.COULD_NOT_TELL)} could not tell, " +
             "${r.count(RefusalKind.NEVER_FIRES)} never fire, ${r.count(RefusalKind.SAFE)} safe, " +
             "${r.guaranteed.size} guaranteed constraints, ${r.duplicated.size} duplicated refusals, ${r.millis} ms"
 
     private fun StringBuilder.finding(f: RefusalFinding) {
         appendLine("- **${f.rule}**, through ${f.write}, against ${f.constraint}.")
         appendLine("  ${f.reason}")
+        if (f.inputCondition != null) {
+            appendLine()
+            appendLine(
+                if (f.attention == Attention.DOOR_GAP) "  The refused inputs are the inputs for which all of the following hold: the rule is set off, the input passes the refusals of the act that read the same values, and the state after the write is refused."
+                else "  The refused inputs are the inputs for which all of the following hold: the rule is set off, and the state after the write is refused. No refusal of the act reads these values.",
+            )
+            appendLine()
+            appendLine("  ```")
+            f.inputCondition.lines().forEach { appendLine("  $it") }
+            appendLine("  ```")
+            if (f.ranges.isNotEmpty()) {
+                appendLine()
+                appendLine("  Among these inputs, the act fields take these values:")
+                appendLine()
+                f.ranges.forEach { appendLine("  - $it") }
+            }
+        }
         if (f.witness != null) {
             appendLine()
             appendLine(
@@ -30,7 +49,53 @@ object RefusalReport {
         }
     }
 
-    fun markdown(r: SpecRefusals): String = buildString {
+    /** The sections about inputs that are refused when the transaction ends. The list of inputs that depend on the books appears only when [allInputs] is set. */
+    private fun StringBuilder.refusedAtEnd(r: SpecRefusals, allInputs: Boolean) {
+        val gaps = r.findings.filter { it.kind == RefusalKind.REFUSED_AT_END && it.attention == Attention.DOOR_GAP }
+        val missing = r.findings.filter { it.kind == RefusalKind.REFUSED_AT_END && it.attention == Attention.MISSING_DOOR_CHECK }
+        val rest = r.findings.filter { it.kind == RefusalKind.REFUSED_AT_END && it.attention != Attention.DOOR_GAP && it.attention != Attention.MISSING_DOOR_CHECK }
+        appendLine()
+        appendLine("## Inputs that the door check leaves to the end of the transaction: a refusal with a gap")
+        appendLine()
+        if (gaps.isEmpty()) appendLine("None.") else {
+            appendLine(
+                "For each case below, the act that sets off the rule has a refusal that reads at least one value that the refused configuration reads, " +
+                    "and some input passes every refusal of the act and is still refused by the constraint when the transaction ends. " +
+                    "The refusal at the door and the constraint do not cover the same values. The author may want the refusal to cover the whole range that the constraint refuses, or may want the constraint to decide. These cases are not errors.",
+            )
+            appendLine()
+            gaps.forEach { finding(it) }
+        }
+        appendLine()
+        appendLine("## Inputs that the door check leaves to the end of the transaction: a value check that the door could make")
+        appendLine()
+        if (missing.isEmpty()) appendLine("None.") else {
+            appendLine(
+                "For each case below, no refusal of the act reads the values that the refused configuration reads, and the refused configuration depends only on fields of the act and on literals. " +
+                    "The door could decide the answer from the input alone, so the input travels through the rules and is refused when the transaction ends. " +
+                    "The author may want a refusal at the door, which gives a clean answer instead of a rollback. These cases are not errors.",
+            )
+            appendLine()
+            missing.forEach { finding(it) }
+        }
+        appendLine()
+        appendLine("## Inputs refused when the transaction ends because of the books")
+        appendLine()
+        when {
+            rest.isEmpty() -> appendLine("None.")
+            allInputs -> {
+                appendLine(
+                    "Each input described below is refused when the transaction ends, by the named constraint, instead of at the door. The refusal depends on the books (a key, a count, a held reference, a field of another record, or the clock), " +
+                        "so the door cannot decide the answer from the input alone. Other inputs that set off the same rule succeed, unless the text says that the tableau could not tell. These cases are not errors.",
+                )
+                appendLine()
+                rest.forEach { finding(it) }
+            }
+            else -> appendLine("${rest.size} ${if (rest.size == 1) "case is" else "cases are"} not listed, because the refusal depends on the books and the door cannot decide the answer from the input alone. Run the command with `--all-inputs` to list ${if (rest.size == 1) "the case" else "the cases"}.")
+        }
+    }
+
+    fun markdown(r: SpecRefusals, allInputs: Boolean = false): String = buildString {
         appendLine("# Refusals: ${r.spec}")
         appendLine()
         appendLine(
@@ -43,23 +108,34 @@ object RefusalReport {
                 "When the answer is yes, the second question is whether the rule can also write a state outside the forbidden configuration. " +
                 "A spec is invalid only when the spec contradicts itself whatever the input, so only a rule for which the second answer is no is an error: " +
                 "every firing of the rule leaves a state that the constraint refuses, and the rule can never succeed. " +
-                "When the second answer is yes, some input is refused when the transaction ends instead of at the door. Whether that matters depends on what the author wanted, so the report only says which inputs are refused and by which constraint.",
+                "When the second answer is yes, some input is refused when the transaction ends instead of at the door, and the report sorts those inputs by what the author probably expected. " +
+                "The report lists two kinds by default, because the author may not have seen them coming. " +
+                "In the first kind, a refusal of the act checks a value that the constraint also reads, and some inputs pass that refusal and are still refused at the end. " +
+                "In the second kind, no refusal reads the value, although the constraint depends only on fields of the act and on literals, so the door could decide the answer from the input alone. " +
+                "Every other input that is refused at the end depends on the books, for example on a key, a count, a held reference, or a field of another record. " +
+                "Such a refusal cannot move to the door, and a spec often means it. The report counts those inputs and lists them only when the command runs with `--all-inputs`. None of these cases is an error.",
         )
         appendLine()
         appendLine("## Summary")
         appendLine()
         appendLine("| answer | questions |")
         appendLine("|---|---|")
-        for (k in RefusalKind.entries) appendLine("| ${k.word} | ${r.count(k)} |")
+        for (k in RefusalKind.entries) {
+            if (k == RefusalKind.REFUSED_AT_END) {
+                appendLine("| inputs refused at transaction end: door refusal with a gap | ${r.count(Attention.DOOR_GAP)} |")
+                appendLine("| inputs refused at transaction end: value check that the door could make | ${r.count(Attention.MISSING_DOOR_CHECK)} |")
+                appendLine("| inputs refused at transaction end: depend on the books | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} |")
+            } else appendLine("| ${k.word} | ${r.count(k)} |")
+        }
         appendLine()
         appendLine("The tableau took ${r.millis} ms.")
-        for ((kind, title, intro) in listOf(
+        for ((kind, title, intro) in listOf<Triple<RefusalKind, String, String>>(
             Triple(RefusalKind.ERROR, "Errors", "For each rule below, every firing leaves a state that a constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed."),
             Triple(RefusalKind.UNLESS_REPAIRED, "Every firing rolls back unless repaired", "For each rule below, every firing leaves a state that a constraint refuses, and another rule in the chain of the rule moves the constraint, so the transaction rolls back unless that rule repairs the state. The tableau does not follow the repair. This is not reported as an error."),
-            Triple(RefusalKind.REFUSED_AT_END, "Inputs refused when the transaction ends", "Each input described below is refused when the transaction ends, by the named constraint, instead of at the door. Other inputs that set off the same rule succeed, unless the text says that the tableau could not tell. These cases are not errors."),
             Triple(RefusalKind.COULD_NOT_TELL, "Could not tell", "For each rule below, the tableau could not decide, and the reason says what stopped the tableau."),
             Triple(RefusalKind.NEVER_FIRES, "Rules that can never fire", "For each rule below, the trigger can never hold, so the rule never fires. This is a different finding from an error."),
         )) {
+            if (kind == RefusalKind.COULD_NOT_TELL) refusedAtEnd(r, allInputs)
             appendLine()
             appendLine("## $title")
             appendLine()
@@ -132,32 +208,43 @@ object RefusalReport {
         }
     }.trimEnd()
 
-    fun index(results: List<SpecRefusals>, notLoaded: List<String> = emptyList()): String = buildString {
+    fun index(results: List<SpecRefusals>, notLoaded: List<String> = emptyList(), suffix: String = ""): String = buildString {
         appendLine("# Refusals in the examples")
         appendLine()
         appendLine(
             "Each spec was read for the rules that can leave a state that a constraint refuses at the end of a transaction. " +
                 "A spec is invalid only when the spec contradicts itself whatever the input, so an error is a rule for which every firing leaves a refused state and no rule in the chain of the rule repairs the state. " +
                 "The next column counts the rules for which every firing rolls back unless a rule in the chain repairs the state. " +
-                "The column after that counts the questions for which some input is refused when the transaction ends instead of at the door, which is not an error. " +
+                "The next two columns count the questions for which some input is refused when the transaction ends instead of at the door, and the door check leaves those inputs to the end: " +
+                "a refusal of the act that has a gap, and a value check that the door could make from the input alone. These are the cases that the author may not have seen coming, and they are not errors. " +
+                "The column after those counts the other inputs that are refused at the end, which depend on the books and are listed only with `--all-inputs`. " +
                 "\"Could not tell\" means that the written state has a form that the tableau does not follow yet, or that the tableau stopped. " +
                 "\"Never fires\" counts the rules whose trigger can never hold. " +
                 "The last two columns count advisories, which are not errors: a constraint that the rules already guarantee, and a refusal at the door that duplicates a constraint.",
         )
         appendLine()
-        appendLine("| spec | errors | every firing rolls back unless repaired | inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | ms |")
-        appendLine("|---|---|---|---|---|---|---|---|---|---|")
+        appendLine("| spec | errors | every firing rolls back unless repaired | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | ms |")
+        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|")
         for (r in results) {
-            appendLine("| [${r.spec}](refusals-${r.spec}.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.UNLESS_REPAIRED)} | ${r.count(RefusalKind.REFUSED_AT_END)} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.millis} |")
+            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.UNLESS_REPAIRED)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.millis} |")
         }
         fun total(k: RefusalKind) = results.sumOf { it.count(k) }
-        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.UNLESS_REPAIRED)} | ${total(RefusalKind.REFUSED_AT_END)} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.millis }} |")
+        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.UNLESS_REPAIRED)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.millis }} |")
         val errors = results.flatMap { r -> r.findings.filter { it.kind == RefusalKind.ERROR }.map { r.spec to it } }
         appendLine()
         appendLine("## Every error (every firing is refused)")
         appendLine()
         if (errors.isEmpty()) appendLine("None.")
         for ((spec, f) in errors) appendLine("- $spec: the rule ${f.rule} against ${f.constraint}.")
+        appendLine()
+        appendLine("## Every input that the door check leaves to the end of the transaction")
+        appendLine()
+        val unexpected = results.flatMap { r -> r.unexpected.map { r.spec to it } }
+        if (unexpected.isEmpty()) appendLine("None.")
+        for ((spec, f) in unexpected) {
+            val range = if (f.ranges.isEmpty()) "" else " (${f.ranges.joinToString("; ")})"
+            appendLine("- $spec, ${if (f.attention == Attention.DOOR_GAP) "a refusal with a gap" else "a value check that the door could make"}: the rule ${f.rule} against ${f.constraint}$range.")
+        }
         appendLine()
         appendLine("## Every advisory")
         appendLine()

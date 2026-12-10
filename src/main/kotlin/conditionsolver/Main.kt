@@ -19,7 +19,8 @@ import java.io.File
  * With the flag `--compare-prohibitions`, the program maps one spec, or every example spec, under each of the three settings
  * and reports the pairs of refinements that the settings classify differently.
  * With the flag `--refusals`, the program looks for the rules that can leave a state that a constraint refuses at the end of a transaction,
- * and writes `reports/refusals-<specname>.md` for each spec.
+ * and writes `reports/refusals-<specname>.md` for each spec. The report lists the inputs that the author probably did not see coming, and the flag `--all-inputs`
+ * adds the inputs that are refused at the end because of the books.
  * With the flag `--cross-check`, the program builds a finite example for every `Possible` verdict of a branch without counts or sums and
  * checks the example with the independent evaluator.
  * With the flag `--inventory`, the program writes `reports/unsettled-inventory.md`, which sorts the pairs that the map leaves
@@ -55,7 +56,7 @@ fun main(arguments: Array<String>) {
         return
     }
     if ("--refusals" in arguments) {
-        findRefusals(positional.firstOrNull())
+        findRefusals(positional.firstOrNull(), "--all-inputs" in arguments)
         return
     }
     if ("--compare-prohibitions" in arguments) {

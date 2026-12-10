@@ -10,6 +10,7 @@ import conditionsolver.conditions.Collection
 import conditionsolver.conditions.Compare
 import conditionsolver.conditions.CompareOp
 import conditionsolver.conditions.Condition
+import conditionsolver.conditions.ConditionPrinter
 import conditionsolver.conditions.Conditional
 import conditionsolver.conditions.Conditions
 import conditionsolver.conditions.Count
@@ -96,6 +97,12 @@ data class RefusalFinding(
     val someFiringSucceeds: Boolean = true,
     /** The prohibitions that the tableau assumed about the state that the rule reads: "all" or "between". */
     val readState: String = "",
+    /** For [RefusalKind.REFUSED_AT_END]: how much attention the case deserves. See [Attention]. */
+    val attention: Attention? = null,
+    /** For the cases that the report shows by default: the conjunction that describes the refused inputs, printed with the condition printer. */
+    val inputCondition: String? = null,
+    /** For the cases that the report shows by default: the range of an act field among the refused inputs, one sentence for each field, when the range is cheap to find. */
+    val ranges: List<String> = emptyList(),
 )
 
 /**
@@ -124,6 +131,10 @@ data class SpecRefusals(
     val notes: List<AdvisoryNote> = emptyList(),
 ) {
     fun count(kind: RefusalKind) = findings.count { it.kind == kind }
+    fun count(attention: Attention) = findings.count { it.kind == RefusalKind.REFUSED_AT_END && it.attention == attention }
+
+    /** The inputs that are refused at the end and that the author probably did not see coming: the cases that the default report lists. */
+    val unexpected: List<RefusalFinding> get() = findings.filter { it.attention == Attention.DOOR_GAP || it.attention == Attention.MISSING_DOOR_CHECK }
 }
 
 /** A form that the first version does not follow. The message becomes the reason of a "could not tell" finding. */
@@ -325,7 +336,7 @@ class Refusals(private val conditions: Conditions) {
             moves.firstNotNullOfOrNull { it.unsupported }?.let { throw Unsupported(it) }
             val asked = askedForConstraint(ctx, c, moves)
             write = asked.write
-            conclude(ctx, label, asked.write, listOf(asked.post), repairers = { repairersOfConstraint(c) })
+            conclude(ctx, label, asked.write, listOf(asked.post), repairers = { repairersOfConstraint(c) }, classify = true)
         } catch (e: Unsupported) {
             RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL, "${e.message}.".replace("..", "."), readState = ctx.readState)
         }
@@ -753,6 +764,7 @@ class Refusals(private val conditions: Conditions) {
         write: String,
         post: List<Condition>,
         repairers: () -> Set<String>,
+        classify: Boolean = false,
     ): RefusalFinding {
         val verdict = try {
             ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + post)
@@ -786,18 +798,68 @@ class Refusals(private val conditions: Conditions) {
                             "Every firing of the rule leaves a state that the constraint refuses, so the transaction rolls back unless ${repair.joinToString(", ")} repairs the state. The tableau does not follow the repair.$exit",
                             repairedBy = repair, witness = verdict.sketch.toString(), readState = ctx.readState)
                     }
-                    is Verdict.Possible -> RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END,
-                        "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.$exit",
-                        witness = verdict.sketch.toString(), readState = ctx.readState)
+                    is Verdict.Possible -> {
+                        val found = RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END,
+                            "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.$exit",
+                            witness = verdict.sketch.toString(), readState = ctx.readState, attention = Attention.DEPENDS_ON_BOOKS)
+                        if (!classify) found else {
+                            val attended = try { attend(ctx, post.single()) } catch (e: RuntimeException) { Attended(Attention.DEPENDS_ON_BOOKS) }
+                            found.copy(attention = attended.attention, inputCondition = attended.condition, ranges = attended.ranges)
+                        }
+                    }
                     is Verdict.CouldNotTell -> RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END,
                         "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. The tableau could not tell whether some firing succeeds: ${complement.why}.$exit",
-                        witness = verdict.sketch.toString(), someFiringSucceeds = false, readState = ctx.readState)
+                        witness = verdict.sketch.toString(), someFiringSucceeds = false, readState = ctx.readState, attention = Attention.DEPENDS_ON_BOOKS)
                     is Verdict.NoClashFound -> RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END,
                         "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. The tableau could not tell whether some firing succeeds, because the tableau does not reason exactly about ${complement.opaque.take(3).joinToString("; ")}.$exit",
-                        witness = verdict.sketch.toString(), someFiringSucceeds = false, readState = ctx.readState)
+                        witness = verdict.sketch.toString(), someFiringSucceeds = false, readState = ctx.readState, attention = Attention.DEPENDS_ON_BOOKS)
                 }
             }
         }
+    }
+
+    /**
+     * Sorts an input that is refused when the transaction ends, for the default report. The rule must be set off directly by an act (a transient act, or a kept
+     * act that arrives from outside), and the state that the rule reads must be the settled books, so that the refusals of the act are facts about the input.
+     *
+     * - The refusals of the act are the prohibitions over the act: the refusals over a transient act, and the prohibitions over a kept act.
+     * - A refusal is relevant when the refusal reads at least one field of the act that the refused configuration reads after the write.
+     * - With a relevant refusal, the case is [Attention.DOOR_GAP]: the tableau already found an input that passes every refusal and is still refused at the end.
+     *   (Listed here before the next point, which is checked first.)
+     * - A refused configuration that reads anything but scalar fields of the act and literals (a key, a count, a held reference, a field of another record, the clock)
+     *   is [Attention.DEPENDS_ON_BOOKS] before any refusal is considered, because the door cannot decide such a refusal from the input alone.
+     * - Otherwise, with no relevant refusal, the case is [Attention.MISSING_DOOR_CHECK].
+     *
+     * The conjunction that describes the refused inputs is the trigger, the negation of each relevant refusal, and the refused configuration after the write.
+     */
+    private fun attend(ctx: RuleContext, post: Condition): Attended {
+        val neutral = Attended(Attention.DEPENDS_ON_BOOKS)
+        val act = ctx.subject ?: return neutral
+        if (!ctx.booksRead || ctx.decl.trigger.exit || (act !in model.transients && act !in model.exposed)) return neutral
+        val written = directReads(post)
+        // A refused configuration that reads the books cannot move to the door, whatever the refusals of the act say.
+        if (written.isEmpty() || !dependsOnScalarFieldsOnly(post)) return neutral
+        val doors = conditions.prohibitions
+            .filter { p -> p.bases == setOf(act) && (model.isOverRequestsOnly(p.decl) || act in model.exposed) }
+            .map { conditions.expanded(it.condition) }
+            .filter { it.unresolvedReasons().isEmpty() }
+        val relevant = doors.filter { d -> directReads(d).any { it in written } }
+        val attention = when {
+            relevant.isNotEmpty() -> Attention.DOOR_GAP
+            else -> Attention.MISSING_DOOR_CHECK
+        }
+        val conjunction = normalize(and(ctx.triggerParts + relevant.map { normalize(Not(it)) } + post))
+        val fields = directFields(conjunction).filterValues { it.type.instanceShape() == null }
+        val ranges = fields.mapNotNull { (name, field) ->
+            rangeOf(name, field, conjunction) { cell ->
+                when (ctx.tableau.canAllHold(act, ctx.triggerParts + post + cell)) {
+                    is Verdict.Contradictory -> false
+                    is Verdict.Possible -> true
+                    else -> null
+                }
+            }
+        }
+        return Attended(attention, ConditionPrinter.print(conjunction, 0), ranges)
     }
 
     private val chainCache = HashMap<String, Set<String>>()

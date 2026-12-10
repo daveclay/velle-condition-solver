@@ -464,14 +464,15 @@ of a collection.
 
 ## Rules that can leave a refused state, and rules that always do
 
-`--refusals [spec]` asks, for each rule and each constraint that the rule moves, whether the rule can leave a state that the constraint refuses
+`--refusals [spec] [--all-inputs]` asks, for each rule and each constraint that the rule moves, whether the rule can leave a state that the constraint refuses
 at the end of the transaction, and then whether the rule can also leave a state that the constraint accepts. A constraint is a `never` or a `requires` over a kept shape, and a required `one` reference that holds a record
 is a constraint of the same kind. Velle rolls the whole transaction back when a constraint fails, and keeps no record of the refusal. A
 prohibition over a transient act is a refusal that Velle checks once, when the act arrives, so no rule can break a refusal, and the
 prohibition is only a fact that the rule may use. A spec is invalid only when the spec contradicts itself whatever the input, so the report calls a rule an
-error only when every firing of the rule leaves a refused state. An input that is refused when the transaction ends instead of at the door is reported in a
-neutral section, because whether that matters depends on what the author wanted. Each spec gets `reports/refusals-<spec>.md`, and the run over every example also writes
-`reports/refusals-index.md`.
+error only when every firing of the rule leaves a refused state. An input that is refused when the transaction ends instead of at the door is not an error either, because whether that matters depends on what the author wanted, so
+the report sorts such inputs by what the author probably expected (see "Which refused inputs the report shows by default" below). Each spec gets `reports/refusals-<spec>.md`, and the run over every example also writes
+`reports/refusals-index.md`. The run over every example reads the Velle examples and the `examples/` folder of this project. With the flag `--all-inputs`, the files get the suffix
+`-all-inputs`, so that the default reports stay as they are.
 
 The code is `tableau/Refusals.kt`. Each question has two parts, both written about the record that the rule is about: the trigger of the rule
 holds, and the state that the rule writes meets the forbidden configuration of the constraint. When that question is possible, a second question
@@ -498,12 +499,37 @@ The answers, when the first question is possible, depend on the second question:
 - `every firing rolls back unless repaired`: the second question is contradictory, and some rule in the chain moves the constraint. The report names the rule and does not follow the repair. This is not listed as an error.
 - `inputs refused at transaction end`: the second question is possible, so some firing succeeds and some input is refused when the transaction ends, by the constraint. The report keeps a
   sketch as an example of such an input and names no one as wrong. When the second question is `could not tell`, the case stays here and the report says that the tableau could not tell whether some firing succeeds.
+  The report then sorts the case into one of three groups, described next.
 
 The other answers are `could not tell` (with the reason), `safe`, and `rule can never fire`. The last one is a note, not an error: the trigger of the rule alone is contradictory (the check runs for
 a rule that has a safe answer), so every answer for the rule is safe for that reason. A constraint that reads the written
 record through a link of another record, a sum or a selection over a collection that the rule adds to, a write inside a `for each` block, a fan-out assignment, and
 several writes that one constraint reads all give `could not tell`. A kept act that sets a rule off is assumed to meet the constraints about its own shape. The index has one
 column for each answer, and the two advisory columns.
+
+### Which refused inputs the report shows by default
+
+The six cases in the Velle examples (the keys in `bookings` and `pharmacy`, the fill number in `pharmacy`, and the hand-over in `moderation`) are refused at the end on purpose, and the spec comments say so,
+so a plain list of them tells the author nothing new. The default report therefore lists only the inputs that the author probably did not see coming. The code is `Refusals.attend`, with helpers in `tableau/RefusalAttention.kt`.
+A case counts only when the tableau showed that some firing succeeds, the rule is set off directly by an act (a transient act, or a kept act that arrives from outside), and the rule reads the settled books.
+For such a case, the classification goes in this order:
+
+1. **The refused configuration depends on the books.** After the write, the refused configuration reads something other than scalar fields of the act and literals: a key, a count, a held reference, a field of another record, or `now` and `today`.
+   The door cannot decide such a refusal from the input alone. The case is shown only with `--all-inputs`.
+2. **A door refusal with a gap** (listed by default). The refused configuration depends only on scalar fields of the act and on literals, and some prohibition over the act (a refusal over a transient act, or a prohibition over a kept act)
+   reads at least one of the act fields that the refused configuration reads. The tableau has already used every refusal of the act as a fact, so the refused input that the tableau found passes every refusal. The author checked the value at the door,
+   and the check leaves part of what the constraint refuses, as when the door refuses `amount <= 0` and the stored loan needs `amount >= 100`.
+3. **A value check that the door could make** (listed by default). The same condition on the refused configuration, and no refusal of the act reads those fields. The input travels through the rules only to be refused at the end,
+   and the door could have decided the answer from the input alone.
+
+For the cases that the report lists, the report prints the refused inputs as a condition, with the condition printer: the conjunction of the trigger of the rule, the negation of each refusal of the act that reads the same fields (so, the inputs that pass the door),
+and the refused configuration after the write, simplified by the negation normal form that the tableau already uses. The report keeps the sketch of one refused input as well. When every comparison that mentions a numeric act field compares the field with a number,
+the report also gives the values that the field takes among the refused inputs. The code asks the tableau, for each cell of the number line that the compared numbers cut (each point, and each gap between the points), whether an input in the cell is refused at the end, and merges the cells
+that are possible. For `amount` with the door refusal `amount <= 0` and the constraint `amount >= 100`, the answer is `amount > 0 and amount < 100`. A field that is compared with a sum or a product gets no range.
+
+The `examples/` folder holds small specs that show each group, and each spec has a comment that explains the intended finding: `loan-request.velle` (a door refusal with a gap, with a range), `parts-order.velle` (a door refusal with a gap over a sum of two fields, with no range),
+`studio-reservation.velle` (a value check that the door could make), and `seat-claim.velle` (a control: a unique key, which is not listed by default). The reasoner does not read a product of two fields, so a condition such as `quantity * unitPrice <= limit` gives `could not tell`
+and the sum stands in for the combined condition. `RefusalExamplesTest` runs the classification on each example, and on the three Velle examples that have refused inputs.
 
 ### Two advisories in the same report
 

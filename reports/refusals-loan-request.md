@@ -1,0 +1,89 @@
+# Refusals: loan-request
+
+A constraint is a `never` or a `requires` over a kept shape, and the constraint must hold in the settled state at the end of a transaction. A required reference that points at a record also holds that record in place. A rule can write a state that a constraint refuses, and Velle then rolls the whole transaction back, including the act that started the transaction, and keeps no record of the refusal. A prohibition over a transient act is different: Velle checks the prohibition once, when the act arrives, so no rule can break the prohibition. For each rule and each constraint that the rule moves, the tableau asked two questions, starting from a state that the rule can read with the trigger of the rule holding. The first question is whether the state that the rule writes can meet the forbidden configuration. When the answer is yes, the second question is whether the rule can also write a state outside the forbidden configuration. A spec is invalid only when the spec contradicts itself whatever the input, so only a rule for which the second answer is no is an error: every firing of the rule leaves a state that the constraint refuses, and the rule can never succeed. When the second answer is yes, some input is refused when the transaction ends instead of at the door, and the report sorts those inputs by what the author probably expected. The report lists two kinds by default, because the author may not have seen them coming. In the first kind, a refusal of the act checks a value that the constraint also reads, and some inputs pass that refusal and are still refused at the end. In the second kind, no refusal reads the value, although the constraint depends only on fields of the act and on literals, so the door could decide the answer from the input alone. Every other input that is refused at the end depends on the books, for example on a key, a count, a held reference, or a field of another record. Such a refusal cannot move to the door, and a spec often means it. The report counts those inputs and lists them only when the command runs with `--all-inputs`. None of these cases is an error.
+
+## Summary
+
+| answer | questions |
+|---|---|
+| error | 0 |
+| every firing rolls back unless repaired | 0 |
+| inputs refused at transaction end: door refusal with a gap | 1 |
+| inputs refused at transaction end: value check that the door could make | 0 |
+| inputs refused at transaction end: depend on the books | 0 |
+| rule can never fire | 0 |
+| could not tell | 0 |
+| safe | 0 |
+
+The tableau took 5 ms.
+
+## Errors
+
+None.
+
+## Every firing rolls back unless repaired
+
+None.
+
+## Inputs that the door check leaves to the end of the transaction: a refusal with a gap
+
+For each case below, the act that sets off the rule has a refusal that reads at least one value that the refused configuration reads, and some input passes every refusal of the act and is still refused by the constraint when the transaction ends. The refusal at the door and the constraint do not cover the same values. The author may want the refusal to cover the whole range that the constraint refuses, or may want the constraint to decide. These cases are not errors.
+
+- **OpenLoan**, through the creation of a Loan record from { applicant: applicant, amount: amount }, against 2: never (Loan where amount < 100).
+  An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
+
+  The refused inputs are the inputs for which all of the following hold: the rule is set off, the input passes the refusals of the act that read the same values, and the state after the write is refused.
+
+  ```
+  all of
+    this.amount > 0
+    this.amount < 100
+  ```
+
+  Among these inputs, the act fields take these values:
+
+  - amount > 0 and amount < 100
+
+  An example of such an input (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 RequestLoan (this): applicant="text 1", amount=1
+  ```
+
+## Inputs that the door check leaves to the end of the transaction: a value check that the door could make
+
+None.
+
+## Inputs refused when the transaction ends because of the books
+
+None.
+
+## Could not tell
+
+None.
+
+## Rules that can never fire
+
+None.
+
+## Safe
+
+None.
+
+## Advisory: constraints that the rules already guarantee
+
+None.
+
+## Advisory: refusals that duplicate a constraint
+
+Each refusal below turns away only acts that would end in a refused state anyway. For each act that breaks the refusal, the named rule runs when the act arrives, the rule writes a state that the named constraint refuses, and no rule repairs the state, so the transaction would roll back. Keeping the refusal can still be good style, because a refusal at the door gives a clean answer instead of a rollback. The refusal may be the very guard that a guaranteed constraint above rests on, so the refusal and that constraint should not both be removed.
+
+- **1: never (RequestLoan where amount <= 0)** over the act RequestLoan: the rule OpenLoan, through the creation of a Loan record from { applicant: applicant, amount: amount }, breaks the constraint 2: never (Loan where amount < 100).
+
+## Advisories that the tableau could not decide
+
+None.
+
+## Constraints that the tableau cannot read
+
+None.

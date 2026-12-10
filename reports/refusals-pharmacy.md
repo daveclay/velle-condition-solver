@@ -1,6 +1,6 @@
 # Refusals: pharmacy
 
-A constraint is a `never` or a `requires` over a kept shape, and the constraint must hold in the settled state at the end of a transaction. A required reference that points at a record also holds that record in place. A rule can write a state that a constraint refuses, and Velle then rolls the whole transaction back, including the act that started the transaction, and keeps no record of the refusal. A prohibition over a transient act is different: Velle checks the prohibition once, when the act arrives, so no rule can break the prohibition. For each rule and each constraint that the rule moves, the tableau asked two questions, starting from a state that the rule can read with the trigger of the rule holding. The first question is whether the state that the rule writes can meet the forbidden configuration. When the answer is yes, the second question is whether the rule can also write a state outside the forbidden configuration. A spec is invalid only when the spec contradicts itself whatever the input, so only a rule for which the second answer is no is an error: every firing of the rule leaves a state that the constraint refuses, and the rule can never succeed. When the second answer is yes, some input is refused when the transaction ends instead of at the door. Whether that matters depends on what the author wanted, so the report only says which inputs are refused and by which constraint.
+A constraint is a `never` or a `requires` over a kept shape, and the constraint must hold in the settled state at the end of a transaction. A required reference that points at a record also holds that record in place. A rule can write a state that a constraint refuses, and Velle then rolls the whole transaction back, including the act that started the transaction, and keeps no record of the refusal. A prohibition over a transient act is different: Velle checks the prohibition once, when the act arrives, so no rule can break the prohibition. For each rule and each constraint that the rule moves, the tableau asked two questions, starting from a state that the rule can read with the trigger of the rule holding. The first question is whether the state that the rule writes can meet the forbidden configuration. When the answer is yes, the second question is whether the rule can also write a state outside the forbidden configuration. A spec is invalid only when the spec contradicts itself whatever the input, so only a rule for which the second answer is no is an error: every firing of the rule leaves a state that the constraint refuses, and the rule can never succeed. When the second answer is yes, some input is refused when the transaction ends instead of at the door, and the report sorts those inputs by what the author probably expected. The report lists two kinds by default, because the author may not have seen them coming. In the first kind, a refusal of the act checks a value that the constraint also reads, and some inputs pass that refusal and are still refused at the end. In the second kind, no refusal reads the value, although the constraint depends only on fields of the act and on literals, so the door could decide the answer from the input alone. Every other input that is refused at the end depends on the books, for example on a key, a count, a held reference, or a field of another record. Such a refusal cannot move to the door, and a spec often means it. The report counts those inputs and lists them only when the command runs with `--all-inputs`. None of these cases is an error.
 
 ## Summary
 
@@ -8,12 +8,14 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 |---|---|
 | error | 0 |
 | every firing rolls back unless repaired | 0 |
-| inputs refused at transaction end | 3 |
+| inputs refused at transaction end: door refusal with a gap | 0 |
+| inputs refused at transaction end: value check that the door could make | 0 |
+| inputs refused at transaction end: depend on the books | 3 |
 | rule can never fire | 0 |
 | could not tell | 4 |
 | safe | 6 |
 
-The tableau took 982 ms.
+The tableau took 1093 ms.
 
 ## Errors
 
@@ -23,60 +25,17 @@ None.
 
 None.
 
-## Inputs refused when the transaction ends
+## Inputs that the door check leaves to the end of the transaction: a refusal with a gap
 
-Each input described below is refused when the transaction ends, by the named constraint, instead of at the door. Other inputs that set off the same rule succeed, unless the text says that the tableau could not tell. These cases are not errors.
+None.
 
-- **RecordFill**, through the creation of a Fill record from { prescription: prescription, lot: lot, quantity: quantity, fillNumber: fillNumber, filledBy: filledBy, unitPrice: lot.drug.unitPrice }, against 23: Fill requires fillNumber == count(prescription.fills where fillNumber <= this.fillNumber).
-  An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
+## Inputs that the door check leaves to the end of the transaction: a value check that the door could make
 
-  An example of such an input (the state before the write, with the act and the records that the rule reads):
+None.
 
-  ```
-  #0 FillPrescription (this): requestKey="text 1", quantity=1, fillNumber=0, filledBy=#4, prescription=#3, lot=#1
-  #1 StockLot (this.lot): lotNumber="text 2", expiresOn=1970-01-01, received=1, drug=#2, purchaseOrder=none
-  #2 Drug (this.lot.drug): name="text 3", strength="text 4", form="text 5", schedule=0, requiresCounselling=false, reorderPoint=0
-  #3 Prescription (this.prescription): quantity=1, daysSupply=1, refillsAuthorized=0, directions="text 6", order=#5, drug=#2
-  #4 Staff (this.filledBy): name="text 7", email="text 8", identityId="text 9", role="technician"
-  #5 PrescriberOrder (this.prescription.order): writtenOn=1970-01-01, patient=#6
-  #6 Patient (this.prescription.order.patient): name="text 10", birthDate=2024-10-04, phone="text 11", plan=none
-  today = 1970-01-01
-  now = 1970-01-01T12:00
-  ```
-- **RecordVerification**, through the creation of a Verification record from { fill: fill, pharmacist: actor, outcome: outcome, note: note }, against 42: fill: one Fill unique.
-  An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
+## Inputs refused when the transaction ends because of the books
 
-  An example of such an input (the state before the write, with the act and the records that the rule reads):
-
-  ```
-  #0 VerifyFill (this): outcome="approved", note="text 1", actor=#1, fill=#4
-  #1 Staff (this.actor): name="text 2", email="text 3", identityId="text 4", role="pharmacist"
-  #2 LicenceRenewal (a LicenceRenewal of this.actor): licenceNumber="text 5", expiresOn=1970-01-01, actor=#3, pharmacist=#1
-  #3 Staff (a LicenceRenewal of this.actor.actor): name="text 6", email="text 7", identityId="text 8", role="admin"
-  #4 Fill (this.fill): quantity=1, fillNumber=1, unitPrice=0, filledOn=2024-10-04, filledAt=2024-10-04T00:00, prescription=#5, filledBy=#3
-  #5 Prescription (this.fill.prescription): quantity=1, daysSupply=1, refillsAuthorized=0, directions="text 9", drug=#7
-  #6 Verification (a Verification of this.fill): outcome="approved", note="text 10", verifiedAt=2024-10-04T00:00, fill=#4
-  #7 Drug (this.fill.prescription.drug): name="text 11", strength="text 12", form="text 13", schedule=0, requiresCounselling=false, reorderPoint=0
-  today = 1970-01-01
-  now = 1970-01-01T12:00
-  ```
-- **RecordPickup**, through the creation of a Pickup record from { fill: fill, collectedBy: collectedBy, amountPaid: amountPaid }, against 43: fill: one Fill unique.
-  An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
-
-  An example of such an input (the state before the write, with the act and the records that the rule reads):
-
-  ```
-  #0 PickUp (this): collectedBy="text 1", amountPaid=0, fill=#1
-  #1 Fill (this.fill): quantity=1, fillNumber=1, unitPrice=0, filledOn=2024-10-04, filledAt=2024-10-04T00:00, prescription=#2
-  #2 Prescription (this.fill.prescription): quantity=1, daysSupply=1, refillsAuthorized=0, directions="text 2", drug=#9
-  #3 Verification (a Verification of this.fill): outcome="approved", note="text 3", verifiedAt=2024-10-04T00:00, fill=#1
-  #4 Pickup (a Pickup of this.fill): collectedBy="text 4", amountPaid=0, pickedUpAt=2024-10-04T00:00, fill=#1
-  #5 Claim (a Claim of this.fill): amount=0, claimKey="text 5", submittedAt=2024-10-04T00:00, fill=#1
-  #6 ClaimResponse (a ClaimResponse of a Claim of this.fill): outcome="paid", paidAmount=0, patientPays=0, respondedAt=2024-10-04T00:00, claim=#5
-  #7 Counselling (a Counselling of this.fill): notes="text 6", actor=#8, fill=#1
-  #8 Staff (a Counselling of this.fill.actor): name="text 7", email="text 8", identityId="text 9", role="pharmacist"
-  #9 Drug (this.fill.prescription.drug): name="text 10", strength="text 11", form="text 12", schedule=0, requiresCounselling=false, reorderPoint=0
-  ```
+3 cases are not listed, because the refusal depends on the books and the door cannot decide the answer from the input alone. Run the command with `--all-inputs` to list the cases.
 
 ## Could not tell
 
