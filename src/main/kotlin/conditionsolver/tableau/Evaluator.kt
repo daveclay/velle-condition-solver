@@ -74,6 +74,14 @@ class Evaluator(private val conditions: Conditions, private val reading: AbsentM
 
     private var depth = 0
 
+    /** An example that holds both readings of the clock must have `today` be the calendar day of `now`, or the example cannot be judged. */
+    private fun checkClock(example: Example) {
+        val now = example.now ?: return
+        val today = example.today ?: return
+        if (now.days.setScale(0, java.math.RoundingMode.FLOOR).compareTo(today.days) != 0)
+            throw Cannot("today is not the day that now falls in")
+    }
+
     /**
      * Whether [condition], written about `this`, holds when `this` is the record [subject] of [example]. The answer is null when the
      * evaluator cannot decide, and [why] then says why.
@@ -82,6 +90,7 @@ class Evaluator(private val conditions: Conditions, private val reading: AbsentM
         why = null
         depth = 0
         return try {
+            checkClock(example)
             cond(condition, Ctx(example, subject, emptyList()))
         } catch (c: Cannot) {
             why = c.message
@@ -97,6 +106,7 @@ class Evaluator(private val conditions: Conditions, private val reading: AbsentM
         why = null
         depth = 0
         return try {
+            checkClock(example)
             value(value, Ctx(example, subject, emptyList()))
         } catch (c: Cannot) {
             why = c.message

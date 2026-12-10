@@ -115,6 +115,8 @@ Dave decided this point on 2026-12-10. `today` and `now` never go backward. Betw
 
 Dave also expects, though this is not yet settled, that `now` has one value for a whole transaction. Every rule that fires in the transaction, and every prohibition checked at the commit, would then read the same `now`. Under that reading, a rule that stamps `createdAt = now` and a prohibition that compares `createdAt` with `now` in the same commit see equal values. The reasoner already treats `now` as a single unknown in each question, so this reading needs no change to the map.
 
+`now` is a date-time and `today` is a date, and `today` is always the calendar date of `now`. Every `now` falls on `today`, but most instants of `today` are not `now`. In the reasoner, which counts both in days, the link is the pair of facts `today <= now` and `now < today + 1 day`.
+
 So a comparison between a stored date and `today` changes in only one direction. Once `d <= today` holds for a stored date `d` that no rule changes, the comparison holds in every later state. A comparison such as `d > today` can stop holding, but once the comparison has stopped holding, the comparison never holds again. A fact that rests on a `today` comparison can use this direction, for example to show that a record which has left a shape defined by a deadline never re-enters that shape.
 
 ## Questions to decide

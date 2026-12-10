@@ -236,6 +236,7 @@ internal class ValueAnalysis(
                 }
             }
         }
+        addClockFacts(facts, index, ::row)
         // Background facts about the counts and sums that appear in the comparisons.
         val tests = CollectionFacts(b, entries, linearizer, ::isPresent, regions).addTo(facts, { index.keys.toList() }, ::row)
         val z0 = System.nanoTime()
@@ -278,6 +279,24 @@ internal class ValueAnalysis(
             facts, unknowns, contradiction, found, disequalities.size - checked.size,
             witnessValues?.entries?.associate { unknowns[it.key].value to it.value },
         )
+    }
+
+    /**
+     * Ties `today` to `now` when the comparisons use both. A transaction has one reading of each, and `today` is the calendar day
+     * that `now` falls in, so `now` is at least `today` and less than one day after `today`. Both are counted in days. The
+     * two kinds differ (a date and a date-time), but the link is not a comparison between two written values, so the kinds do not matter.
+     */
+    private fun addClockFacts(facts: MutableList<Fact>, index: LinkedHashMap<Atom, Int>, row: (Lin, Boolean, Int) -> Row) {
+        val clock = index.keys.map { it.value }.filter { it == Now || it == Today }
+        if (clock.size != 2) return
+        val now = linearizer.lin(Now)!!
+        val today = linearizer.lin(Today)!!
+        val one = Lin(Kind.NUM, Rational.ONE, emptyMap())
+        val note = "today is the day that now falls in"
+        var i = facts.size
+        facts.add(Fact(null, note, listOf(row(now - today, false, i))))
+        i = facts.size
+        facts.add(Fact(null, note, listOf(row(today + one - now, true, i))))
     }
 
     /** The number that stands for a hypothesis in the origin of a row, so that the hypothesis is never one of the facts. */
@@ -332,9 +351,8 @@ internal class ValueAnalysis(
     }
 
     /**
-     * Adds the facts of a closed branch: every count and sum is exactly what the records of the branch make it, and `now` and
-     * `today` agree about the day. The counts and sums that the new facts introduce (a sum inside a derived field of an element)
-     * are closed as well, until no new count or sum is left.
+     * Adds the facts of a closed branch: every count and sum is exactly what the records of the branch make it. The counts and sums that the new facts
+     * introduce (a sum inside a derived field of an element) are closed as well, until no new count or sum is left.
      */
     private fun addClosedFacts(closure: Closure, facts: MutableList<Fact>, index: LinkedHashMap<Atom, Int>, row: (Lin, Boolean, Int) -> Row) {
         val closed = HashSet<Value>()
@@ -350,16 +368,6 @@ internal class ValueAnalysis(
                 facts.add(Fact(null, note, listOf(row(unknown - expression, false, i), row(expression - unknown, false, i))))
             }
         } while (changed)
-        val clock = index.keys.map { it.value }.filter { it == Now || it == Today }
-        if (clock.size == 2) {
-            val now = linearizer.lin(Now)!!
-            val today = linearizer.lin(Today)!!
-            val one = Lin(Kind.NUM, Rational.ONE, emptyMap())
-            var i = facts.size
-            facts.add(Fact(null, "today is the day that now falls in", listOf(row(now - today, false, i))))
-            i = facts.size
-            facts.add(Fact(null, "today is the day that now falls in", listOf(row(today + one - now, true, i))))
-        }
         for ((expression, note) in closure.pins(index.keys.toList(), linearizer)) {
             val i = facts.size
             facts.add(Fact(null, note, listOf(row(expression, false, i), row(-expression, false, i))))
