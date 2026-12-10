@@ -37,19 +37,23 @@ import conditionsolver.conditions.unresolvedReasons
 /**
  * Which prohibitions (`never` and `requires`, including role gates and keys) the tableau treats as background facts.
  *
- * Velle checks a prohibition when a state is committed, and the tableau builds only records at rest, so a prohibition
- * says something about every record of its shape: the forbidden configuration does not hold for the record. Whether
- * a prohibition that reads other records, such as `never (PickUp where amountPaid < fill.amountDue)`, holds at every
- * commit or only when its own record is created is still undecided, so the tableau offers three settings.
+ * Velle decides the conditions about a shape at the moment when every prohibition about the shape holds: a prohibition over
+ * a transient act is a refusal that is checked once, when the act arrives, and a prohibition over a kept shape is a constraint that
+ * holds at the end of every transaction. The map describes those moments, so the map uses every prohibition. The only weaker
+ * moment is between two commits inside one transaction, where a rule may have changed what a prohibition reads and the prohibition
+ * may be broken for a while. The tableau offers three settings.
  */
 enum class ProhibitionUse(val word: String) {
     /** No prohibition is used. The tableau behaves as it did before prohibitions were added. */
     OFF("off"),
 
-    /** Only prohibitions that read nothing but the fields of their own record are used. See [readsBeyondOwnFields]. */
-    OWN_FIELDS("own"),
+    /**
+     * Only the prohibitions that no rule can move are used, which are the facts between two commits of a transaction. A prohibition
+     * is left out when a rule assigns, creates, or deletes something that the prohibition reads. See [ProhibitionMovement].
+     */
+    BETWEEN_COMMITS("between"),
 
-    /** Every prohibition whose condition the tableau can read is used. */
+    /** Every prohibition whose condition the tableau can read is used: the facts in settled states and at the arrival of an act. */
     ALL("all");
 
     companion object {
@@ -73,9 +77,9 @@ data class SkippedProhibition(val index: Int, val written: String, val reason: S
 /**
  * The prohibitions of a spec, sorted by what the tableau can do with each one. A prohibition is left out of [usable]
  * when the prohibition has no single base shape, when the prohibition has a part that could not be resolved, or, under
- * [ProhibitionUse.OWN_FIELDS], when the prohibition reads beyond the fields of its own record. The two reasons that hold
- * under every setting are listed in [unreadable]. The reason that holds only under [ProhibitionUse.OWN_FIELDS] is
- * listed in [beyondOwnFields].
+ * [ProhibitionUse.BETWEEN_COMMITS], when a rule can move what the prohibition reads. The two reasons that hold
+ * under every setting are listed in [unreadable]. The reason that holds only under [ProhibitionUse.BETWEEN_COMMITS] is
+ * listed in [movable].
  */
 class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse) {
     internal val usable: List<UsableProhibition>
@@ -83,14 +87,15 @@ class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse) {
     /** Prohibitions that no setting can use, because the tableau cannot read them. Empty under [ProhibitionUse.OFF]. */
     val unreadable: List<SkippedProhibition>
 
-    /** Prohibitions that [ProhibitionUse.OWN_FIELDS] leaves out because they read other records. Empty under any other setting. */
-    val beyondOwnFields: List<SkippedProhibition>
+    /** Prohibitions that [ProhibitionUse.BETWEEN_COMMITS] leaves out because a rule can move them, each with the rule and what the rule moves. Empty under any other setting. */
+    val movable: List<SkippedProhibition>
 
     init {
         val usableList = mutableListOf<UsableProhibition>()
         val unreadableList = mutableListOf<SkippedProhibition>()
-        val beyondList = mutableListOf<SkippedProhibition>()
+        val movableList = mutableListOf<SkippedProhibition>()
         if (use != ProhibitionUse.OFF) {
+            val movement = if (use == ProhibitionUse.BETWEEN_COMMITS) ProhibitionMovement(conditions.model, RuleWrites(conditions.model)) else null
             conditions.prohibitions.forEachIndexed { i, p ->
                 val number = i + 1
                 val written = p.written
@@ -101,8 +106,8 @@ class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse) {
                     base == null -> unreadableList += SkippedProhibition(number, written, "the prohibition has no single base shape")
                     unresolved.isNotEmpty() -> unreadableList += SkippedProhibition(number, written, "the condition has an unresolved part: ${unresolved.first()}")
                     else -> {
-                        val beyond = if (use == ProhibitionUse.OWN_FIELDS) readsBeyondOwnFields(expanded) else null
-                        if (beyond != null) beyondList += SkippedProhibition(number, written, beyond)
+                        val moved = movement?.reasonMoved(expanded)
+                        if (moved != null) movableList += SkippedProhibition(number, written, moved)
                         else usableList += UsableProhibition(number, "$number: $written", base, negate(expanded))
                     }
                 }
@@ -110,7 +115,7 @@ class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse) {
         }
         usable = usableList
         unreadable = unreadableList
-        beyondOwnFields = beyondList
+        movable = movableList
     }
 
     /** The prohibitions that apply to a record of the shape [shape]. */
@@ -119,7 +124,8 @@ class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse) {
 }
 
 /**
- * Why a prohibition condition reads more than the fields of its own record, or null when the condition reads only those.
+ * Why a condition reads more than the fields of its own record, or null when the condition reads only those. The tableau uses
+ * this to pick the parts of a collection filter that it can test on a single record.
  *
  * The condition passes when everything it reads is one of these, and the reason names the first thing that is not:
  * - a field of the subject (`this.balance`), including a field that holds a record or may be absent, as long as the
@@ -132,7 +138,7 @@ class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse) {
  * record is in a refinement (`drug is Controlled`), reads any collection or count or sum (whether the collection comes
  * from a relation or from every record of a shape), or has a part that is unresolved.
  */
-fun readsBeyondOwnFields(c: Condition): String? = when (c) {
+internal fun readsBeyondOwnFields(c: Condition): String? = when (c) {
     Always, Never -> null
     is And -> c.parts.firstNotNullOfOrNull { readsBeyondOwnFields(it) }
     is Or -> c.parts.firstNotNullOfOrNull { readsBeyondOwnFields(it) }

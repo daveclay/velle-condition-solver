@@ -11,7 +11,7 @@ private const val REPORTS = "reports"
 
 /**
  * Maps the refinements of one spec, or of every spec under the Velle examples when [specPath] is null, with prohibitions
- * off, on own fields, and on every prohibition. Each spec gets `reports/prohibitions-<specname>.md`. When every example
+ * off, with only the prohibitions that no rule can move (between), and with every prohibition (all). Each spec gets `reports/prohibitions-<specname>.md`. When every example
  * is mapped, `reports/prohibitions-index.md` is written as well.
  */
 fun compareProhibitions(specPath: String?) {

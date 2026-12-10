@@ -118,18 +118,30 @@ and a node of any other shape does not. The clash sentences name the prohibition
 (Shipment where order is CancelledOrder)", and a `Contradictory` verdict lists the numbers of the prohibitions that the
 clashes named.
 
-Whether a prohibition that reads other records, such as `never (PickUp where amountPaid < fill.amountDue)`, holds at the end of every
-transaction or only when the record of its own shape is created is not decided, so the class `Tableau` takes a switch,
-`ProhibitionUse`:
+Velle decides the conditions about a shape at a moment when every prohibition about the shape holds. A prohibition over a
+transient act is a refusal, which Velle checks once, when the act arrives. A prohibition over a kept shape is a constraint,
+which holds at the end of every transaction, including a prohibition that reads other records, such as
+`never (PickUp where amountPaid < fill.amountDue)`. The map describes those moments, so the map uses every prohibition. The
+only weaker moment lies between two commits inside one transaction, because a rule may change what a prohibition reads, and
+the prohibition may then be broken until the transaction ends. The class `Tableau` therefore takes a switch, `ProhibitionUse`:
 
-- `OFF`: no prohibition is used, and the tableau behaves as before.
-- `OWN_FIELDS`: only the prohibitions that read nothing but the fields of their own record are used. A prohibition
-  qualifies when everything that the expanded condition reads is a field of the subject (a field that holds a record counts
-  when the condition only tests whether the field is present or compares the whole record, as `drugA == drugB` does), a
-  literal, `now`, `today`, arithmetic over those, or a derived property or refinement of the subject whose definition
-  passes by the same rules. A field read through a record-valued field (`fill.amountDue`), a membership test on another
-  record (`drug is Controlled`), a collection, a count, a sum, and an unresolved part all disqualify the prohibition.
-- `ALL` (the default): every prohibition is used.
+- `OFF` (`off`): no prohibition is used, and the tableau behaves as before.
+- `BETWEEN_COMMITS` (`between`): only the prohibitions that no rule can move are used, which are the facts between two commits
+  of a transaction. A prohibition is left out when its expanded condition reads something that a rule in the spec writes,
+  creates, or deletes. The condition is expanded first, so a refinement that the prohibition tests, and a derived value that
+  the prohibition reads, count through their definitions. A rule moves a prohibition when the rule:
+  - assigns a field that the prohibition reads, whether the prohibition reads the field directly, through a path such as
+    `fill.amountDue`, as the field that a sum adds up or a `latest` orders by, or as the link that a collection follows. An
+    assignment counts the same inside `for each` and `then`, and when it fans out over a collection path, as in
+    `this.students.advisor = this.advisor`;
+  - creates, or deletes, a record of a shape that the prohibition counts, sums, tests with `exists`, or follows a collection to;
+  - deletes a record that the prohibition reaches through a field of another record.
+
+  Two shapes count as the same when they share a base shape, so a rule that creates a record of a refinement moves a prohibition
+  about the base shape, and the other way round. The clock does not change inside a transaction, so `now` and `today` move
+  nothing. When the tableau cannot tell, the prohibition is treated as movable and left out. The write list comes from
+  `RuleWrites.kt`, and the test of one prohibition from `ProhibitionMovement.kt`.
+- `ALL` (the default): every prohibition is used. These are the facts in settled states and at the arrival of an act.
 
 A prohibition with no single base shape, or with an unresolved part, is never used. `Tableau.skippedProhibitions` lists the
 prohibitions that the chosen setting leaves out, each with the reason. A prohibition can create nodes (the negation of
@@ -143,8 +155,8 @@ A prohibition adds facts, and a fact that the tableau does not reason about exac
 `Possible` verdict into `NoClashFound`. A refinement pair that was "partly overlap" can therefore become "not settled"
 when prohibitions are on, even though nothing new is proven impossible.
 
-`./gradlew run --args="--check <spec> --prohibitions own"` and `--map <spec> --prohibitions off` choose the setting for
-those commands (`off`, `own`, or `all`). The refinement map also lists the refinements that no record can be in and the
+`./gradlew run --args="--check <spec> --prohibitions between"` and `--map <spec> --prohibitions off` choose the setting for
+those commands (`off`, `between`, or `all`). The refinement map also lists the refinements that no record can be in and the
 base shapes that no record can have, because the prohibitions together forbid every record of the shape.
 `./gradlew run --args="--compare-prohibitions [spec]"` builds the map under all three settings and writes
 `reports/prohibitions-<spec>.md`, plus `reports/prohibitions-index.md` when no spec is named. Each report lists every
@@ -254,7 +266,7 @@ answer is `Contradictory`, every element counted by the sum has `f > v`. The que
 lower limit, `f < v` for a lower limit that may be met, and the two mirrored forms for upper limits). The numbers `v` are zero and
 the number literals that the prohibitions about the element shape, and the filter parts, compare with `f`. Whatever prohibitions
 the tableau uses (`ProhibitionUse`) also apply to the record in the side question, so a lower limit that comes from
-`never (Payment where amount <= 0)` exists under `OWN_FIELDS` and `ALL`, and not under `OFF`, while a lower limit that comes from
+`never (Payment where amount <= 0)` exists under `ALL`, and under `BETWEEN_COMMITS` when no rule assigns `Payment.amount`, and not under `OFF`, while a lower limit that comes from
 a filter part such as `payments where amount > 0` exists under every setting. Leaving out a filter part that reads other records only
 makes the side question easier to answer "yes", so a `Contradictory` answer stays true for the real collection. The answers are
 remembered for each element shape, set of filter parts, and field. A side question that itself reads a sum would need more side

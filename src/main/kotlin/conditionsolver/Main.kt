@@ -14,7 +14,7 @@ import java.io.File
  * With the flag `--check`, the program instead asks the tableau whether each refinement and each rule can hold,
  * and prints the verdict for each one.
  * With the flag `--map`, the program maps how the refinements of one spec, or of every example spec, relate to each other.
- * The flags `--check` and `--map` accept `--prohibitions off|own|all`, which chooses the prohibitions that the tableau
+ * The flags `--check` and `--map` accept `--prohibitions off|between|all`, which chooses the prohibitions that the tableau
  * uses as background facts (`all` when the flag is absent).
  * With the flag `--compare-prohibitions`, the program maps one spec, or every example spec, under each of the three settings
  * and reports the pairs of refinements that the settings classify differently.
@@ -30,7 +30,7 @@ fun main(arguments: Array<String>) {
     val use = if (flagAt < 0) ProhibitionUse.ALL else {
         val word = arguments.getOrNull(flagAt + 1)
         ProhibitionUse.of(word.orEmpty()) ?: run {
-            System.err.println("--prohibitions needs one of: off, own, all (got ${word ?: "nothing"}).")
+            System.err.println("--prohibitions needs one of: off, between, all (got ${word ?: "nothing"}).")
             return
         }
     }

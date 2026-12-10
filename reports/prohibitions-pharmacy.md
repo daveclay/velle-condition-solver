@@ -1,22 +1,22 @@
 # Prohibitions: pharmacy
 
-The refinement map of the spec was built three times: with prohibitions off, with the prohibitions that read only the fields of their own record (own), and with every prohibition (all). A prohibition is a background fact about every record of its shape: the forbidden configuration does not hold for the record.
+The refinement map of the spec was built three times: with prohibitions off, with the prohibitions that no rule can move, which are the facts between two commits of a transaction (between), and with every prohibition, which are the facts in settled states and at the arrival of an act (all). A prohibition is a background fact about every record of its shape: the forbidden configuration does not hold for the record.
 
 ## Summary
 
-| | off | own | all |
+| | off | between | all |
 |---|---|---|---|
 | empty refinements | 0 | 0 | 0 |
 | base shapes with no record | 0 | 0 | 0 |
-| prohibitions not used | 0 | 30 | 0 |
+| prohibitions not used | 0 | 14 | 0 |
 | questions | 533 | 594 | 594 |
 | questions that hit the node limit | 0 | 0 | 0 |
 | questions the tableau could not tell | 0 | 0 | 0 |
-| time in ms | 92 | 225 | 806 |
+| time in ms | 101 | 579 | 923 |
 
 Of the pairs that change, 8 gain a proof and 3 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
 
-Pairs that change classification: 1 pair between off and own, 14 pairs between own and all, 15 pairs between off and all.
+Pairs that change classification: 3 pairs from off to between, 12 pairs from between to all, 15 pairs from off to all.
 
 ## Empty refinements and base shapes
 
@@ -24,12 +24,12 @@ No refinement or base shape is empty under any setting.
 
 ## Pairs whose classification changes
 
-| base | A | B | off | own | all | effect | prohibitions | what changed |
+| base | A | B | off | between | all | effect | prohibitions | what changed |
 |---|---|---|---|---|---|---|---|---|
 | Staff | LicensedPharmacist | LicenceExpiringSoon | B is always an A, strictly | B is always an A, strictly | B is always an A, possibly the same records | certainty lost |  | all: LicensedPharmacist and LicenceExpiringSoon together, now not settled: no clash found, but the tableau did not reason about: (a LicenceRenewal of this.actor).email != this.email; (a LicenceRenewal of this.actor).identityId != this.identityId; this.email != (a LicenceRenewal of this.actor).email; this.identityId != (a LicenceRenewal of this....<br>all: LicensedPharmacist outside LicenceExpiringSoon, now not settled: no clash found, but the tableau did not reason about: (a LicenceRenewal of this.actor).email != this.email; (a LicenceRenewal of this.actor).identityId != this.identityId; this.email != (a LicenceRenewal of this.actor).email; this.identityId != (a LicenceRenewal of this.... |
-| Prescription | Exhausted | FilledPrescription | partly overlap | A is always a B, strictly | A is always a B, strictly | proof gained | 14 | own: Exhausted outside FilledPrescription, now proven impossible: this.refillsAuthorized >= 0 (from the prohibition 14: never (Prescription where refillsAuthorized < 0)), this.refillsRemaining <= 0 (from part 1, through the definition of Exhausted), and at most 0 of #1 Fill related... |
-| Prescription | Exhausted | InteractionConflict | partly overlap | partly overlap | not settled | certainty lost |  | all: Exhausted and InteractionConflict together, now not settled: no clash found, but the tableau did not reason about: this.refillsRemaining |
-| Prescription | Exhausted | Cleared | partly overlap | partly overlap | not settled | certainty lost |  | all: Exhausted outside Cleared, now not settled: no clash found, but the tableau did not reason about: this.refillsRemaining |
+| Prescription | Exhausted | FilledPrescription | partly overlap | A is always a B, strictly | A is always a B, strictly | proof gained | 14 | between: Exhausted outside FilledPrescription, now proven impossible: this.refillsAuthorized >= 0 (from the prohibition 14: never (Prescription where refillsAuthorized < 0)), this.refillsRemaining <= 0 (from part 1, through the definition of Exhausted), and at most 0 of #1 Fill related... |
+| Prescription | Exhausted | InteractionConflict | partly overlap | not settled | not settled | certainty lost |  | between: Exhausted and InteractionConflict together, now not settled: no clash found, but the tableau did not reason about: this.refillsRemaining |
+| Prescription | Exhausted | Cleared | partly overlap | not settled | not settled | certainty lost |  | between: Exhausted outside Cleared, now not settled: no clash found, but the tableau did not reason about: this.refillsRemaining |
 | Fill | VerifiedFill | RejectedFill | partly overlap | partly overlap | never overlap | proof gained | 42 | all: VerifiedFill and RejectedFill together, now proven impossible: (a Verification of this).outcome == "approved" must hold (from part 1, through the definition of VerifiedFill), and (a Verification of this).outcome == "rejected" must hold (from part 2, through the definition of Reje... |
 | Fill | VerifiedFill | InsuredFill | B is always an A, possibly the same records | B is always an A, possibly the same records | B is always an A, strictly | other |  | all: VerifiedFill and InsuredFill together, now shown possible: a checked example of 7 records (Fill, Prescription, Verification, PrescriberOrder, Patient, InsurancePlan, Drug)<br>all: VerifiedFill outside InsuredFill, now shown possible: a checked example of 6 records (Fill, Prescription, Verification, Drug, PrescriberOrder, Patient) |
 | Fill | RejectedFill | CounsellingDue | partly overlap | partly overlap | never overlap | proof gained | 42 | all: RejectedFill and CounsellingDue together, now proven impossible: (a Verification of this).outcome == "rejected" must hold (from part 1, through the definition of RejectedFill), and (a Verification of this).outcome == "approved" must hold (from part 2, through the definition of Veri... |
@@ -48,38 +48,22 @@ Under all, the tableau cannot read:
 
 - nothing.
 
-Under own, the tableau also leaves out the prohibitions that read beyond their own record:
+Under between, the tableau also leaves out the prohibitions that a rule can move:
 
-- 1: LicenceRenewal requires pharmacist to be Pharmacist. Left out because the condition reads this.pharmacist, which is another record, to test whether the record is a Pharmacist.
-- 5: SetReorderPoint requires (actor to be Administrator) or (actor to be Pharmacist). Left out because the condition reads this.actor, which is another record, to test whether the record is an Administrator.
-- 9: never (StockLot where onHand < 0). Left out because the condition sums a collection of Fill records.
-- 10: CountLot requires (actor to be Technician) or (actor to be Pharmacist). Left out because the condition reads this.actor, which is another record, to test whether the record is a Technician.
-- 15: never (Prescription where (drug is ScheduleTwo) and (refillsAuthorized > 0)). Left out because the condition reads this.drug, which is another record, to test whether the record is a ScheduleTwo.
-- 16: never (Prescription where (drug is Controlled) and (refillsAuthorized > 5)). Left out because the condition reads this.drug, which is another record, to test whether the record is a Controlled.
-- 17: Discontinuation requires prescriber == prescription.order.prescriber. Left out because the condition reads this.prescription.order.prescriber, a field of another record.
-- 19: FillPrescription requires (filledBy to be Technician) or (filledBy to be Pharmacist). Left out because the condition reads this.filledBy, which is another record, to test whether the record is a Technician.
-- 20: FillPrescription requires lot.drug == prescription.drug. Left out because the condition reads this.lot.drug, a field of another record.
-- 21: never (FillPrescription where (lot is ExpiredLot) or (lot is QuarantinedLot)). Left out because the condition reads this.lot, which is another record, to test whether the record is an ExpiredLot.
-- 22: never (FillPrescription where (quantity <= 0) or (quantity > prescription.quantity)). Left out because the condition reads this.prescription.quantity, a field of another record.
-- 23: Fill requires fillNumber == count(prescription.fills where fillNumber <= this.fillNumber). Left out because the condition counts a collection of Fill records.
-- 24: never (FillPrescription where (lot.drug is Controlled) and (not (exists (prescription.monitoringChecks where cleared and (checkedAt > (now - 24 hours)))))). Left out because the condition reads this.lot.drug, which is another record, to test whether the record is a Controlled.
-- 26: never (VerifyFill where (actor == fill.filledBy) and (fill.lot.drug is Controlled)). Left out because the condition reads this.fill.filledBy, a field of another record.
-- 27: PickUp requires (fill to be VerifiedFill) and (not (exists ReturnToStock for fill)). Left out because the condition reads this.fill, which is another record, to test whether the record is a VerifiedFill.
-- 28: never (PickUp where fill is CounsellingDue). Left out because the condition reads this.fill, which is another record, to test whether the record is a CounsellingDue.
-- 29: never (PickUp where amountPaid < fill.amountDue). Left out because the condition reads this.fill.amountDue (derived), a field of another record.
-- 31: HireStaff requires actor to be Administrator. Left out because the condition reads this.actor, which is another record, to test whether the record is an Administrator.
-- 32: LicenceRenewal requires actor to be Administrator. Left out because the condition reads this.actor, which is another record, to test whether the record is an Administrator.
-- 33: WithdrawPriceChange requires actor to be Administrator. Left out because the condition reads this.actor, which is another record, to test whether the record is an Administrator.
-- 34: VoidEntry requires actor to be Pharmacist. Left out because the condition reads this.actor, which is another record, to test whether the record is a Pharmacist.
-- 35: ConflictOverride requires actor to be Pharmacist. Left out because the condition reads this.actor, which is another record, to test whether the record is a Pharmacist.
-- 36: MonitoringCheck requires actor to be Pharmacist. Left out because the condition reads this.actor, which is another record, to test whether the record is a Pharmacist.
-- 37: VerifyFill requires actor to be LicensedPharmacist. Left out because the condition reads this.actor, which is another record, to test whether the record is a LicensedPharmacist.
-- 38: Counselling requires actor to be Pharmacist. Left out because the condition reads this.actor, which is another record, to test whether the record is a Pharmacist.
-- 39: email: text unique. Left out because the condition reads a collection of Staff records.
-- 40: identityId: text unique. Left out because the condition reads a collection of Staff records.
-- 41: unique (drug, effectiveOn). Left out because the condition reads a collection of PriceChange records.
-- 42: fill: one Fill unique. Left out because the condition reads a collection of Verification records.
-- 43: fill: one Fill unique. Left out because the condition reads a collection of Pickup records.
+- 7: never (Drug where reorderPoint < 0). Left out because the rule ApplyReorderPoint assigns drug.reorderPoint, and the prohibition reads the field Drug.reorderPoint.
+- 9: never (StockLot where onHand < 0). Left out because the rule RecordFill creates Fill records, which the prohibition reads as a collection of Fill records.
+- 12: never (Prescription where quantity <= 0). Left out because the rule ApplyCorrection assigns prescription.quantity, and the prohibition reads the field Prescription.quantity.
+- 21: never (FillPrescription where (lot is ExpiredLot) or (lot is QuarantinedLot)). Left out because the rule QuarantineExpired creates Quarantine records, which the prohibition reads as a collection of Quarantine records.
+- 22: never (FillPrescription where (quantity <= 0) or (quantity > prescription.quantity)). Left out because the rule ApplyCorrection assigns prescription.quantity, and the prohibition reads the field Prescription.quantity.
+- 23: Fill requires fillNumber == count(prescription.fills where fillNumber <= this.fillNumber). Left out because the rule RecordFill creates Fill records, which the prohibition reads as a collection of Fill records.
+- 27: PickUp requires (fill to be VerifiedFill) and (not (exists ReturnToStock for fill)). Left out because the rule RecordVerification creates Verification records, which the prohibition reads as a collection of Verification records.
+- 28: never (PickUp where fill is CounsellingDue). Left out because the rule RecordVerification creates Verification records, which the prohibition reads as a collection of Verification records.
+- 29: never (PickUp where amountPaid < fill.amountDue). Left out because the rule SubmitClaim creates Claim records, which the prohibition reads as a collection of Claim records.
+- 39: email: text unique. Left out because the rule RecordHire creates Staff records, which the prohibition reads as a collection of Staff records.
+- 40: identityId: text unique. Left out because the rule RecordHire creates Staff records, which the prohibition reads as a collection of Staff records.
+- 41: unique (drug, effectiveOn). Left out because the rule ApplyWithdrawal deletes PriceChange records, which the prohibition reads as a collection of PriceChange records.
+- 42: fill: one Fill unique. Left out because the rule RecordVerification creates Verification records, which the prohibition reads as a collection of Verification records.
+- 43: fill: one Fill unique. Left out because the rule RecordPickup creates Pickup records, which the prohibition reads as a collection of Pickup records.
 
 ## Prohibitions of the spec
 

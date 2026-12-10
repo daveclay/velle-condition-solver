@@ -38,8 +38,8 @@ data class ProhibitionComparisonResult(
 }
 
 /**
- * Builds the refinement map of a spec three times, with prohibitions off, with prohibitions on the record's own fields,
- * and with every prohibition, and lists the pairs of refinements that the settings classify differently.
+ * Builds the refinement map of a spec three times, with prohibitions off, with the prohibitions that no rule can move
+ * (between commits), and with every prohibition, and lists the pairs of refinements that the settings classify differently.
  */
 object ProhibitionComparison {
     private const val EMPTY = "involves an empty refinement"

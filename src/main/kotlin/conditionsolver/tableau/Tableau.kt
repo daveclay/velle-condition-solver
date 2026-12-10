@@ -77,10 +77,10 @@ class Tableau(
 
     /**
      * The prohibitions that this tableau does not use, with the reason for each. A prohibition appears here when the
-     * tableau cannot read the prohibition, or, under [ProhibitionUse.OWN_FIELDS], when the prohibition reads other records.
+     * tableau cannot read the prohibition, or, under [ProhibitionUse.BETWEEN_COMMITS], when a rule can move what the prohibition reads.
      * Under [ProhibitionUse.OFF] the list is empty, because no prohibition is considered at all.
      */
-    val skippedProhibitions: List<SkippedProhibition> get() = prohibitions.unreadable + prohibitions.beyondOwnFields
+    val skippedProhibitions: List<SkippedProhibition> get() = prohibitions.unreadable + prohibitions.movable
 
     /** Every prohibition that the tableau uses, as `number: text`. */
     val usedProhibitions: List<String> get() = prohibitions.usable.map { it.label }
