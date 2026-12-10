@@ -418,6 +418,9 @@ internal class ExampleBuilder(
     private val different = HashMap<Pair<Int, String>, MutableSet<String>>()
     private val parent = HashMap<Pair<Int, String>, Pair<Int, String>>()
     private val textOfClass = HashMap<Pair<Int, String>, String>()
+
+    /** The word that the equality reasoning chose for a field, which is `true` or `false` for a boolean. */
+    private val chosenWord = HashMap<Pair<Int, String>, String>()
     private var freshTexts = 0
 
     private fun find(k: Pair<Int, String>): Pair<Int, String> {
@@ -460,7 +463,19 @@ internal class ExampleBuilder(
                 if (key != null && lit != null && lit.kind == "text") different.getOrPut(key) { HashSet() }.add(lit.text)
             }
         }
+        // The equality reasoning knows every class of texts, words, and booleans, and the value that the class must have.
+        val equalities = ValueAnalysis(b).equalities
+        for ((term, rep) in equalities.classes()) {
+            val a = fieldKey(term) ?: continue
+            val c = fieldKey(rep) ?: continue
+            union(a, c)
+        }
         for ((k, text) in literalOf) textOfClass[find(k)] = text
+        for ((term, word) in equalities.words()) {
+            val key = fieldKey(term) ?: continue
+            chosenWord[key] = word
+            textOfClass[find(key)] = word
+        }
 
         val records = ArrayList<ExampleRecord>()
         for (node in b.nodes.values) {
@@ -546,7 +561,7 @@ internal class ExampleBuilder(
                 }
             }
             VType.Text, VType.UuidT, VType.BytesT, VType.Id -> ExText(textOfClass[find(key)] ?: "text ${++freshTexts}".also { textOfClass[find(key)] = it })
-            VType.Bool -> ExBool(booleans[key] ?: false)
+            VType.Bool -> ExBool(chosenWord[key]?.let { it == "true" } ?: booleans[key] ?: false)
             VType.DateT -> ExDate(number?.let { toDecimal(it) } ?: BigDecimal(CLOCK_DAY))
             VType.DateTimeT -> ExDateTime(number?.let { toDecimal(it) } ?: BigDecimal(CLOCK_DAY))
             VType.DurationT -> ExDuration(number?.let { toDecimal(it) } ?: BigDecimal.ZERO)

@@ -11,27 +11,27 @@ Each spec was read for the rules that can leave a state that a constraint refuse
 | [02-discounts](refusals-02-discounts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [03-remind-issued](refusals-03-remind-issued.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [04-nudge](refusals-04-nudge.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [05-zero-total-receipts](refusals-05-zero-total-receipts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| [06-payments-positive](refusals-06-payments-positive.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 1 | 50 |
-| [bookings](refusals-bookings.md) | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 1 | 0 | 0 | 31 |
+| [05-zero-total-receipts](refusals-05-zero-total-receipts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [06-payments-positive](refusals-06-payments-positive.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 1 | 45 |
+| [bookings](refusals-bookings.md) | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 1 | 0 | 0 | 41 |
 | [enrollment](refusals-enrollment.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [gallery](refusals-gallery.md) | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
 | [loyalty](refusals-loyalty.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 | 0 |
-| [membership](refusals-membership.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 | 2 | 0 | 5 |
-| [moderation](refusals-moderation.md) | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 23 |
+| [membership](refusals-membership.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 | 2 | 0 | 7 |
+| [moderation](refusals-moderation.md) | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 26 |
 | [orders](refusals-orders.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [partition_drift](refusals-partition_drift.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [payments](refusals-payments.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [peptides](refusals-peptides.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 28 |
-| [pharmacy](refusals-pharmacy.md) | 0 | 0 | 0 | 0 | 3 | 4 | 0 | 6 | 1 | 1 | 1093 |
+| [peptides](refusals-peptides.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 31 |
+| [pharmacy](refusals-pharmacy.md) | 0 | 0 | 0 | 0 | 5 | 2 | 0 | 6 | 1 | 1 | 947 |
 | [platelayout](refusals-platelayout.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [shipping](refusals-shipping.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [vendors](refusals-vendors.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [loan-request](refusals-loan-request.md) | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 5 |
-| [parts-order](refusals-parts-order.md) | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| [seat-claim](refusals-seat-claim.md) | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
+| [loan-request](refusals-loan-request.md) | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 6 |
+| [parts-order](refusals-parts-order.md) | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [seat-claim](refusals-seat-claim.md) | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 2 |
 | [studio-reservation](refusals-studio-reservation.md) | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| total | 0 | 0 | 2 | 1 | 7 | 5 | 0 | 15 | 5 | 3 | 1240 |
+| total | 0 | 0 | 2 | 1 | 9 | 3 | 0 | 15 | 5 | 3 | 1107 |
 
 ## Every error (every firing is refused)
 

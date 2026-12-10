@@ -95,7 +95,7 @@ The answer is one of four verdicts:
   impossible. The verdict lists those facts.
 - `CouldNotTell`: the search grew past the node limit (200 nodes in a branch by default), past the limit on branches, or past the row limit of the linear reasoning (2000 inequalities by default).
 
-The limits of this version: the tableau does not reason about text beyond equality with a literal, and relates a sum over
+The limits of this version: the tableau does not reason about the content of a text (`contains`, `matches`, `length`), and relates a sum over
 a collection to the elements of the collection only through the facts described under "Facts about counts and sums". It does not look at the effects of rules, only at their conditions. Because the tableau never picks values, a
 `Possible` verdict says that no clash exists in the structure that the tableau understands, which is weaker
 than saying the condition is satisfiable.
@@ -249,8 +249,42 @@ together." The common case of one lower limit and one upper limit on a single va
 
 The limits of the linear reasoning: a count is related to its collection only through "at least n" and "at most n", and a
 sum is related to the elements only through the facts described next; two different collections of the same records (a
-filtered one and an unfiltered one) are related to each other only through the regions that the section "Regions" describes; text is compared only
-for equality with a literal; and times of day are ordered but have no arithmetic.
+filtered one and an unfiltered one) are related to each other only through the regions that the section "Regions" describes; texts, words, and booleans
+are compared by the equality reasoning of the next section; and times of day are ordered but have no arithmetic.
+
+### Equality reasoning about texts, words, and booleans
+
+The linear reasoning reads numbers, dates, and durations. A comparison of two texts says nothing to the linear reasoning, so `Equalities.kt`
+reads the comparisons that the linear reasoning leaves alone. A comparison of two literals is also decided at once.
+
+**Two literals.** `foldLiterals` (in `Negation.kt`) answers a comparison of two written values, and the answer replaces the comparison wherever
+conditions are put into normal form, so `"new" == "bad"` becomes a condition that can never hold. The same answer is used when the tableau adds a
+comparison to a branch, because a substitution (a rule that writes a literal into a field, for example) can leave two literals side by side. Numbers
+are compared by value, durations by length, and two texts or two booleans only for equality. A `none` follows the two-valued logic of Velle: `==` holds
+between two absent values and fails between an absent value and a present one, and `!=` holds exactly when `==` does not.
+
+**Terms and classes.** A term is a stored text field, a stored field of an enumerated type (`Role is one of "pharmacist", ...`), a stored boolean
+field, or a text or boolean literal. For each branch, an equality joins two terms into one class (a union-find), and a disequality is kept in a list.
+The same rules about absent values apply as in the linear reasoning: an equality links its sides only when one side is certainly present (and then
+both are), and a disequality can clash only when both sides are certainly present, because `!=` holds on an absent value. A comparison under `not`
+counts as the opposite comparison once both sides are certainly present. A boolean is never compared with a text, so the two families do not mix.
+
+**Clashes.** A branch closes when one class holds two different literals, when a disequality joins two terms of one class (this covers
+`a == b`, `b == c`, `a != c`, and two records that share a key, where the key of a second record is equal to the key of the first and the key is `unique`),
+when a class holds a literal that is not a word of the enumerated type of a field, or when the classes that must all differ need more words than the type
+has (the two booleans, or the few words of an enumeration, found by a small search). The explanation names the comparisons of a minimal set, after the
+set is shrunk by dropping each comparison in turn, as in the linear reasoning.
+
+**Exactness and examples.** A comparison between two such terms is exact when an equality has one side that is certainly present, and a disequality has
+a literal side or two sides that are certainly present. A branch whose comparisons are all exact can be `Possible`. The reasoning then picks a value for
+each class that has a literal or only a few possible words, and the `ExampleBuilder` uses the choice: equal classes get one value, a class with a literal gets
+the literal, a class of an enumeration gets a word that differs from the words of the classes that must differ from it, and every other class gets its own fresh text.
+When the classes could be given different words only if an optional value that is not certainly present is present, the branch is not called exact, and the
+verdict stays `NoClashFound`. The evaluator confirms the example, and `--cross-check` reports no disagreement.
+
+**What is left out.** The reasoning does not look inside a text: `contains`, `matches`, `startsWith`, `length`, and a function that makes a text are
+not terms. An identical call that appears with its opposite in one branch already clashes through the general rule that a condition and its opposite
+cannot both hold. The order of two texts is not read, and records are compared by merging nodes, not by this reasoning.
 
 ### Facts about counts and sums
 
@@ -395,7 +429,7 @@ constructor argument `closeCollections = false` turns the whole step off.
 that the earlier code called exactly possible. The first run showed disagreements that were real bugs in the tableau: members of a
 union or taken-shape collection were ignored (`Branch.holdsRecordsOf` now reads them), a node could be in two disjoint union
 shapes or in none of them (`unionClash`), and prohibitions were not applied to nodes made late in the search. The last run
-reports 4732 exact `Possible` verdicts, 2496 of them closed by an example, 0 disagreements, and 2 that could not be checked.
+reports 4759 exact `Possible` verdicts, 2514 of them closed by an example, 0 disagreements, and 2 that could not be checked.
 
 The map reports print one checked example per pair, and a line with the closing statistics for each spec.
 

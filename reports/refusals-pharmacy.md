@@ -10,12 +10,12 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | every firing rolls back unless repaired | 0 |
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
-| inputs refused at transaction end: depend on the books | 3 |
+| inputs refused at transaction end: depend on the books | 5 |
 | rule can never fire | 0 |
-| could not tell | 4 |
+| could not tell | 2 |
 | safe | 6 |
 
-The tableau took 1093 ms.
+The tableau took 947 ms.
 
 ## Errors
 
@@ -35,16 +35,12 @@ None.
 
 ## Inputs refused when the transaction ends because of the books
 
-3 cases are not listed, because the refusal depends on the books and the door cannot decide the answer from the input alone. Run the command with `--all-inputs` to list the cases.
+5 cases are not listed, because the refusal depends on the books and the door cannot decide the answer from the input alone. Run the command with `--all-inputs` to list the cases.
 
 ## Could not tell
 
 For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
 
-- **RecordHire**, through the creation of a Staff record from { name: name, email: email, identityId: identityId, role: role }, against 39: email: text unique.
-  The tableau found no clash but could not show a state, because it does not reason exactly about this.actor.email == this.email; (a second Staff).email == this.email; (a second Staff).email != this.actor.email.
-- **RecordHire**, through the creation of a Staff record from { name: name, email: email, identityId: identityId, role: role }, against 40: identityId: text unique.
-  The tableau found no clash but could not show a state, because it does not reason exactly about this.actor.identityId == this.identityId; (a second Staff).identityId == this.identityId; (a second Staff).email != this.actor.email.
 - **AdjustCount**, through a write of the rule, against 9: never (StockLot where onHand < 0).
   The constraint sums a collection of StockAdjustment records that the rule adds to.
 - **RecordFill**, through a write of the rule, against 9: never (StockLot where onHand < 0).
@@ -85,11 +81,7 @@ Each refusal below turns away only acts that would end in a refused state anyway
 
 No advisory is reported for the cases below, because the tableau could not tell.
 
-- 39: email: text unique: The tableau could not decide for every rule that writes records of Staff. RecordHire: The tableau found no clash but could not show a state, because it does not reason exactly about this.actor.email == this.email; (a second Staff).email == this.email; (a second Staff).email != this.actor.email.
-- 40: identityId: text unique: The tableau could not decide for every rule that writes records of Staff. RecordHire: The tableau found no clash but could not show a state, because it does not reason exactly about this.actor.identityId == this.identityId; (a second Staff).identityId == this.identityId; (a second Staff).email != this.actor.email.
 - 11: never (CountLot where counted < 0), rule AdjustCount, 9: never (StockLot where onHand < 0): The constraint sums a collection of StockAdjustment records that the rule adds to.
-- 31: HireStaff requires actor to be Administrator, rule RecordHire, 39: email: text unique: The tableau found no clash while it checked that the written state breaks the constraint, and could not show a state.
-- 31: HireStaff requires actor to be Administrator, rule RecordHire, 40: identityId: text unique: The tableau found no clash while it checked that the written state breaks the constraint, and could not show a state.
 
 ## Constraints that the tableau cannot read
 

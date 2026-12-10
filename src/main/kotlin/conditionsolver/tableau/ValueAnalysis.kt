@@ -68,6 +68,9 @@ internal class ValueAnalysis(
     private val absents = entries.filter { (it.cond as? Not)?.inner is Present }
     private val linearizer = Linearizer()
 
+    /** The reasoning about equality between texts, words, and booleans, which the linear reasoning does not read. See Equalities.kt. */
+    val equalities: EqualityReasoning by lazy { EqualityReasoning(b, entries, ::isPresent) }
+
     /** The values that the atoms of the branch force to be present, each with the entries that show it. */
     private val knownPresent = LinkedHashMap<Value, List<Entry>>()
 
@@ -115,6 +118,7 @@ internal class ValueAnalysis(
     /** Throws a [Clash] when the comparisons of the branch cannot all hold, and [LimitReached] when the elimination grows past the row limit. */
     fun check() {
         checkAbsent()
+        equalities.check()
         val core = analysis().contradiction ?: return
         throw explain(analysis(), core)
     }
@@ -135,6 +139,7 @@ internal class ValueAnalysis(
                 )
             }
             if (a.unchecked > 0) add("${a.unchecked} comparisons with != beyond the $MAX_SPLITS that the reasoning checks")
+            equalities.limitation?.let { add(it) }
         }
     }
 
@@ -469,6 +474,8 @@ internal class ValueAnalysis(
      * the records of the collection) could still make the branch impossible, so the comparison is not exact.
      */
     fun isExactCompare(c: Compare): Boolean {
+        // Texts, words of an enumeration, and booleans are compared by the equality reasoning.
+        equalities.exactness(c, negated = false)?.let { return it }
         if (isBoolean(c.left) || isBoolean(c.right)) return true
         val l = linearizer.lin(c.left)
         val r = linearizer.lin(c.right)
@@ -489,6 +496,9 @@ internal class ValueAnalysis(
         }
         return false
     }
+
+    /** Whether the equality reasoning reads the comparison [c] that sits under a `not` exactly, which holds when both sides are certainly present. */
+    fun isExactNegatedCompare(c: Compare): Boolean = equalities.exactness(c, negated = true) == true
 
     /** Whether the tableau reasons exactly about "the value is present" or "the value is absent". */
     fun isExactPresence(v: Value): Boolean = isStoredScalar(v)

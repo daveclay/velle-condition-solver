@@ -33,6 +33,7 @@ import conditionsolver.conditions.UnresolvedCondition
 import conditionsolver.conditions.Value
 import velle.VType
 import conditionsolver.conditions.negate
+import conditionsolver.conditions.foldLiterals
 import conditionsolver.conditions.mayBeAbsent
 
 /** The word that introduces a prohibition in a clash sentence. The search reads the number after the word. */
@@ -533,6 +534,11 @@ internal class Branch private constructor(
         }
         if (c is Not && !isAtom(c) && c.inner !is Defined && c.inner !is DerivedHolds) c = negate(c.inner)
         if (c == Always) return false
+        // A comparison of two written values is true or false whatever the records hold.
+        literalVerdict(c)?.let { holds ->
+            if (holds) return false
+            throw Clash(listOf("${say(c)} must hold${tail(Entry(-1, Always, rule, causes, part))}, but the two written values that the comparison reads give a false answer whatever the records hold."))
+        }
         // A value is equal to itself, present or absent, and is never different from itself.
         (c as? Compare)?.let { if (it.left == it.right) { if (it.op == CompareOp.EQ) return false; if (it.op == CompareOp.NE) throw Clash(listOf("${say(c)} must hold${tail(Entry(-1, Always, rule, causes, part))}, but a value is never different from itself.")) } }
         ((c as? Not)?.inner as? Compare)?.let { if (it.left == it.right && it.op == CompareOp.EQ) throw Clash(listOf("${say(c)} must hold${tail(Entry(-1, Always, rule, causes, part))}, but a value is never different from itself.")) }
@@ -541,6 +547,20 @@ internal class Branch private constructor(
             throw Clash(listOf("${say(c)} must hold${tail(Entry(-1, Always, rule, causes, part))}, but a value that it reads is absent because a selection finds no record, and a test like that cannot hold on an absent value."))
         }
         return insert(find(at), Entry(nextSeq++, c, rule, causes, part))
+    }
+
+    /** Whether a comparison of two literals, or the negation of one, holds. Null means that the condition is not such a comparison, or that the literals do not decide the answer. */
+    private fun literalVerdict(c: Condition): Boolean? {
+        val negated = c is Not
+        val compare = (if (c is Not) c.inner else c) as? Compare ?: return null
+        val holds = foldLiterals(Compare(compare.op, plain(compare.left), plain(compare.right))) ?: return null
+        return holds != negated
+    }
+
+    /** The words that a field of an enumerated type may hold, or null when the type is not an enumeration. */
+    fun wordsOf(type: VType): List<String>? {
+        val inner = if (type is VType.Optional) type.inner else type
+        return (inner as? VType.Ext)?.let { conditions.model.enums[it.qualifiedName.substringAfter('.')]?.words }
     }
 
     /** For `x is some` or `x is none` about a selection, the selection and whether the test says that the selection finds a record. */

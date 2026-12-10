@@ -61,7 +61,10 @@ internal fun nnf(c: Condition, negate: Boolean): Condition = when (c) {
     }
     is Compare -> {
         val flat = booleanForm(Compare(c.op, normalize(c.left), normalize(c.right)))
+        val folded = foldLiterals(flat)
         when {
+            // A comparison of two written values has the same answer in every state, so the answer replaces the comparison.
+            folded != null -> if (folded != negate) Always else Never
             flat.isBooleanForm() -> if (negate) Compare(CompareOp.EQ, flat.left, flipped(flat.right as Literal)) else flat
             !negate -> flat
             !mayBeAbsent(flat.left) && !mayBeAbsent(flat.right) -> flat.copy(op = flat.op.negated())
@@ -119,4 +122,55 @@ internal fun mayBeAbsent(v: Value): Boolean = when (v) {
     is Latest -> true
     is Conditional -> mayBeAbsent(v.then) || mayBeAbsent(v.otherwise)
     is RecordValue, is Count, is Sum, Now, Today -> false
+}
+
+/**
+ * Decides a comparison of two literals, or returns null when the comparison is not decided by the two written values alone.
+ * Numbers are compared by value, so `5` and `5.0` are the same. Two texts, and two booleans, are compared for equality only,
+ * because the tableau does not read an order of texts. Two durations are compared by length. A `none` is absent, and Velle's
+ * logic says that `==` holds between two absent values and fails between an absent and a present one, that `!=` holds exactly
+ * when `==` does not, and that an ordered comparison holds only when both sides are present.
+ */
+internal fun foldLiterals(c: Compare): Boolean? {
+    val l = c.left as? Literal ?: return null
+    val r = c.right as? Literal ?: return null
+    if (l.kind == "none" || r.kind == "none") {
+        val same = l.kind == r.kind
+        return when (c.op) {
+            CompareOp.EQ -> same
+            CompareOp.NE -> !same
+            else -> false
+        }
+    }
+    val numeric = setOf("integer", "decimal")
+    val order: Int = when {
+        l.kind in numeric && r.kind in numeric ->
+            runCatching { java.math.BigDecimal(l.text).compareTo(java.math.BigDecimal(r.text)) }.getOrNull() ?: return null
+        l.kind == "duration" && r.kind == "duration" -> {
+            val a = durationSeconds(l.text) ?: return null
+            val b = durationSeconds(r.text) ?: return null
+            a.compareTo(b)
+        }
+        (l.kind == "text" && r.kind == "text") || (l.kind == "boolean" && r.kind == "boolean") ->
+            if (c.op == CompareOp.EQ || c.op == CompareOp.NE) (if (l.text == r.text) 0 else 1) else return null
+        else -> return null
+    }
+    return when (c.op) {
+        CompareOp.EQ -> order == 0
+        CompareOp.NE -> order != 0
+        CompareOp.LT -> order < 0
+        CompareOp.LE -> order <= 0
+        CompareOp.GT -> order > 0
+        CompareOp.GE -> order >= 0
+    }
+}
+
+private fun durationSeconds(text: String): java.math.BigDecimal? {
+    val parts = text.split(" ")
+    if (parts.size != 2) return null
+    val unit = when (parts[1]) {
+        "seconds" -> 1L; "minutes" -> 60L; "hours" -> 3600L; "days" -> 86400L; "weeks" -> 604800L
+        else -> return null
+    }
+    return runCatching { java.math.BigDecimal(parts[0]).multiply(java.math.BigDecimal(unit)) }.getOrNull()
 }

@@ -16,7 +16,7 @@ import velle.VType
 /** The family of values that a comparison puts in order. Values of different kinds are never mixed. */
 internal enum class Kind { NUM, DATE, DATETIME, TIME, DURATION }
 
-private fun kindOf(t: VType): Kind? = when (val inner = if (t is VType.Optional) t.inner else t) {
+internal fun kindOf(t: VType): Kind? = when (val inner = if (t is VType.Optional) t.inner else t) {
     is VType.Num -> Kind.NUM
     // An amount of money is ordered and summable, and a number constant is a valid amount, so the amount is read as a decimal number.
     is VType.Ext -> if (inner.qualifiedName.substringAfterLast('.') == "Money") Kind.NUM else null

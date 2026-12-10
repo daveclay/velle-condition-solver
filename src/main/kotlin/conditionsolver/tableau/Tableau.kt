@@ -772,7 +772,7 @@ private class Search(
             when (atom) {
                 is InRefinement -> false
                 is Present -> !values.isExactPresence(atom.value)
-                is Compare -> !(isBooleanTest(atom) || (c !is Not && values.isExactCompare(atom)))
+                is Compare -> !(isBooleanTest(atom) || (if (c is Not) values.isExactNegatedCompare(atom) else values.isExactCompare(atom)))
                 else -> true
             }
         }
