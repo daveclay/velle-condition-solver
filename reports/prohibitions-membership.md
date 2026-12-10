@@ -12,7 +12,7 @@ The refinement map of the spec was built three times: with prohibitions off, wit
 | questions | 186 | 187 | 187 |
 | questions that hit the node limit | 0 | 0 | 0 |
 | questions the tableau could not tell | 0 | 0 | 0 |
-| time in ms | 40 | 18 | 25 |
+| time in ms | 52 | 20 | 23 |
 
 Of the pairs that change, 6 gain a proof and 0 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
 
@@ -27,12 +27,12 @@ Pairs that change classification: 6 pairs between off and own, 0 pairs between o
 
 | base | A | B | off | own | all | effect | prohibitions | what changed |
 |---|---|---|---|---|---|---|---|---|
-| Member | SelfReferral | ActiveMember | not settled | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
-| Member | SelfReferral | Delinquent | not settled | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
-| Member | SelfReferral | DeepDelinquent | not settled | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
-| Member | SelfReferral | ChronicDelinquent | not settled | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
+| Member | SelfReferral | ActiveMember | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
+| Member | SelfReferral | Delinquent | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
+| Member | SelfReferral | DeepDelinquent | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
+| Member | SelfReferral | ChronicDelinquent | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
 | Member | SelfReferral | MemberWithDisputedCharge | not settled | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
-| Member | SelfReferral | LateEscalatedMember | not settled | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
+| Member | SelfReferral | LateEscalatedMember | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | own: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
 
 ## Prohibitions not used
 

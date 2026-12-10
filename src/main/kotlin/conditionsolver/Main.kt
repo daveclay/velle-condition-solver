@@ -18,6 +18,8 @@ import java.io.File
  * uses as background facts (`all` when the flag is absent).
  * With the flag `--compare-prohibitions`, the program maps one spec, or every example spec, under each of the three settings
  * and reports the pairs of refinements that the settings classify differently.
+ * With the flag `--cross-check`, the program builds a finite example for every `Possible` verdict of a branch without counts or sums and
+ * checks the example with the independent evaluator.
  * With the flag `--inventory`, the program writes `reports/unsettled-inventory.md`, which sorts the pairs that the map leaves
  * not settled by what blocks them.
  */
@@ -36,6 +38,10 @@ fun main(arguments: Array<String>) {
     val positional = arguments.filterIndexed { i, a -> !a.startsWith("--") && !(flagAt >= 0 && i == flagAt + 1) }
     if ("--map" in arguments) {
         mapRefinements(positional.firstOrNull(), use)
+        return
+    }
+    if ("--cross-check" in arguments) {
+        crossCheck(positional.firstOrNull())
         return
     }
     if ("--inventory" in arguments) {

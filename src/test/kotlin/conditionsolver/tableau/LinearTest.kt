@@ -40,12 +40,12 @@ class LinearTest {
 
     private fun probe(shape: String, predicate: String, rowCap: Int = ValueAnalysis.DEFAULT_ROW_CAP): Verdict {
         val conditions = conditions("shape Probe = $shape where $predicate")
-        return Tableau(conditions, rowCap = rowCap).canHold(shape, conditions.expanded(conditions.refinement("Probe")!!.condition))
+        return Tableau(conditions, rowCap = rowCap, closeCollections = false).canHold(shape, conditions.expanded(conditions.refinement("Probe")!!.condition))
     }
 
     private fun together(shape: String, vararg refinements: String): Verdict {
         val conditions = conditions()
-        return Tableau(conditions).canAllHold(shape, refinements.map { conditions.expanded(conditions.refinement(it)!!.condition) })
+        return Tableau(conditions, closeCollections = false).canAllHold(shape, refinements.map { conditions.expanded(conditions.refinement(it)!!.condition) })
     }
 
     private fun explanation(v: Verdict): String = assertIs<Verdict.Contradictory>(v, v.lines().joinToString("\n")).explanation.joinToString(" ")

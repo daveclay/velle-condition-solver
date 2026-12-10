@@ -36,7 +36,7 @@ class SumTest {
         useSumFacts: Boolean = true,
     ): Verdict {
         val conditions = Conditions(Model(Parser.parse("$base\n$extra\nshape Probe = Invoice where $predicate")))
-        return Tableau(conditions, prohibitionUse = use, useSumFacts = useSumFacts)
+        return Tableau(conditions, prohibitionUse = use, useSumFacts = useSumFacts, closeCollections = false)
             .canHold("Invoice", conditions.expanded(conditions.refinement("Probe")!!.condition))
     }
 
@@ -125,7 +125,7 @@ class SumTest {
         """.trimIndent()
         fun check(predicate: String): Verdict {
             val conditions = Conditions(Model(Parser.parse("$optional $predicate")))
-            return Tableau(conditions).canHold("Invoice", conditions.expanded(conditions.refinement("Probe")!!.condition))
+            return Tableau(conditions, closeCollections = false).canHold("Invoice", conditions.expanded(conditions.refinement("Probe")!!.condition))
         }
         // Every amount that is present is positive, and an absent amount adds nothing, so the total is never negative.
         assertIs<Verdict.Contradictory>(check("sum(payments, amount) < 0"))
@@ -144,7 +144,7 @@ class SumTest {
             never (Payment where amount < sum(refunds, amount))
         """.trimIndent()
         val conditions = Conditions(Model(Parser.parse("$base\n$spec\nshape Probe = Invoice where sum(payments, amount) < 0")))
-        val tableau = Tableau(conditions)
+        val tableau = Tableau(conditions, closeCollections = false)
         val v = tableau.canHold("Invoice", conditions.expanded(conditions.refinement("Probe")!!.condition))
         // The lower limit of a payment would need the limit of the refunds, which is given up, so no fact about the payments exists.
         assertNoClash(v)

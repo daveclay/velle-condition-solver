@@ -277,12 +277,8 @@ and the matching upper fact. The comparisons that the branch holds about each `f
 turn the result strict, so `count(payments) >= 1` with `sum(payments, amount) <= 0` is a clash when every amount must be above zero.
 The element facts are added only when the field is certainly present.
 
-**Only clashes.** The facts make `Contradictory` answers stronger. A comparison that reads a sum stays inexact, and the verdict
-stays `NoClashFound` instead of `Possible`: showing that a sum can reach a chosen value would need records whose amounts add up to
-the value and that also meet the filter and every other condition, which the tableau cannot check. The explanation of a clash
-names the fact, as in "sum(...) >= 0 * count(...), because every Payment has amount > 0 (prohibition 1)", or "(from the filter of the
-collection)" when the proof of the limit used no prohibition. The numbers of the prohibitions in the fact are added to the
-prohibitions that the `Contradictory` verdict lists.
+**Examples make sums possible.** The facts alone only strengthen `Contradictory` answers. A branch that reads a count or a sum
+becomes `Possible` only through the closing step that the next section describes.
 
 A later step can relate two collections of the same records, for example that `count(c where p) <= count(c)`, and `sum(c where
 p, f) <= sum(c, f)` when `f` is never negative. The place for those facts is `CollectionFacts.addTo`, and `CollectionBounds.sumBounds`
@@ -292,6 +288,38 @@ tells when `f` is never negative.
 
 `./gradlew run --args="--check <spec>"` asks the tableau about every refinement and every rule of a spec, and
 prints the verdict, with the explanation or the sketch, for each.
+
+### Closing the collections and checking an example
+
+A branch that reads a count or a sum is shown possible only by building a finite example and checking the example with an
+independent evaluator. This step is `Closer` in `Closing.kt`. It runs only for a branch that is otherwise exact, and the verdict
+stays `NoClashFound` (with the reason in `NoClashFound.closing`) whenever any step fails.
+
+1. **Close.** The collections that the branch reads are treated as complete. For every member of a read collection, the branch
+   decides by branching whether the member meets the `where` or does not. Optional links that a read value passes through are made
+   present. Two records that the branch says are equal are merged into one node.
+2. **Solve.** Each count becomes the exact number of qualifying members, and each sum becomes the linear total of the element
+   field over those members. The rows join the Fourier-Motzkin elimination, which gives a witness. A product of two unknowns is
+   made linear by pinning one factor to 1, 2, or 3, one variant after the other.
+3. **Build.** `ExampleBuilder` turns every node of the branch into a record, with numbers from the witness, fresh texts, enum
+   words that avoid the ruled-out literals, and a concrete shape for each union node.
+4. **Check.** `Evaluator` (in `Evaluator.kt`) evaluates the question and every prohibition in use for every record. The evaluator
+   shares no reasoning with the tableau and is three-valued: `null` means "cannot evaluate", and `null` never counts as success.
+   Only an example that passes makes the verdict `Possible`, and the `Sketch` then prints the example.
+
+**Iterative deepening.** When the closed collections cannot meet the comparisons, the tableau adds one, then two, then three extra
+members per question and tries again. Caps (`MAX_EXTRA_MEMBERS`, `MAX_CLOSING_BRANCHES`, `CLOSING_NODE_CAP`) end the search, and a
+cap never gives `Contradictory`; the answer stays `NoClashFound`. Nested collections are closed by the same steps. The
+constructor argument `closeCollections = false` turns the whole step off.
+
+**Soundness fixes found by the cross-check.** The command `--cross-check [spec]` runs the evaluator on the example of every branch
+that the earlier code called exactly possible. The first run showed disagreements that were real bugs in the tableau: members of a
+union or taken-shape collection were ignored (`Branch.holdsRecordsOf` now reads them), a node could be in two disjoint union
+shapes or in none of them (`unionClash`), and prohibitions were not applied to nodes made late in the search. The last run
+reports 4330 exact `Possible` verdicts, 2065 of them closed by an example, 0 disagreements, and 417 that could not be checked,
+mostly because a refinement has an unresolved definition (several bindings, `contains`, `matches`, or a collection of values).
+
+The map reports print one checked example per pair, and a line with the closing statistics for each spec.
 
 ## Comparing the two readings of a membership test on an absent record
 

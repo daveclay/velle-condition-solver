@@ -12,11 +12,11 @@ The refinement map of the spec was built three times: with prohibitions off, wit
 | questions | 28 | 38 | 38 |
 | questions that hit the node limit | 0 | 0 | 0 |
 | questions the tableau could not tell | 0 | 0 | 0 |
-| time in ms | 37 | 18 | 20 |
+| time in ms | 61 | 47 | 29 |
 
-Of the pairs that change, 0 gain a proof and 3 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
+Of the pairs that change, 0 gain a proof and 0 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
 
-Pairs that change classification: 0 pairs between off and own, 3 pairs between own and all, 3 pairs between off and all.
+Pairs that change classification: 0 pairs between off and own, 0 pairs between own and all, 0 pairs between off and all.
 
 ## Empty refinements and base shapes
 
@@ -24,11 +24,7 @@ No refinement or base shape is empty under any setting.
 
 ## Pairs whose classification changes
 
-| base | A | B | off | own | all | effect | prohibitions | what changed |
-|---|---|---|---|---|---|---|---|---|
-| PeptideBatch | Fermented | Ordered | partly overlap | partly overlap | not settled | certainty lost |  | all: Fermented and Ordered together, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0<br>all: Fermented outside Ordered, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0<br>all: Ordered outside Fermented, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0<br>all: outside both, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0 |
-| PeptideBatch | Fermented | Composite | partly overlap | partly overlap | not settled | certainty lost |  | all: Fermented and Composite together, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0<br>all: Fermented outside Composite, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0<br>all: Composite outside Fermented, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0<br>all: outside both, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0 |
-| PeptideBatch | Ordered | Composite | partly overlap | partly overlap | not settled | certainty lost |  | all: Ordered and Composite together, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0<br>all: Ordered outside Composite, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0<br>all: Composite outside Ordered, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0<br>all: outside both, now not settled: no clash found, but the tableau did not reason about: this.remainingMg >= 0 |
+No pair changes classification.
 
 ## Prohibitions not used
 

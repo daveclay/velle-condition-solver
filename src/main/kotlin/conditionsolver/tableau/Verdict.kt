@@ -26,6 +26,8 @@ sealed interface Verdict {
         val branch: List<conditionsolver.conditions.Condition> = emptyList(),
         /** The reasons, other than a condition, why the branch is not called possible. */
         val limitations: List<String> = emptyList(),
+        /** When the closing step tried to build a checked example and failed, the reason, in words. */
+        val closing: String? = null,
     ) : Verdict
 
     /** The node limit was reached. */
@@ -35,9 +37,12 @@ sealed interface Verdict {
 /** A condition that the tableau does not reason about exactly, with the sentence that says it. */
 data class Blocker(val condition: conditionsolver.conditions.Condition, val said: String)
 
-/** A small world of placeholder records that meets a condition, as far as the tableau can tell. */
-data class Sketch(val nodes: List<SketchNode>, val edges: List<SketchEdge>) {
-    override fun toString(): String = buildString {
+/**
+ * A small world of placeholder records that meets a condition, as far as the tableau can tell. When [example] is not null,
+ * the world was turned into a finite example with real values, and an independent evaluator accepted the example.
+ */
+data class Sketch(val nodes: List<SketchNode>, val edges: List<SketchEdge>, val example: Example? = null) {
+    override fun toString(): String = example?.toString() ?: buildString {
         for (node in nodes) {
             append(node.name).append(" (").append(node.shape).append(")\n")
             for (edge in edges.filter { it.from == node.name }) {
@@ -71,6 +76,7 @@ fun Verdict.lines(): List<String> = buildList {
         is Verdict.Possible -> v.sketch.toString().lines().forEach { add("  $it") }
         is Verdict.NoClashFound -> {
             add("  not reasoned about: ${v.opaque.joinToString("; ")}")
+            v.closing?.let { add("  closing the collections did not give a checked example: $it") }
             v.sketch.toString().lines().forEach { add("  $it") }
         }
         is Verdict.CouldNotTell -> add("  ${v.why}")

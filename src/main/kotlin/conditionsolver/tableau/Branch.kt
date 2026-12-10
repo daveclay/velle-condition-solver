@@ -124,6 +124,13 @@ internal class Branch private constructor(
     /** The pairs `(node, prohibition number)` for which the negated prohibition has already been added to the node. */
     private val appliedProhibitions = HashSet<Pair<Int, Int>>()
 
+    /** How many members the closing step added to collections on this branch, and the index of the collection that received the last one. */
+    var extraMembers = 0
+    var lastExtraIndex = -1
+
+    /** Whether the closing step already works on this branch, which means that an ancestor of the branch was inexact and read a count or a sum. */
+    var closing = false
+
     constructor(
         conditions: Conditions,
         nodeLimit: Int,
@@ -155,6 +162,9 @@ internal class Branch private constructor(
         c.nameCounts.putAll(nameCounts)
         c.appliedProhibitions.addAll(appliedProhibitions)
         c.involved.addAll(involved)
+        c.extraMembers = extraMembers
+        c.lastExtraIndex = lastExtraIndex
+        c.closing = closing
         return c
     }
 
@@ -289,7 +299,7 @@ internal class Branch private constructor(
     fun members(coll: Collection): List<Int> {
         val shape = coll.elementShape
         return when (val s = coll.source) {
-            is AllOf -> nodes.values.filter { it.shape == s.shape }.map { it.id }
+            is AllOf -> nodes.values.filter { holdsRecordsOf(it.shape, s.shape) }.map { it.id }
             is Related -> {
                 val x = find(((s.from as RecordValue).record as Placeholder).id)
                 val rel = s.relationship
@@ -300,10 +310,51 @@ internal class Branch private constructor(
                         multi.filter { it.second == rel.field && find(it.third) == x }.map { it.first }
                     else -> multi.filter { find(it.first) == x && it.second == rel.field }.map { it.third }
                 }
-                found.map { find(it) }.distinct().filter { nodes.getValue(it).shape == shape }
+                found.map { find(it) }.distinct().filter { holdsRecordsOf(nodes.getValue(it).shape, shape) }
             }
             else -> emptyList()
         }
+    }
+
+    private fun known(name: String) = name in conditions.model.shapes || name in conditions.model.refinements
+
+    /**
+     * Whether a node of shape [nodeShape] is a record that a collection of [elementShape] holds. The shapes are equal, or the element shape
+     * is a union (or a shape that several shapes take with `is`) and the node's shape is one of its operands, as a `ChargeResponse` is among
+     * the records of `AttemptOutcome`.
+     */
+    private fun holdsRecordsOf(nodeShape: String, elementShape: String): Boolean =
+        nodeShape == elementShape || (known(elementShape) && nodeShape in conditions.model.basesOf(elementShape))
+
+    /** The shapes that a record of the union shape [shape] may have, or an empty set when the shape is not a union of several shapes. */
+    private fun unionOperands(shape: String): Set<String> =
+        if (known(shape)) conditions.model.basesOf(shape).takeIf { it.size > 1 } ?: emptySet() else emptySet()
+
+    /**
+     * A node of a union of shapes is a record of exactly one of the shapes. The new entry clashes when it says that the node is in one
+     * shape while the label says that the node is in another, or when it says that the node is in none of the shapes while the label
+     * has already ruled out all the others.
+     */
+    private fun unionClash(home: Int, e: Entry): Clash? {
+        val node = nodes[home] ?: return null
+        val operands = unionOperands(node.shape)
+        if (operands.isEmpty()) return null
+        fun test(c: Condition): Pair<Boolean, String>? {
+            val (inner, positive) = if (c is Not) c.inner to false else c to true
+            val t = inner as? InRefinement ?: return null
+            val owner = (t.record as? RecordValue)?.record as? Placeholder ?: return null
+            if (find(owner.id) != home || t.name !in operands) return null
+            return positive to t.name
+        }
+        val (positive, name) = test(e.cond) ?: return null
+        val others = labels.getValue(home).values.mapNotNull { other -> test(other.cond)?.let { it to other } }
+        if (positive) {
+            val clashing = others.firstOrNull { (t, _) -> t.first && t.second != name } ?: return null
+            return Clash(listOf("${nodes.getValue(home).name} must be ${article(name)} $name${tail(e)}, and must be ${article(clashing.first.second)} ${clashing.first.second}${tail(clashing.second)}, but a record of ${node.shape} has exactly one of the shapes."))
+        }
+        val ruledOut = operands.filter { it != name }.all { o -> others.any { (t, _) -> !t.first && t.second == o } }
+        if (!ruledOut) return null
+        return Clash(listOf("${nodes.getValue(home).name} must be none of the shapes ${operands.joinToString(", ")}${tail(e)}, but a record of ${node.shape} has one of them."))
     }
 
     /** Puts the new node [y] into [coll]. */
@@ -365,6 +416,7 @@ internal class Branch private constructor(
         val home = homeOf(e.cond, at)
         val label = labels.getValue(home)
         if (e.cond in label) return false
+        unionClash(home, e)?.let { throw it }
         if (isAtom(e.cond)) for (other in label.values) clashBetween(other, e)?.let { throw it }
         presenceOf(e.cond)?.let { (f, present) ->
             val owner = (f.of as? RecordValue)?.record as? Placeholder ?: return@let
@@ -418,6 +470,37 @@ internal class Branch private constructor(
             }
         }
         return changed
+    }
+
+    // ── Closing ─────────────────────────────────────────────────────────────
+
+    /** Whether an optional record field was decided to be present, and no node has been made for the record that the field holds. */
+    fun hasUnmaterializedPresence(): Boolean =
+        presence.any { (key, present) -> present && !edges.containsKey(key) && find(key.first) == key.first }
+
+    /** Makes a node for every optional record field that was decided to be present and has no node yet. */
+    fun materializePresence() {
+        for ((key, present) in presence.entries.toList()) {
+            if (!present || edges.containsKey(key)) continue
+            val field = (presenceEntry[key]?.cond as? Present)?.value as? Field ?: continue
+            val owner = (field.of as? RecordValue)?.record as? Placeholder ?: continue
+            followCreate(placeholder(owner.id), field)
+        }
+    }
+
+    /** Adds a new node of the element shape of [coll] to the collection, as the closing step does when the sketch has too few members. */
+    fun addMember(coll: Collection): Int {
+        val owner = ((coll.source as? Related)?.from as? RecordValue)?.record as? Placeholder
+        val described = if (owner != null) "${coll.elementShape} of ${nameOf(owner)}" else coll.elementShape
+        val y = newNode(coll.elementShape, described, null)
+        link(coll, y)
+        extraMembers++
+        return y
+    }
+
+    /** Whether some node has not yet received a prohibition that applies to the node. */
+    fun hasUnappliedProhibitions(): Boolean = nodes.keys.any { id ->
+        find(id) == id && prohibitions.appliesTo(conditions.model, nodes.getValue(id).shape).any { (id to it.index) !in appliedProhibitions }
     }
 
     // ── Optional record fields ──────────────────────────────────────────────

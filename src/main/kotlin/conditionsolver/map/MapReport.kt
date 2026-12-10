@@ -48,7 +48,7 @@ object MapReport {
             "${p.b} outside ${p.a}" to p.bNotA,
             "outside both" to p.neither,
         )
-        return items.joinToString("<br>") { (what, ans) ->
+        val lines = items.map { (what, ans) ->
             val prefix = when (ans.fact) {
                 Fact.IMPOSSIBLE -> "Proven impossible"
                 Fact.SHOWN -> "Shown possible"
@@ -56,6 +56,10 @@ object MapReport {
             }
             "$prefix, $what: ${cell(ans.evidence)}"
         }
+        // One example for the pair keeps the report short: the first case that a checked example shows.
+        val shown = items.firstOrNull { it.second.example != null }
+        val example = shown?.let { (what, ans) -> listOf("Example, $what: ${cell(ans.example!!)}") }.orEmpty()
+        return (lines + example).joinToString("<br>")
     }
 
     private fun mermaidId(name: String) = name.replace(Regex("[^A-Za-z0-9_]"), "_")
@@ -91,11 +95,20 @@ object MapReport {
         }
     }.trimEnd()
 
+    /** One line about the closing step, or null when no question reached it. */
+    fun closingLine(c: ClosingCounts): String? {
+        if (c.tried == 0) return null
+        val failures = if (c.failures.isEmpty()) "" else c.failures.entries.joinToString(", ", prefix = ". Failures: ") { "${it.value} x ${it.key}" }
+        return "Closing: ${c.tried} questions tried to close collections, ${c.succeeded} ended in a checked example, ${c.failed} did not, " +
+            "${c.membersAdded} members were added, ${c.caps} stopped at a cap, ${c.millis} ms$failures."
+    }
+
     /** The Markdown report of one spec. */
     fun markdown(m: SpecMap): String = buildString {
         appendLine("# Refinement map: ${m.spec}")
         appendLine()
         appendLine("The map took ${m.millis} ms, with prohibitions set to ${m.use.word}. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.")
+        closingLine(m.closing)?.let { appendLine(); appendLine(it) }
         for (b in m.bases) {
             appendLine()
             appendLine("## ${b.base}")
@@ -150,6 +163,7 @@ object MapReport {
     /** The text for the terminal: the paragraph, the hierarchy, and one line for each pair. */
     fun text(m: SpecMap): String = buildString {
         appendLine("Refinement map of ${m.spec} (${m.millis} ms, prohibitions ${m.use.word})")
+        closingLine(m.closing)?.let { appendLine(it) }
         for (b in m.bases) {
             appendLine()
             appendLine("${b.base}: ${paragraph(b)}")
@@ -171,6 +185,12 @@ object MapReport {
         appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|")
         for (m in maps) appendLine("| [${m.spec}](map-${m.spec}.md) | ${m.refinementCount} | ${m.emptyCount} | ${m.pairCount} | ${m.same} | ${m.always} | ${m.splits} | ${m.neverOverlaps} | ${m.partly} | ${m.notSettled} | ${m.skipped.size} | ${m.millis} |")
         appendLine("| total | ${maps.sumOf { it.refinementCount }} | ${maps.sumOf { it.emptyCount }} | ${maps.sumOf { it.pairCount }} | ${maps.sumOf { it.same }} | ${maps.sumOf { it.always }} | ${maps.sumOf { it.splits }} | ${maps.sumOf { it.neverOverlaps }} | ${maps.sumOf { it.partly }} | ${maps.sumOf { it.notSettled }} | ${maps.sumOf { it.skipped.size }} | ${maps.sumOf { it.millis }} |")
+        val closing = maps.map { it.closing }
+        appendLine()
+        appendLine("Closing step, over every spec: ${closing.sumOf { it.tried }} questions tried to close collections, ${closing.sumOf { it.succeeded }} ended in a checked example, " +
+            "${closing.sumOf { it.failed }} did not, ${closing.sumOf { it.membersAdded }} members were added, ${closing.sumOf { it.caps }} questions stopped at a cap, ${closing.sumOf { it.millis }} ms.")
+        val failures = closing.flatMap { it.failures.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
+        if (failures.isNotEmpty()) appendLine("Failures by reason: " + failures.entries.joinToString(", ") { "${it.value} x ${it.key}" } + ".")
         if (notLoaded.isNotEmpty()) {
             appendLine()
             appendLine("Specs that did not load: ${notLoaded.joinToString("; ")}.")

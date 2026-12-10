@@ -11,6 +11,9 @@ import conditionsolver.conditions.DerivedValue
 import conditionsolver.conditions.Field
 import conditionsolver.conditions.Literal
 import conditionsolver.conditions.Not
+import conditionsolver.conditions.Now
+import conditionsolver.conditions.Today
+import conditionsolver.conditions.Sum
 import conditionsolver.conditions.Present
 import conditionsolver.conditions.Rewriter
 import conditionsolver.conditions.Value
@@ -43,6 +46,8 @@ private class Analysis(
     val witness: Boolean,
     /** The number of `!=` comparisons that were not checked because the branch has too many of them. */
     val unchecked: Int,
+    /** The values of the witness, for every unknown that the facts mention, or null when no witness was found. */
+    val values: Map<Value, Rational>? = null,
 )
 
 /**
@@ -50,7 +55,12 @@ private class Analysis(
  * the branch, decides which values must be present, turns the comparisons into linear inequalities, and looks for a
  * contradiction. [rowCap] is the largest number of inequalities that the elimination may hold at one time.
  */
-internal class ValueAnalysis(private val b: Branch, private val rowCap: Int = DEFAULT_ROW_CAP) {
+internal class ValueAnalysis(
+    private val b: Branch,
+    private val rowCap: Int = DEFAULT_ROW_CAP,
+    /** When given, the facts also say exactly what each count and sum is. See [Closure]. */
+    private val closure: Closure? = null,
+) {
     private val entries = b.entries().map { it.second }
     private val compares = entries.filter { it.cond is Compare }
     private val absents = entries.filter { (it.cond as? Not)?.inner is Present }
@@ -125,6 +135,29 @@ internal class ValueAnalysis(private val b: Branch, private val rowCap: Int = DE
         }
     }
 
+    /** The values of a witness for the facts, or null when no witness was found. Throws what [check] throws when the facts clash. */
+    fun solution(): Map<Value, Rational>? {
+        check()
+        return analysis().values
+    }
+
+    /** Whether an atom of the branch says that the value is absent. */
+    fun isAbsent(v: Value): Boolean = absents.any { ((it.cond as Not).inner as Present).value == v }
+
+    /** Solves the facts of a closed branch and says whether values were found, and if not, why. */
+    fun closedSolution(): ClosedSolution = try {
+        check()
+        val values = analysis().values
+        if (values != null) ClosedSolution.Solved(values)
+        else ClosedSolution.Unsolved(ClosingFailure.NO_WITNESS, limitations().firstOrNull() ?: "no values that meet all the comparisons were found")
+    } catch (c: Clash) {
+        ClosedSolution.Unsolved(ClosingFailure.INFEASIBLE, c.sentences.joinToString(" "))
+    } catch (l: LimitReached) {
+        ClosedSolution.Unsolved(ClosingFailure.LIMIT, l.message ?: "a limit was reached")
+    } catch (c: CannotClose) {
+        ClosedSolution.Unsolved(c.kind, c.message ?: "the collections could not be closed")
+    }
+
     private var cached: Analysis? = null
 
     private fun analysis(): Analysis {
@@ -195,12 +228,15 @@ internal class ValueAnalysis(private val b: Branch, private val rowCap: Int = DE
         // The rows for both sides of each `!=` are made before the unknowns are listed, because a `!=` may mention an unknown that nothing else does.
         val checked = disequalities.take(MAX_SPLITS)
         val splits = checked.map { d -> row(-d.diff, true, d.fact) to row(d.diff, true, d.fact) }
+        // A count that only a `!=` mentions is an unknown now, so a closed branch can state the count exactly.
+        if (closure != null) addClosedFacts(closure, facts, index, ::row)
         val unknowns = index.keys.toList()
         val solver = FourierMotzkin({ unknowns[it].whole }, rowCap)
         val base = facts.flatMap { it.rows }
         val cores = HashSet<Int>()
         var witness = false
         var feasible = false
+        var witnessValues: Map<Int, Rational>? = null
 
         // Each `!=` is split into `<` and `>`. The facts have a contradiction when every combination of choices has one.
         fun search(chosen: List<Row>, k: Int): Boolean {
@@ -210,7 +246,7 @@ internal class ValueAnalysis(private val b: Branch, private val rowCap: Int = DE
                 is Feasible -> {
                     if (k == checked.size) {
                         feasible = true
-                        if (outcome.witness != null) witness = true
+                        if (outcome.witness != null) { witness = true; witnessValues = outcome.witness }
                         return outcome.witness != null
                     }
                     val (less, greater) = splits[k]
@@ -221,7 +257,45 @@ internal class ValueAnalysis(private val b: Branch, private val rowCap: Int = DE
         val found = search(emptyList(), 0)
         // The search stops at the first witness. Without one, the branch is contradictory when no combination of choices was feasible.
         val contradiction = if (!found && !feasible) cores else null
-        return Analysis(facts, unknowns, contradiction, found, disequalities.size - checked.size)
+        return Analysis(
+            facts, unknowns, contradiction, found, disequalities.size - checked.size,
+            witnessValues?.entries?.associate { unknowns[it.key].value to it.value },
+        )
+    }
+
+    /**
+     * Adds the facts of a closed branch: every count and sum is exactly what the records of the branch make it, and `now` and
+     * `today` agree about the day. The counts and sums that the new facts introduce (a sum inside a derived field of an element)
+     * are closed as well, until no new count or sum is left.
+     */
+    private fun addClosedFacts(closure: Closure, facts: MutableList<Fact>, index: LinkedHashMap<Atom, Int>, row: (Lin, Boolean, Int) -> Row) {
+        val closed = HashSet<Value>()
+        do {
+            var changed = false
+            for (atom in index.keys.toList()) {
+                val v = atom.value
+                if ((v !is Count && v !is Sum) || !closed.add(v)) continue
+                changed = true
+                val (expression, note) = closure.expression(this, v, linearizer)
+                val unknown = linearizer.lin(v) ?: continue
+                val i = facts.size
+                facts.add(Fact(null, note, listOf(row(unknown - expression, false, i), row(expression - unknown, false, i))))
+            }
+        } while (changed)
+        val clock = index.keys.map { it.value }.filter { it == Now || it == Today }
+        if (clock.size == 2) {
+            val now = linearizer.lin(Now)!!
+            val today = linearizer.lin(Today)!!
+            val one = Lin(Kind.NUM, Rational.ONE, emptyMap())
+            var i = facts.size
+            facts.add(Fact(null, "today is the day that now falls in", listOf(row(now - today, false, i))))
+            i = facts.size
+            facts.add(Fact(null, "today is the day that now falls in", listOf(row(today + one - now, true, i))))
+        }
+        for ((expression, note) in closure.pins(index.keys.toList(), linearizer)) {
+            val i = facts.size
+            facts.add(Fact(null, note, listOf(row(expression, false, i), row(-expression, false, i))))
+        }
     }
 
     /** Shrinks the set of facts behind a contradiction by dropping each fact in turn and checking that the rest still clash. */

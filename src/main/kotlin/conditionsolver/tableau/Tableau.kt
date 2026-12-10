@@ -6,6 +6,7 @@ import conditionsolver.conditions.AtLeast
 import conditionsolver.conditions.AtMost
 import conditionsolver.conditions.Collection
 import conditionsolver.conditions.Compare
+import conditionsolver.conditions.ConditionPrinter
 import conditionsolver.conditions.Condition
 import conditionsolver.conditions.Conditions
 import conditionsolver.conditions.Defined
@@ -54,6 +55,11 @@ class Tableau(
     private val rowCap: Int = ValueAnalysis.DEFAULT_ROW_CAP,
     /** Whether the tableau adds background facts about the sums that a comparison reads. See [CollectionFacts]. */
     useSumFacts: Boolean = true,
+    /**
+     * Whether a branch that reads counts or sums is closed, so that the branch can be shown possible by a checked example.
+     * See Closing.kt. With the value false, the tableau behaves as it did before the closing step existed.
+     */
+    private val closeCollections: Boolean = true,
 ) {
     private val prohibitions = ProhibitionSet(conditions, prohibitionUse)
 
@@ -63,6 +69,8 @@ class Tableau(
 
     /** How often the search hit a limit, over every question that this tableau has answered so far. */
     val stats = TableauStats()
+
+    private val closer: Closer? = if (closeCollections) Closer(conditions, prohibitions, absentMembership, rowCap) else null
 
     /**
      * The prohibitions that this tableau does not use, with the reason for each. A prohibition appears here when the
@@ -79,9 +87,11 @@ class Tableau(
      * also meets the prohibitions that the setting [prohibitionUse] allows, for the nodes whose shape the prohibitions are about.
      */
     fun canAllHold(subjectShape: String, parts: List<Condition>): Verdict {
-        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds)
+        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds, closer)
+        val started = System.nanoTime()
         val verdict = search.run(subjectShape, parts)
         stats.questions++
+        search.recordIn(stats, subjectShape, parts, System.nanoTime() - started)
         if (search.limitClosedBranches > 0) stats.questionsThatHitTheNodeLimit++
         if (search.rowCapClosedBranches > 0) stats.questionsThatHitTheRowCap++
         if (verdict is Verdict.CouldNotTell) stats.couldNotTell++
@@ -113,6 +123,32 @@ class TableauStats {
 
     /** The side questions that were asked to find the limits on the elements of a summed collection. */
     var sideQuestions = 0
+
+    /** The questions in which a finished branch read counts or sums, so that the closing step tried to build a checked example. */
+    var closingTried = 0
+
+    /** The questions that the closing step turned into `Possible`, and the number of members that those examples added to collections. */
+    var closingSucceeded = 0
+    var membersAdded = 0
+
+    /** For each reason, the number of questions in which the closing step failed for that reason. */
+    val closingFailures = java.util.TreeMap<String, Int>()
+
+    /** The questions in which the closing step stopped at one of its caps (members, nodes, or attempts). */
+    var closingCaps = 0
+
+    /** The time that the questions with a closing step took, in nanoseconds, closing included. */
+    var closingNanos = 0L
+
+    /** The `Possible` verdicts of branches without counts or sums that were checked by building an example, and how many examples the evaluator rejected. */
+    var exactChecked = 0
+    val exactDisagreements = ArrayList<String>()
+
+    /** The `Possible` verdicts of branches without counts or sums whose example could not be built or could not be decided by the evaluator. */
+    val exactUnchecked = ArrayList<String>()
+
+    /** For each entry of [exactUnchecked], the reason alone. */
+    val exactUncheckedWhy = ArrayList<String>()
 }
 
 private class GiveUp(why: String) : RuntimeException(why, null, false, false)
@@ -128,6 +164,8 @@ private class Search(
     private val prohibitions: ProhibitionSet,
     private val rowCap: Int,
     private val bounds: CollectionBounds?,
+    /** The closing step, or null for a side question and for a tableau that does not close collections. */
+    private val closer: Closer? = null,
 ) {
     private var lastClash: Clash? = null
     private var limit: String? = null
@@ -158,7 +196,61 @@ private class Search(
         if (l.rowCap) rowCapClosedBranches++ else limitClosedBranches++
     }
 
+    // ── The closing step ────────────────────────────────────────────────────
+
+    private var parts: List<Condition> = emptyList()
+
+    /** The first finished branch that read counts or sums and was not exact. The answer falls back to the branch when no branch closes. */
+    private var firstFinished: Branch? = null
+    private var closedBranch: Branch? = null
+    private var closedExample: Example? = null
+    private var lastFailure: ClosingOutcome.Failed? = null
+
+    /** Set when a failure of the closing step says that more members in a collection could help. */
+    private var deepenable = false
+
+    /** The number of members that the closing step may add to collections in the current pass, and the counters that the passes use. */
+    private var extraCap = 0
+    private var closingBranches = 0
+    private var attempts = 0
+    private var capHit = false
+
+    /** The example of a branch with no counts or sums, built to check the verdict `Possible`, or the reason that the evaluator rejected the example. */
+    private var exactChecked = false
+    private var exactFailure: ClosingOutcome.Failed? = null
+    private var exampleSource: Branch? = null
+    private var exampleBranch: Branch? = null
+
+    /** The closing step stopped because it used up its budget of branches or attempts. */
+    private class StopClosing : RuntimeException(null, null, false, false)
+
     fun run(subjectShape: String, parts: List<Condition>): Verdict {
+        this.parts = parts
+        while (true) {
+            closingBranches = 0
+            attempts = 0
+            branches = 0
+            val verdict = runOnce(subjectShape, parts)
+            if (closedExample != null || !deepenable || capHit || verdict !is Verdict.NoClashFound) return verdict
+            if (extraCap >= MAX_EXTRA_MEMBERS) {
+                // Every number of added members up to the limit failed, so a larger example might still exist.
+                capHit = true
+                return fallback()!!
+            }
+            extraCap++
+            deepenable = false
+        }
+    }
+
+    private fun fallback(): Verdict? = firstFinished?.let { finish(it, closingNote()) }
+
+    private fun closingNote(): String {
+        val failure = lastFailure
+        val said = failure?.let { "${it.kind.label}: ${it.why}" } ?: "the closing step ran out of room before it tried an example"
+        return if (capHit) "$said (a limit of the closing step was reached)" else said
+    }
+
+    private fun runOnce(subjectShape: String, parts: List<Condition>): Verdict {
         val start = Branch(conditions, nodeLimit, subjectShape, reading, prohibitions, bounds)
         val found = try {
             explore(start) { b ->
@@ -167,11 +259,38 @@ private class Search(
                 }
             }
         } catch (g: GiveUp) {
-            return Verdict.CouldNotTell(g.message ?: "gave up")
+            return fallback() ?: Verdict.CouldNotTell(g.message ?: "gave up")
+        } catch (s: StopClosing) {
+            return fallback()!!
         }
-        if (found != null) return finish(found)
+        if (found != null) return if (found === closedBranch) Verdict.Possible(found.sketch().copy(example = closedExample)) else finish(found)
+        fallback()?.let { return it }
         limit?.let { return Verdict.CouldNotTell(it) }
         return Verdict.Contradictory(lastClash?.sentences ?: listOf("No branch could be built."), usedProhibitions.toList())
+    }
+
+    /** Adds what this run learned about the closing step and the examples to [stats]. */
+    fun recordIn(stats: TableauStats, subjectShape: String, parts: List<Condition>, nanos: Long) {
+        if (firstFinished != null) {
+            stats.closingTried++
+            stats.closingNanos += nanos
+            if (closedExample != null) {
+                stats.closingSucceeded++
+                stats.membersAdded += closedBranch?.extraMembers ?: 0
+            } else {
+                val reason = if (capHit) ClosingFailure.LIMIT else lastFailure?.kind ?: ClosingFailure.LIMIT
+                stats.closingFailures.merge(reason.label, 1, Int::plus)
+            }
+            if (capHit) stats.closingCaps++
+        }
+        if (exactChecked) stats.exactChecked++
+        exactFailure?.let { failure ->
+            val question = parts.joinToString(" and ") { ConditionPrinter.inline(it) }
+            val said = "$subjectShape where $question: ${failure.kind.label}: ${failure.why}"
+            // The evaluator disagrees when it says that a part is false. When it cannot decide, the example is unchecked, which is not a disagreement.
+            if (failure.kind == ClosingFailure.REJECTED) stats.exactDisagreements += said
+            else { stats.exactUnchecked += said; stats.exactUncheckedWhy += "${failure.kind.label}: ${failure.why}" }
+        }
     }
 
     // ── The search ──────────────────────────────────────────────────────────
@@ -290,6 +409,8 @@ private class Search(
                 is Needs -> return split(step.branch, step.field) { search(it) }
                 Failed -> return null
             }
+            // A rule above can make a node as a side effect, and a node made that late has not yet received the prohibitions.
+            if (choice == null && prohibitions.usable.isNotEmpty() && b.hasUnappliedProhibitions()) continue
             val alternatives = choice ?: run {
                 // The branch is saturated. Before the branch counts as finished, the comparisons in the branch must be able to hold together.
                 try {
@@ -301,11 +422,75 @@ private class Search(
                     limited(l)
                     return null
                 }
-                return b
+                return settle(b)
             }
             for (alternative in alternatives) explore(b, alternative)?.let { return it }
             return null
         }
+    }
+
+    /**
+     * What to do with a saturated branch that has no clash. A branch that is exact, or that reads no count or sum, is finished as it is. Any other
+     * branch goes through the closing step: the search decides which members meet which filters, the closing step builds an example, and
+     * a checked example finishes the branch. When no example can be built, the search remembers the first such branch, keeps looking at the
+     * other branches for one that closes, and falls back to the remembered branch at the end.
+     */
+    private fun settle(b: Branch): Branch? {
+        val closer = closer ?: return b
+        if (!b.closing) {
+            val exact = findings(b).opaque.isEmpty()
+            if (exact || (closer.readCollections(b).isEmpty() && !closer.comparesRecords(b))) {
+                if (exact && b.hasUnmaterializedPresence()) prepareExample(b)
+                return b
+            }
+            b.closing = true
+        }
+        if (firstFinished == null) firstFinished = b
+        if (++closingBranches > MAX_CLOSING_BRANCHES) { capHit = true; throw StopClosing() }
+        when (val step = closer.nextStep(b)) {
+            is ClosingStep.Decide -> {
+                for (option in step.options) {
+                    explore(b) { c -> c.add(step.node, option, "closing the collections", emptyList()); Unit }?.let { return it }
+                }
+                return null
+            }
+            ClosingStep.Materialize -> return explore(b) { c -> c.materializePresence() }
+            is ClosingStep.Merge -> return explore(b) { c -> c.merge(step.a, step.b) }
+            is ClosingStep.Reach -> return explore(b) { c -> closer.apply(c, step) }
+            null -> {}
+        }
+        if (++attempts > MAX_ATTEMPTS) { capHit = true; throw StopClosing() }
+        when (val outcome = closer.close(b, parts)) {
+            is ClosingOutcome.Closed -> {
+                closedExample = outcome.example
+                closedBranch = b
+                return b
+            }
+            is ClosingOutcome.Failed -> {
+                lastFailure = outcome
+                // A part that the evaluator cannot read, or a value that cannot be chosen, is the same in every branch, so another branch cannot help.
+                if (outcome.kind == ClosingFailure.UNEVALUABLE && ("unresolved" in outcome.why || "was not resolved" in outcome.why || "not implemented" in outcome.why || "could not be expanded" in outcome.why)) throw StopClosing()
+                if (outcome.kind == ClosingFailure.INFEASIBLE || outcome.kind == ClosingFailure.NO_WITNESS) deepenable = true
+                if (b.extraMembers < extraCap) {
+                    if (b.nodes.size >= CLOSING_NODE_CAP) { capHit = true; return null }
+                    for ((i, coll) in closer.memberAdditions(b)) {
+                        explore(b) { c -> c.addMember(coll); c.lastExtraIndex = i }?.let { return it }
+                    }
+                }
+                return null
+            }
+        }
+    }
+
+    /**
+     * An exact branch can hold an optional record link that is decided to be present, with no node for the record behind the link. The verdict
+     * stays as it is, and the example needs the record, so the search makes the record in a copy of the branch, lets the rules saturate the copy,
+     * and keeps the finished copy for the example. A copy that clashes means that the verdict does not survive a real record behind the link.
+     */
+    private fun prepareExample(b: Branch) {
+        val grown = explore(b) { c -> c.materializePresence() }
+        exampleSource = b
+        exampleBranch = grown
     }
 
     private fun runsWithoutChoice(b: Branch, node: Int, c: Condition): Boolean = when {
@@ -500,14 +685,37 @@ private class Search(
 
     // ── The answer ──────────────────────────────────────────────────────────
 
-    private fun finish(b: Branch): Verdict {
+    /** What the tableau does not understand exactly about a finished branch. The branch is exact when [opaque] is empty. */
+    private class Findings(val everything: List<Condition>, val blockers: List<Blocker>, val limitations: List<String>) {
+        val opaque: List<String> = (blockers.map { it.said } + limitations).distinct()
+    }
+
+    private fun findings(b: Branch): Findings {
         val values = ValueAnalysis(b, rowCap)
         val everything = b.entries().map { it.second.cond }
         val blockers = everything.filter { isOpaque(b, values, it) }.map { Blocker(it, b.say(it)) }
-        val limitations = values.limitations()
-        val opaque = (blockers.map { it.said } + limitations).distinct()
+        return Findings(everything, blockers, values.limitations())
+    }
+
+    private fun finish(b: Branch, closing: String? = null): Verdict {
+        val found = findings(b)
         val sketch = b.sketch()
-        return if (opaque.isEmpty()) Verdict.Possible(sketch) else Verdict.NoClashFound(sketch, opaque, blockers, everything, limitations)
+        if (found.opaque.isNotEmpty()) return Verdict.NoClashFound(sketch, found.opaque, found.blockers, found.everything, found.limitations, closing)
+        // A branch with no count or sum is shown possible by the tableau alone. The example only checks the verdict, and the evaluator
+        // disagreeing is reported in the statistics.
+        val checker = closer ?: return Verdict.Possible(sketch)
+        exactChecked = true
+        val source = if (exampleSource === b) exampleBranch else b
+        val outcome = if (source == null) {
+            ClosingOutcome.Failed(ClosingFailure.REJECTED, "a record behind an optional link that is present cannot meet the rules")
+        } else checker.exactExample(source, parts)
+        return when (outcome) {
+            is ClosingOutcome.Closed -> Verdict.Possible(sketch.copy(example = outcome.example))
+            is ClosingOutcome.Failed -> {
+                exactFailure = outcome
+                Verdict.Possible(sketch)
+            }
+        }
     }
 
     /**
@@ -540,6 +748,14 @@ private class Search(
 
     private companion object {
         const val MAX_BRANCHES = 5000
+
+        /** The most members that the closing step adds to collections for one question. */
+        const val MAX_EXTRA_MEMBERS = 3
+
+        /** The most saturated branches and the most solving attempts that the closing step spends in one pass, and the largest branch that the closing step grows. */
+        const val MAX_CLOSING_BRANCHES = 40
+        const val MAX_ATTEMPTS = 12
+        const val CLOSING_NODE_CAP = 40
         val PROHIBITION_NUMBER = Regex("the $PROHIBITION_WORD (\\d+):")
     }
 }

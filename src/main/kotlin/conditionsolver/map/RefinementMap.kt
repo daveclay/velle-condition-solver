@@ -18,7 +18,7 @@ enum class Fact { IMPOSSIBLE, SHOWN, NOT_SETTLED }
  * The answer to one question, with the evidence that the report quotes. [prohibitions] holds the numbers of the
  * prohibitions that the proof names, when the answer is a proof that the tableau drew with prohibitions in use.
  */
-data class Answer(val fact: Fact, val evidence: String, val prohibitions: List<Int> = emptyList())
+data class Answer(val fact: Fact, val evidence: String, val prohibitions: List<Int> = emptyList(), val example: String? = null)
 
 /** How two refinements of the same base shape relate, as far as the tableau could settle. */
 enum class Relationship(val label: String) {
@@ -125,6 +125,25 @@ data class EmptyShape(val name: String, val explanation: String, val prohibition
  */
 data class LimitCounts(val questions: Int, val nodeLimitQuestions: Int, val couldNotTell: Int)
 
+/**
+ * What the closing step did while one map was built: the questions in which a finished branch read counts or sums ([tried]), the questions that
+ * ended in a checked example ([succeeded]), the questions that did not, by reason ([failures]), the members that the examples added to
+ * collections ([membersAdded]), the questions that stopped at a cap ([caps]), and the time that those questions took ([millis]).
+ */
+data class ClosingCounts(
+    val tried: Int = 0,
+    val succeeded: Int = 0,
+    val failures: Map<String, Int> = emptyMap(),
+    val membersAdded: Int = 0,
+    val caps: Int = 0,
+    val millis: Long = 0,
+    val exactChecked: Int = 0,
+    val exactDisagreements: Int = 0,
+    val exactUnchecked: Int = 0,
+) {
+    val failed: Int get() = failures.values.sum()
+}
+
 /** A refinement that the map leaves out because the refinement does not have exactly one base shape. */
 data class SkippedRefinement(val name: String, val bases: Set<String>)
 
@@ -142,6 +161,7 @@ data class SpecMap(
     val emptyShapes: List<EmptyShape> = emptyList(),
     val skippedProhibitions: List<SkippedProhibition> = emptyList(),
     val limits: LimitCounts = LimitCounts(0, 0, 0),
+    val closing: ClosingCounts = ClosingCounts(),
 ) {
     val refinementCount get() = bases.sumOf { it.refinements.size + it.empty.size }
     val emptyCount get() = bases.sumOf { it.empty.size }
@@ -162,11 +182,13 @@ data class SpecMap(
  */
 object RefinementMap {
     private const val EVIDENCE_LIMIT = 220
+    private const val EXAMPLE_LIMIT = 420
 
     /** Builds the map for [conditions]. [spec] is the name that the reports use for the spec. */
     fun build(conditions: Conditions, spec: String, tableau: Tableau = Tableau(conditions)): SpecMap {
         val started = System.nanoTime()
         val before = tableau.stats.let { LimitCounts(it.questions, it.questionsThatHitTheNodeLimit, it.couldNotTell) }
+        val closingBefore = closingCounts(tableau)
         val all = conditions.refinements
         val skipped = all.filter { it.bases.size != 1 }.map { SkippedRefinement(it.name, it.bases) }
         val byBase = all.filter { it.bases.size == 1 }.groupBy { it.bases.single() }
@@ -180,9 +202,23 @@ object RefinementMap {
         )
         return SpecMap(
             spec, bases, skipped, (System.nanoTime() - started) / 1_000_000,
-            tableau.prohibitionUse, emptyShapes, tableau.skippedProhibitions, limits,
+            tableau.prohibitionUse, emptyShapes, tableau.skippedProhibitions, limits, closingCounts(tableau) - closingBefore,
         )
     }
+
+    private fun closingCounts(tableau: Tableau): ClosingCounts = tableau.stats.let {
+        ClosingCounts(
+            it.closingTried, it.closingSucceeded, it.closingFailures.toMap(), it.membersAdded, it.closingCaps, it.closingNanos / 1_000_000,
+            it.exactChecked, it.exactDisagreements.size, it.exactUnchecked.size,
+        )
+    }
+
+    private operator fun ClosingCounts.minus(o: ClosingCounts) = ClosingCounts(
+        tried - o.tried, succeeded - o.succeeded,
+        failures.mapValues { (k, v) -> v - (o.failures[k] ?: 0) }.filterValues { it != 0 },
+        membersAdded - o.membersAdded, caps - o.caps, millis - o.millis,
+        exactChecked - o.exactChecked, exactDisagreements - o.exactDisagreements, exactUnchecked - o.exactUnchecked,
+    )
 
     /** The shapes of the spec that cannot have a record at rest: the question is whether one record of the shape can exist at all. */
     private fun emptyShapes(conditions: Conditions, tableau: Tableau): List<EmptyShape> =
@@ -218,7 +254,11 @@ object RefinementMap {
 
     private fun answer(v: Verdict): Answer = when (v) {
         is Verdict.Contradictory -> Answer(Fact.IMPOSSIBLE, shorten(v.explanation.joinToString(" ")), v.prohibitions)
-        is Verdict.Possible -> Answer(Fact.SHOWN, "a sketch of ${recordsWord(v.sketch.nodes.size)} (${v.sketch.nodes.joinToString(", ") { it.shape }})")
+        is Verdict.Possible -> Answer(
+            Fact.SHOWN,
+            "${if (v.sketch.example != null) "a checked example" else "a sketch"} of ${recordsWord(v.sketch.nodes.size)} (${v.sketch.nodes.joinToString(", ") { it.shape }})",
+            example = v.sketch.example?.let { shorten(it.toString().lines().joinToString("; "), EXAMPLE_LIMIT) },
+        )
         is Verdict.NoClashFound -> Answer(Fact.NOT_SETTLED, "no clash found, but the tableau did not reason about: ${shorten(v.opaque.joinToString("; "))}")
         is Verdict.CouldNotTell -> Answer(Fact.NOT_SETTLED, "the tableau could not tell: ${v.why}")
     }
@@ -227,9 +267,9 @@ object RefinementMap {
 
     private fun recordsWord(n: Int) = if (n == 1) "1 record" else "$n records"
 
-    internal fun shorten(text: String): String {
+    internal fun shorten(text: String, limit: Int = EVIDENCE_LIMIT): String {
         val flat = text.replace(Regex("\\s+"), " ").trim()
-        return if (flat.length <= EVIDENCE_LIMIT) flat else flat.take(EVIDENCE_LIMIT - 3).trimEnd() + "..."
+        return if (flat.length <= limit) flat else flat.take(limit - 3).trimEnd() + "..."
     }
 
     /** Applies the classification rules, in order, to the four answers for the pair {[a], [b]}. */

@@ -15,7 +15,7 @@ Order has 2 refinements. 1 pair never overlaps without covering every record.
 
 | A | B | relationship | evidence |
 |---|---|---|---|
-| CancelledOrder | ShippedOrder | CancelledOrder and ShippedOrder never overlap. | Proven impossible, CancelledOrder and ShippedOrder together: this must be a CancelledOrder (from part 1), and must not be one (from the prohibition 1: never (Shipment where order is CancelledOrder)).<br>Shown possible, CancelledOrder outside ShippedOrder: a sketch of 2 records (Order, Cancellation)<br>Shown possible, ShippedOrder outside CancelledOrder: a sketch of 2 records (Order, Shipment)<br>Shown possible, outside both: a sketch of 1 record (Order) |
+| CancelledOrder | ShippedOrder | CancelledOrder and ShippedOrder never overlap. | Proven impossible, CancelledOrder and ShippedOrder together: this must be a CancelledOrder (from part 1), and must not be one (from the prohibition 1: never (Shipment where order is CancelledOrder)).<br>Shown possible, CancelledOrder outside ShippedOrder: a checked example of 2 records (Order, Cancellation)<br>Shown possible, ShippedOrder outside CancelledOrder: a checked example of 2 records (Order, Shipment)<br>Shown possible, outside both: a checked example of 1 record (Order)<br>Example, CancelledOrder outside ShippedOrder: #0 Order (this): reference="text 1"; #1 Cancellation (a Cancellation of this): requestedOn=2024-10-04, order=#0 |
 
 ### Diagram
 
