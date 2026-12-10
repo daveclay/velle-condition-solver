@@ -5,6 +5,7 @@ import conditionsolver.map.MapReport
 import conditionsolver.map.RefinementMap
 import conditionsolver.map.SpecMap
 import conditionsolver.tableau.ProhibitionUse
+import conditionsolver.tableau.RegionStats
 import conditionsolver.tableau.Tableau
 import java.io.File
 
@@ -21,14 +22,19 @@ fun mapRefinements(specPath: String?, use: ProhibitionUse = ProhibitionUse.ALL) 
     else File(MAP_EXAMPLES).walkTopDown().filter { it.extension == "velle" }.sorted().toList()
     val maps = mutableListOf<SpecMap>()
     val notLoaded = mutableListOf<String>()
+    val regionLines = mutableListOf<String>()
+    val regionTotals = RegionStats()
     File(REPORTS).mkdirs()
     for (spec in specs) {
         val conditions = try { Conditions(loadModel(spec)) } catch (e: Exception) {
             notLoaded += "${spec.path}: ${e.message?.lineSequence()?.firstOrNull()}"
             continue
         }
-        val map = RefinementMap.build(conditions, spec.nameWithoutExtension, Tableau(conditions, prohibitionUse = use))
+        val tableau = Tableau(conditions, prohibitionUse = use)
+        val map = RefinementMap.build(conditions, spec.nameWithoutExtension, tableau)
         maps += map
+        regionLines += "  ${map.spec}: ${tableau.stats.regions.line()}"
+        regionTotals.add(tableau.stats.regions)
         println(MapReport.text(map))
         println()
         File("$REPORTS/map-${map.spec}.md").writeText(MapReport.markdown(map) + "\n")
@@ -39,5 +45,8 @@ fun mapRefinements(specPath: String?, use: ProhibitionUse = ProhibitionUse.ALL) 
     }
     println("Time per spec:")
     for (m in maps) println("  ${m.spec}: ${m.millis} ms")
+    println("Regions per spec:")
+    regionLines.forEach { println(it) }
+    println("Regions, over every spec: ${regionTotals.line()}")
     notLoaded.forEach { println("Did not load: $it") }
 }

@@ -2,7 +2,7 @@
 
 The map took 26 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
-Closing: 25 questions tried to close collections, 25 ended in a checked example, 0 did not, 26 members were added, 0 stopped at a cap, 21 ms.
+Closing: 25 questions tried to close collections, 25 ended in a checked example, 0 did not, 26 members were added, 0 stopped at a cap, 22 ms.
 
 ## Invoice
 

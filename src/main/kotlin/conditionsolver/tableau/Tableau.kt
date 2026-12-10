@@ -65,11 +65,11 @@ class Tableau(
     private val prohibitions = ProhibitionSet(conditions, prohibitionUse)
 
     /** Answers the small side questions that give the limits on the elements of a summed collection, and remembers the answers. */
-    private val bounds: CollectionBounds? =
-        if (useSumFacts) CollectionBounds(conditions, prohibitions) { shape, parts -> sideQuestion(shape, parts) } else null
-
     /** How often the search hit a limit, over every question that this tableau has answered so far. */
     val stats = TableauStats()
+
+    private val bounds: CollectionBounds? =
+        if (useSumFacts) CollectionBounds(conditions, prohibitions, { shape, parts -> sideQuestion(shape, parts) }, stats.regions) else null
 
     private val closer: Closer? = if (closeCollections) Closer(conditions, prohibitions, absentMembership, rowCap) else null
 
@@ -90,6 +90,7 @@ class Tableau(
      * also meets the prohibitions that the setting [prohibitionUse] allows, for the nodes whose shape the prohibitions are about.
      */
     fun canAllHold(subjectShape: String, parts: List<Condition>): Verdict {
+        bounds?.beginQuestion()
         val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds, closer, unresolved)
         val started = System.nanoTime()
         val verdict = search.run(subjectShape, parts)
@@ -126,6 +127,9 @@ class TableauStats {
 
     /** The side questions that were asked to find the limits on the elements of a summed collection. */
     var sideQuestions = 0
+
+    /** How the regions of collections were used. See Regions.kt. */
+    val regions = RegionStats()
 
     /** The questions in which a finished branch read counts or sums, so that the closing step tried to build a checked example. */
     var closingTried = 0

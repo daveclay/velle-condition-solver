@@ -60,6 +60,8 @@ internal class ValueAnalysis(
     private val rowCap: Int = DEFAULT_ROW_CAP,
     /** When given, the facts also say exactly what each count and sum is. See [Closure]. */
     private val closure: Closure? = null,
+    /** Whether counts and sums over the same records with different filters are related through regions. See Regions.kt. A closed branch never uses regions. */
+    private val useRegions: Boolean = true,
 ) {
     private val entries = b.entries().map { it.second }
     private val compares = entries.filter { it.cond is Compare }
@@ -163,10 +165,18 @@ internal class ValueAnalysis(
 
     private fun analysis(): Analysis {
         cached?.let { return it }
+        val regions = useRegions && closure == null
         val result = try {
-            analyse()
+            analyse(regions)
         } catch (c: RowCapReached) {
-            throw LimitReached("checking the comparisons needed more than the limit of ${c.cap} inequalities", rowCap = true)
+            if (!regions) throw LimitReached("checking the comparisons needed more than the limit of ${c.cap} inequalities", rowCap = true)
+            // The facts about regions add unknowns. When the elimination cannot hold them, the branch is checked without those facts, which is sound.
+            b.bounds?.stats?.let { it.rowCapHits++ }
+            try {
+                analyse(false)
+            } catch (again: RowCapReached) {
+                throw LimitReached("checking the comparisons needed more than the limit of ${again.cap} inequalities", rowCap = true)
+            }
         }
         cached = result
         return result
@@ -191,7 +201,7 @@ internal class ValueAnalysis(
 
     // ── Building and solving the system ────────────────────────────────────
 
-    private fun analyse(): Analysis {
+    private fun analyse(regions: Boolean): Analysis {
         val facts = ArrayList<Fact>()
         val index = LinkedHashMap<Atom, Int>()
         fun row(d: Lin, strict: Boolean, fact: Int): Row {
@@ -227,7 +237,10 @@ internal class ValueAnalysis(
             }
         }
         // Background facts about the counts and sums that appear in the comparisons.
-        CollectionFacts(b, entries, linearizer).addTo(facts, { index.keys.toList() }, ::row)
+        val tests = CollectionFacts(b, entries, linearizer, ::isPresent, regions).addTo(facts, { index.keys.toList() }, ::row)
+        val z0 = System.nanoTime()
+        addZeroFacts(tests, facts, index, ::row)
+        b.bounds?.stats?.let { it.zeroNanos += System.nanoTime() - z0 }
 
         // The rows for both sides of each `!=` are made before the unknowns are listed, because a `!=` may mention an unknown that nothing else does.
         val checked = disequalities.take(MAX_SPLITS)
@@ -265,6 +278,57 @@ internal class ValueAnalysis(
             facts, unknowns, contradiction, found, disequalities.size - checked.size,
             witnessValues?.entries?.associate { unknowns[it.key].value to it.value },
         )
+    }
+
+    /** The number that stands for a hypothesis in the origin of a row, so that the hypothesis is never one of the facts. */
+    private val hypothesis = -1
+
+    /**
+     * Answers the questions about regions that only the elimination can answer. A region with no record adds up to zero, but the
+     * limits that tie the total of a region to the number of records may be missing on one side. For each question, the elimination
+     * is asked whether the other facts allow even one record in the region. When the facts allow none, the total of the region is
+     * zero, and the new fact names the facts behind that answer as its origin, so that the explanation of a clash names them too.
+     */
+    private fun addZeroFacts(tests: List<ZeroTest>, facts: MutableList<Fact>, index: LinkedHashMap<Atom, Int>, row: (Lin, Boolean, Int) -> Row) {
+        for (t in tests) {
+            b.bounds?.stats?.let { it.zeroTests++ }
+            val oneRecord = row(Lin(Kind.NUM, -Rational.ONE, mapOf(t.count to Rational.ONE)), false, hypothesis)
+            val atoms = index.keys.toList()
+            val solver = FourierMotzkin({ atoms[it].whole }, rowCap)
+            val system = connectedTo(oneRecord, facts.flatMap { it.rows }) + oneRecord
+            val outcome = try { solver.solve(system) } catch (c: RowCapReached) { continue }
+            if (outcome !is Infeasible) continue
+            val core = try { minimise(solver, system, outcome.origin) } catch (c: RowCapReached) { outcome.origin }
+            val proof = core - hypothesis
+            val i = facts.size
+            val rows = ArrayList<Row>()
+            for (s in t.sums) {
+                for (sign in listOf(Rational.ONE, -Rational.ONE)) {
+                    val r = row(Lin(Kind.NUM, Rational.ZERO, mapOf(s to sign)), false, i)
+                    rows.add(Row(r.coefs, r.const, r.strict, r.origin + proof))
+                }
+            }
+            facts.add(Fact(null, "the other facts leave no room for any ${t.label}, and records that are not there add up to nothing", rows))
+            b.bounds?.stats?.let { it.eliminationZeros++ }
+        }
+    }
+
+    /**
+     * The rows that share an unknown with [start], directly or through other rows. A contradiction that involves [start] can use only these rows,
+     * so the elimination for one question about a region does not need to read the rest of the facts.
+     */
+    private fun connectedTo(start: Row, rows: List<Row>): List<Row> {
+        val reached = HashSet<Int>(start.coefs.keys)
+        val taken = BooleanArray(rows.size)
+        do {
+            var changed = false
+            for ((i, r) in rows.withIndex()) {
+                if (taken[i] || r.coefs.isEmpty() || r.coefs.keys.none { it in reached }) continue
+                taken[i] = true
+                if (reached.addAll(r.coefs.keys)) changed = true
+            }
+        } while (changed)
+        return rows.filterIndexed { i, _ -> taken[i] }
     }
 
     /**
@@ -308,7 +372,7 @@ internal class ValueAnalysis(
         for (fact in origin.sorted()) {
             if (fact !in core) continue
             val keep = core - fact
-            val trial = system.filter { it.origin.single() in keep }
+            val trial = system.filter { r -> r.origin.all { it in keep } }
             val outcome = try { solver.solve(trial) } catch (c: RowCapReached) { continue }
             if (outcome is Infeasible) core = outcome.origin
         }

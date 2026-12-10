@@ -237,7 +237,7 @@ together." The common case of one lower limit and one upper limit on a single va
 
 The limits of the linear reasoning: a count is related to its collection only through "at least n" and "at most n", and a
 sum is related to the elements only through the facts described next; two different collections of the same records (a
-filtered one and an unfiltered one) are not related to each other; text is compared only
+filtered one and an unfiltered one) are related to each other only through the regions that the section "Regions" describes; text is compared only
 for equality with a literal; and times of day are ordered but have no arithmetic.
 
 ### Facts about counts and sums
@@ -280,14 +280,81 @@ The element facts are added only when the field is certainly present.
 **Examples make sums possible.** The facts alone only strengthen `Contradictory` answers. A branch that reads a count or a sum
 becomes `Possible` only through the closing step that the next section describes.
 
-A later step can relate two collections of the same records, for example that `count(c where p) <= count(c)`, and `sum(c where
-p, f) <= sum(c, f)` when `f` is never negative. The place for those facts is `CollectionFacts.addTo`, and `CollectionBounds.sumBounds`
-tells when `f` is never negative.
+The section "Regions" below describes the facts that relate two collections of the same records, such as `count(c where p) <=
+count(c)`. `CollectionFacts.addTo` asks the regions for those facts after the facts of this section.
 
 `Tableau` takes the parameter `useSumFacts` (true by default) so that the behaviour without the sum facts can be compared.
 
 `./gradlew run --args="--check <spec>"` asks the tableau about every refinement and every rule of a spec, and
 prints the verdict, with the explanation or the sketch, for each.
+
+### Regions
+
+The code is in `Regions.kt`, and `CollectionFacts.addTo` calls the code after the facts of the previous section. The design
+and the reasons for the design are in `notes/filtered-collections.md`.
+
+**The idea.** Take the records that one collection source leads to, for example every `Fill` related to one `Prescription`, or
+every record of one shape. A branch may count or sum those records under several filters at once: `count(fills where
+ConsumingFill)`, `count(fills where fillNumber <= this.fillNumber)`, and `count(fills)`. The tableau groups the count atoms, the
+sum atoms, and the "at least n" and "at most n" entries of the branch by the source of the collection, and ignores the filter
+when the tableau groups them. The source is read through the merges of the branch, so two spellings of the same related record
+land in the same group. Inside one group, the tableau collects the distinct filters (an unfiltered collection has no filter).
+With `k` distinct filters, every record of the source falls into one of `2^k` regions, one for each way of meeting some of the
+filters and failing the others.
+
+**The unknowns and the facts.** Each region gets a count that is a whole number and is not negative. A count over the records is
+the total of the regions that meet the filter of the count, and the count with no filter is the total of all the regions. An
+"at least n" or "at most n" entry limits the total of the regions inside its filter in the same way. Fourier–Motzkin elimination
+then removes the region unknowns and leaves the facts between the counts that the comparisons read. The subset fact `count(c
+where p) <= count(c)`, the partition fact `count(c where p) + count(c where not p) == count(c)`, and the fact about three filters
+that never overlap all follow without a special rule for each.
+
+**Empty regions.** A region is empty when no record of the element shape can meet its combination of filters. The tableau
+shows that in two ways. First, when one filter repeats every part of another filter, a record that meets the first filter and fails
+the second cannot exist. Second, the tableau asks a side question, through the same `CollectionBounds` machinery that finds limits
+for sums, about one record of the element shape that meets the combination, under the prohibitions that are in use. The question
+uses only the parts of each filter that read the element and the records that the element leads to (its fields, its own
+collections, and the refinements that the element is tested against). A part that reads an outer record (the record that the
+collection belongs to, an outer element, or `this` of an enclosing question) is left out. Leaving a part out only makes the
+question easier to answer "yes", so an answer of `Contradictory` is a sound proof that the region is empty. The negation of a
+filter is used only when every part of the filter is readable, because a record that fails a part that was left out may still meet
+every part that was kept. The answers are remembered for each element shape and each set of parts, and the same guard that stops
+nested side questions for sums stops nested side questions for regions. One main question may ask at most 400 region side
+questions; when the number runs out, the regions that are left stay unconstrained, which is sound. A region that is shown empty has
+no unknown of its own: the rows that would have counted the region name the fact "this region is empty" as part of their origin,
+so an explanation of a clash that used such a row names the fact and the prohibitions behind the fact.
+
+**Sums.** Each region also gets a total for each summed field. The total of the region is limited by the number of records in
+the region times the limits that a side question proves for the records of the region, found with the same bound search that
+the previous section describes, but asked about the region instead of the whole collection. A sum over the records is the total of
+the sums of the regions inside its filter. So `sum(c where p, f) <= sum(c, f)` follows when `f` is never negative for the records
+that fail `p`, and the fact is not provable when a record outside the filter may have a negative `f`. A region that has no limit
+on one side could still hold a total while the region holds no record, so the elimination is asked directly: for each such region,
+the tableau checks whether the other facts allow even one record in the region. When the facts allow none, the total of the region
+is zero, and the new fact lists the facts that were used as its origin. The check reads only the rows that share an unknown with
+the region, and the check never splits a `!=`.
+
+**Records that the branch already holds.** The sketch may already hold records that are certainly in the collection: records that
+an "at least n" rule made, and records of the element shape whose relationship field points at the owner of the collection. The
+subject of a question counts too, when the subject is such a record, as in pharmacy's `Fill requires fillNumber == count(prescription.fills
+where fillNumber <= this.fillNumber)`. For each such record, the tableau finds the regions that agree with what the branch has
+decided about the record's filters. A filter is decided to hold when the branch holds the filter on the record, decided to fail when the
+branch holds the negation, and decided to hold when the filter compares a present value with itself (the record is `this`, so
+`x.fillNumber <= this.fillNumber` holds). The tableau never splits the branch to decide a filter, so an open filter allows both
+sides. For a set `S` of regions, the total of the regions in `S` is at least the number of records that are known to be different
+from each other and whose own regions all lie in `S`. The tableau adds that fact for the set of each record and for the union of
+two such sets. These facts make `count(owner.items where seq <= this.seq) >= 1` for an item that counts itself.
+
+**The cap.** A group with more than six distinct filters would need more than 64 regions. Such a group gets only the pairwise
+facts instead: `count(c where p) <= count(c)` for each filter, and the matching sum fact when every record has a field that is not
+negative (or not positive), with the explanation "every record in the filtered collection is in the whole collection".
+`Tableau.stats.regions` counts the groups, the largest number of filters, the side questions, the regions shown empty, the
+groups over the cap, and the times that the elimination went past the row limit with the region facts. In the last case, the branch
+is checked again without the region facts, which is sound, so the region facts never turn an answer into "limit reached".
+
+**What the facts do not do.** Every region fact is true of every real set of records, so the facts only remove branches that cannot
+hold. The facts never make a branch possible, and a closed branch (which states every count and sum exactly) does not use them.
+The "possible" side stays with the closing step.
 
 ### Closing the collections and checking an example
 

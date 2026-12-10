@@ -24,6 +24,8 @@ import conditionsolver.conditions.Subject
 import conditionsolver.conditions.Sum
 import conditionsolver.conditions.Value
 import conditionsolver.conditions.mayBeAbsent
+import conditionsolver.conditions.negate
+import conditionsolver.conditions.unresolvedReasons
 import java.math.BigDecimal
 
 /*
@@ -35,10 +37,10 @@ import java.math.BigDecimal
  * elements that the sketch already holds) are both added by [CollectionFacts.addTo]. A collection is named by the
  * structure of its [Collection] value, so two atoms over equal collections are about the same records.
  *
- * A later step can add facts that relate two different collections of the same records, for example that a filtered
- * collection is a part of the unfiltered one: `count(c where p) <= count(c)`, and `sum(c where p, f) <= sum(c, f)`
- * when `f` is never negative. Such a fact belongs in [CollectionFacts.addTo], next to the facts of this step, and
- * can reuse [CollectionBounds.sumBounds] to learn when a field is never negative.
+ * Facts that relate two collections of the same records with different filters, for example that a filtered
+ * collection is a part of the unfiltered one, come from the regions that Regions.kt builds. [CollectionFacts.addTo]
+ * asks the regions for their facts after the facts of this file, and the regions reuse [CollectionBounds] to ask
+ * side questions about the records of one region.
  *
  * What the sum facts say. The tableau reads `sum(c, f)` as the total of `f` over the elements of `c`. An element whose
  * field `f` is absent contributes nothing to the total. (Neither the Velle parser nor the Model says what a sum does with
@@ -89,9 +91,22 @@ internal class CollectionBounds(
     private val conditions: Conditions,
     private val prohibitions: ProhibitionSet,
     private val ask: (shape: String, parts: List<Condition>) -> Verdict,
+    /** The counters that the region questions add to. */
+    val stats: RegionStats = RegionStats(),
 ) {
     private val cache = HashMap<Triple<String, List<Condition>, String>, SumBounds?>()
     private var asking = false
+
+    /** The number of region side questions that the current question may still ask, and whether the questions asked now count against that number. */
+    private var budget = REGION_BUDGET
+    private var countingRegionQuestions = false
+    private val emptiness = HashMap<Pair<String, List<Condition>>, List<Int>?>()
+
+    /** Called when a new main question starts, so that every question gets the same number of region side questions. */
+    fun beginQuestion() { budget = REGION_BUDGET }
+
+    /** Thrown inside a region side question when the question has used up its number of side questions. */
+    private class BudgetExhausted : RuntimeException(null, null, false, false)
 
     /** The limits for `sum(collection, field)`, or null when the field is unknown or a side question is already being answered. */
     fun sumBounds(collection: Collection, field: String): SumBounds? {
@@ -129,8 +144,99 @@ internal class CollectionBounds(
     }
 
     /** The numbers of the prohibitions that the proof names when the parts cannot all hold, or null when the tableau cannot prove that. */
-    private fun proves(shape: String, parts: List<Condition>): List<Int>? =
-        (ask(shape, parts) as? Verdict.Contradictory)?.prohibitions
+    private fun proves(shape: String, parts: List<Condition>): List<Int>? {
+        if (countingRegionQuestions) {
+            if (budget <= 0) throw BudgetExhausted()
+            budget--
+            stats.sideQuestions++
+        }
+        return (ask(shape, parts) as? Verdict.Contradictory)?.prohibitions
+    }
+
+    /**
+     * The numbers of the prohibitions that the proof names when no record of [shape] can meet all of [parts], or null when the
+     * tableau cannot show that, or when no side question may be asked now. The parts are written about `this`. The answers are
+     * remembered by shape and parts, except an answer that was cut short because the question ran out of side questions.
+     */
+    fun regionEmpty(shape: String, parts: List<Condition>): List<Int>? {
+        if (asking) return null
+        val key = shape to parts
+        if (key in emptiness) return emptiness[key]
+        asking = true
+        countingRegionQuestions = true
+        try {
+            return proves(shape, parts).also { emptiness[key] = it; if (it != null) stats.emptyRegions++ }
+        } catch (e: BudgetExhausted) {
+            stats.budgetHits++
+            return null
+        } finally {
+            asking = false
+            countingRegionQuestions = false
+        }
+    }
+
+    /**
+     * The limits on [field] for the records of [shape] that meet [parts] (written about `this`), found in the way that
+     * [sumBounds] finds them for a collection. Null when a side question is being answered, or when the question ran out of side questions.
+     */
+    fun regionSumBounds(shape: String, parts: List<Condition>, field: String): SumBounds? {
+        if (asking) return null
+        val key = Triple(shape, parts, field)
+        if (key in cache) return cache[key]
+        asking = true
+        countingRegionQuestions = true
+        try {
+            return find(shape, parts, field, parts.isNotEmpty()).also { cache[key] = it }
+        } catch (e: BudgetExhausted) {
+            stats.budgetHits++
+            return null
+        } finally {
+            asking = false
+            countingRegionQuestions = false
+        }
+    }
+
+    /**
+     * What a region side question may use of the `where` of [collection]. [positive] holds the parts of the `where` that read
+     * only the element and the records that the element leads to, written about `this` in place of the element. A part that
+     * reads another record (the record that the collection belongs to, an outer element, or `this` of an enclosing question) is
+     * left out, which only makes the question easier to answer yes, so that an answer of "no" stays true. [negation] is the
+     * condition that the element does not meet the `where`, and is null when any part was left out, because a record that fails
+     * a left-out part may still meet every part that was kept.
+     */
+    class Readable(val positive: List<Condition>, val negation: Condition?)
+
+    fun readable(collection: Collection): Readable {
+        val where = collection.where ?: return Readable(emptyList(), null)
+        val shape = collection.elementShape
+        val parts = if (where is And) where.parts else listOf(where)
+        val kept = parts.filter { part -> part.unresolvedReasons().isEmpty() && !readsOuterRecord(shape, part) }
+        val aboutThis = object : Rewriter() {
+            override fun value(v: Value): Value =
+                if (v is RecordValue && v.record is Element && v.record.up == depth - 1) RecordValue(Subject(shape)) else super.value(v)
+        }
+        fun about(part: Condition) = aboutThis.collection(Collection(AllOf(shape), shape, part)).where!!
+        val positive = kept.map { about(it) }
+        val negation = if (kept.size == parts.size) negate(about(where)) else null
+        return Readable(positive, negation)
+    }
+
+    /** Whether the part of a `where` over elements of [shape] reads a record that is not the element or a record that the part itself introduces. */
+    private fun readsOuterRecord(shape: String, part: Condition): Boolean {
+        var outer = false
+        val finder = object : Rewriter() {
+            override fun value(v: Value): Value {
+                if (v is RecordValue) {
+                    val r = v.record
+                    if (r is Placeholder || r is Subject || (r is Element && r.up >= depth)) outer = true
+                }
+                return super.value(v)
+            }
+        }
+        // Wrapping the part in a collection of its own puts the part one level deep, so that the element of the filter is `Element(0)`.
+        finder.collection(Collection(AllOf(shape), shape, part))
+        return outer
+    }
 
     private fun lowerLimit(shape: String, parts: List<Condition>, value: Value, numbers: List<Literal>): Limit? {
         // The highest number is tried first, because a higher lower limit is stronger.
@@ -197,6 +303,9 @@ internal class CollectionBounds(
         val ZERO = Literal("integer", "0")
         val NUMBERS = setOf("integer", "decimal")
         const val MAX_NUMBERS = 6
+
+        /** The most region side questions that one main question may ask. */
+        const val REGION_BUDGET = 400
     }
 }
 
@@ -207,16 +316,27 @@ private class KnownElements(val nodes: List<Int>, val values: List<Value>, val c
  * Adds the background facts about counts and sums to the comparisons of one branch. The facts become rows for the
  * elimination, and each fact carries a note that the explanation of a clash prints.
  */
-internal class CollectionFacts(private val b: Branch, private val entries: List<Entry>, private val linearizer: Linearizer) {
+internal class CollectionFacts(
+    private val b: Branch,
+    private val entries: List<Entry>,
+    private val linearizer: Linearizer,
+    /** Whether a value is certainly present in the branch. */
+    private val isPresent: (Value) -> Boolean = { false },
+    /** Whether to relate collections of the same records that have different filters. See Regions.kt. */
+    private val useRegions: Boolean = true,
+) {
 
     /**
      * Adds the facts about every count and sum among the atoms that [known] lists. A fact about a sum can introduce a
      * count that no comparison mentions, so the sum facts are made first, and then the count facts cover every count that
-     * the rows now hold. [row] turns a linear expression into a row of the system, and numbers the row as part of the fact [fact].
+     * the rows now hold. The facts about regions come last. [row] turns a linear expression into a row of the system, and numbers the row as part of the fact [fact].
+     * The function returns the questions about regions that only the elimination can answer, for [ValueAnalysis] to ask.
      */
-    fun addTo(facts: MutableList<Fact>, known: () -> List<Atom>, row: (Lin, Boolean, Int) -> Row) {
+    fun addTo(facts: MutableList<Fact>, known: () -> List<Atom>, row: (Lin, Boolean, Int) -> Row): List<ZeroTest> {
         sumFacts(facts, known().filter { it.value is Sum }, row)
         countFacts(facts, known(), row)
+        if (!useRegions) return emptyList()
+        return Regions(b, entries, linearizer, isPresent).addTo(facts, known, row)
     }
 
     // ── Counts ──────────────────────────────────────────────────────────────
@@ -265,7 +385,7 @@ internal class CollectionFacts(private val b: Branch, private val entries: List<
 
             fun add(limit: Limit, lower: Boolean) {
                 val sign = if (lower) Rational.ONE else -Rational.ONE
-                val reason = reasonFor(limits, limit, lower)
+                val reason = limitReason(limits, limit, lower)
                 // lower: total - lo * count >= 0. upper: hi * count - total >= 0.
                 val base = (total - count.scaled(limit.value)).scaled(sign)
                 val op = if (lower) ">=" else "<="
@@ -293,25 +413,6 @@ internal class CollectionFacts(private val b: Branch, private val entries: List<
         }
     }
 
-    /** The sentence that says why every element stays within [limit], naming the prohibitions or the filter that the proof used. */
-    private fun reasonFor(limits: SumBounds, limit: Limit, lower: Boolean): String {
-        val op = when {
-            lower && limit.strict -> ">"
-            lower -> ">="
-            limit.strict -> "<"
-            else -> "<="
-        }
-        val source = when {
-            limit.prohibitions.size == 1 -> " (prohibition ${limit.prohibitions.single()})"
-            limit.prohibitions.isNotEmpty() -> " (prohibitions ${limit.prohibitions.dropLast(1).joinToString(", ")} and ${limit.prohibitions.last()})"
-            limits.usesFilter -> " (from the filter of the collection)"
-            else -> ""
-        }
-        val shown = limit.value.toPlain()
-        val clamp = if (limit.clamped) ", and a ${limits.shape} without ${limits.field} adds nothing" else ""
-        return "every ${limits.shape} has ${limits.field} $op $shown$source$clamp"
-    }
-
     /**
      * The nodes of the sketch that are certainly elements of [collection]: members that meet the `where`, chosen so that
      * each one is known to be different from the others. Returns null when the collection has no source that the sketch can read.
@@ -328,4 +429,23 @@ internal class CollectionFacts(private val b: Branch, private val entries: List<
         if (chosen.any { b.nodes.getValue(it).shape != coll.elementShape }) return null
         return KnownElements(chosen, values, chosen.firstNotNullOfOrNull { b.creatorOf(it) })
     }
+}
+
+/** The sentence that says why every element stays within [limit], naming the prohibitions or the filter that the proof used. */
+internal fun limitReason(limits: SumBounds, limit: Limit, lower: Boolean): String {
+    val op = when {
+        lower && limit.strict -> ">"
+        lower -> ">="
+        limit.strict -> "<"
+        else -> "<="
+    }
+    val source = when {
+        limit.prohibitions.size == 1 -> " (prohibition ${limit.prohibitions.single()})"
+        limit.prohibitions.isNotEmpty() -> " (prohibitions ${limit.prohibitions.dropLast(1).joinToString(", ")} and ${limit.prohibitions.last()})"
+        limits.usesFilter -> " (from the filter of the collection)"
+        else -> ""
+    }
+    val shown = limit.value.toPlain()
+    val clamp = if (limit.clamped) ", and a ${limits.shape} without ${limits.field} adds nothing" else ""
+    return "every ${limits.shape} has ${limits.field} $op $shown$source$clamp"
 }

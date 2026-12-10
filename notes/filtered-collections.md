@@ -82,3 +82,16 @@ The region view only settles questions whose answer is "impossible". The "possib
 2. Read `latest(...)`, conditional values, and an `exists` that names several records in the resolver, the linear reasoning, and the evaluator. This settles about 18 of the 19 pairs.
 3. Build the region view for collections.
 4. Explore facts that come from rules: which values can records have in the states that rules reach?
+
+## Outcome
+
+The region view was built as described in the section "Regions", in `Regions.kt`, and the facts of the view are added by `CollectionFacts.addTo`. The README has a section "Regions" that describes the built version, and `RegionTest.kt` holds the cases that the version settles and the cases that must stay possible.
+
+What was built. Counts, sums, and "at least n" and "at most n" entries over one collection source are grouped, and each group with at least one filter gets one count unknown per region. A region is dropped when a side question about one record of the element shape (or the repeated parts of two filters) shows that the region is empty. Each region also gets a total for each summed field, limited by the number of records in the region. Records that the sketch already holds give lower limits for the regions that the records can lie in. Groups with more than six filters get only the pairwise part-of-the-whole facts.
+
+Choices that the design left open. For a filter that reads an outer record, only the parts that read the element are used in a side question, and the negation of a filter is used only when every part is readable, so that an answer of "empty" stays sound. A known record is placed in the regions that agree with what the branch has already decided about the record, including the decision that a value compared with itself is equal to itself; the version does not split the branch to decide an open filter. A region that has no limit on one side for a summed field is checked with the elimination ("do the other facts allow one record here?"), because a total above zero with no record cannot be shown by the limits alone.
+
+What the view settled. Of the 16 pairs that the map left not settled, exactly one became settled: pharmacy's `Exhausted` is always a `FilledPrescription`. The proof is the one that this note predicted, with the regions of `fills` supplying the missing step: `refillsRemaining <= 0` and `refillsAuthorized >= 0` force `count(fills where ConsumingFill) >= 1`, the prescription outside `FilledPrescription` has `at most 0` fills, and the regions `ConsumingFill` and not `ConsumingFill` make the filtered count at most the whole count. The other 15 pairs are blocked by the three gaps that this note lists (the resolver does not read `latest(...)`, conditional values, or an `exists` over several records), which the region view does not touch. The synthetic cases in `RegionTest.kt` (subset, partition, two and three disjoint filters, sum subset, a filtered sum with an empty collection, and the two rank cases with a known record) are all contradictions now.
+
+What the view cost. The map of every example takes about a quarter longer, because the elimination carries the region unknowns on every branch that reads two collections of the same records, and because each region may need a side question. No `--cross-check` verdict changed.
+

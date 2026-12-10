@@ -1,6 +1,6 @@
 # What blocks the pairs that are still not settled
 
-Each of the 16 refinement pairs that the map leaves "not settled" under the setting `all` was examined again. Every open question of the pair (together, A outside B, B outside A, outside both) was asked, and each condition that the tableau did not reason about exactly was sorted into one category. A pair can be blocked by more than one category, so the counts in a row can add up to more than the number of pairs.
+Each of the 15 refinement pairs that the map leaves "not settled" under the setting `all` was examined again. Every open question of the pair (together, A outside B, B outside A, outside both) was asked, and each condition that the tableau did not reason about exactly was sorted into one category. A pair can be blocked by more than one category, so the counts in a row can add up to more than the number of pairs.
 
 - a: two collections over the same records, related by filtering.
 - b: a count or a sum that needs a witness to be shown possible.
@@ -19,8 +19,8 @@ The column "only" counts the pairs for which the category is the only blocker, w
 | loyalty | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | membership | 5 | 0 | 0 | 5 | 0 | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | orders | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| pharmacy | 5 | 1 | 4 | 1 | 0 | 0 | 2 | 1 | 1 | 0 | 0 | 0 | 0 |
-| total | 16 | 1 | 4 | 7 | 0 | 0 | 7 | 1 | 1 | 6 | 0 | 0 | 5 |
+| pharmacy | 4 | 0 | 4 | 1 | 0 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 0 |
+| total | 15 | 0 | 4 | 7 | 0 | 0 | 7 | 0 | 1 | 6 | 0 | 0 | 5 |
 
 ## Kinds of condition inside each category
 
@@ -28,7 +28,6 @@ Each number counts the pairs that have at least one open question blocked by a c
 
 | category | kind of condition | pairs |
 |---|---|---|
-| a | a count or sum next to another collection of the same records | 1 |
 | b | a count | 4 |
 | b | a sum | 1 |
 | c | equality of records or texts | 7 |
@@ -42,10 +41,8 @@ Each number counts the pairs that have at least one open question blocked by a c
 
 ### a: two collections over the same records, related by filtering
 
-- Spec `pharmacy`, base shape `Prescription`, pair `Exhausted` and `FilledPrescription`.
-  - shape Exhausted = Prescription where refillsRemaining <= 0
-  - shape FilledPrescription = Prescription where fills is not empty { frozen }
-  - Open question "Exhausted outside FilledPrescription" is blocked by: this.refillsRemaining (= ((this.refillsAuthorized + 1) - count(#1 Fill related to this by Fill.prescription where #1 is ConsumingFill (which means: (not #1 is RejectedFill (which means: at least 1 of #2 Verification related to #1 by Verification.fill where #2.outcome == "rejected") and at most 0 of #3 ReturnToStock related to #1 by ReturnToStock.fill))))) <= 0
+No pair is blocked by this category.
+
 
 ### b: a count or a sum that needs a witness to be shown possible
 
@@ -110,7 +107,6 @@ No pair is blocked by this category.
 | membership | ChronicDelinquent / MemberWithDisputedCharge | c |
 | membership | MemberWithDisputedCharge / LateEscalatedMember | c |
 | orders | ProductInFamily / ProductOfFamily | f |
-| pharmacy | Exhausted / FilledPrescription | a |
 | pharmacy | Exhausted / InteractionConflict | b, c |
 | pharmacy | Exhausted / Cleared | b |
 | pharmacy | CounsellingDue / Uncollected | b, f |
