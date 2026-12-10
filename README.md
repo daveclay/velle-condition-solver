@@ -531,6 +531,30 @@ The `examples/` folder holds small specs that show each group, and each spec has
 `studio-reservation.velle` (a value check that the door could make), and `seat-claim.velle` (a control: a unique key, which is not listed by default). The reasoner does not read a product of two fields, so a condition such as `quantity * unitPrice <= limit` gives `could not tell`
 and the sum stands in for the combined condition. `RefusalExamplesTest` runs the classification on each example, and on the three Velle examples that have refused inputs.
 
+### Checking the examples of the refusals with the evaluator
+
+Every example that a refusal finding keeps is checked by the independent evaluator, the way `--cross-check` checks the Possible answers of the map. A finding keeps one example for the first
+question (a state that the constraint refuses after the write), and, when some firing succeeds, a second example for the complement question (a state that the constraint accepts after the write).
+The tableau reads the written state off the state before the write, by replacing the written fields with the expressions of the rule. The check does not trust that step. The code is `RefusalCheck.kt`,
+and the write itself is applied by `ApplyWrite.kt`, which only changes the records of an example. The check takes the example as the state before the write and runs five steps. A failure names the step.
+
+1. Every prohibition that the question used as a fact holds for every record of its shape. The facts follow the setting of the question: every prohibition when the rule reads the settled books,
+   and only the prohibitions that no rule moves when the rule reads a state between commits. The refusals of the act are among the facts.
+2. The trigger of the rule holds for the subject.
+3. The writes of the rule are worked out in the state before the write (an assigned value, a created record with its defaults, a timestamp as `now`, an absent optional field, the record that a deletion removes) and applied.
+4. In the state after the write, the forbidden configuration of the constraint holds for some record. For a deletion, some record still points at the deleted record. For the example of the complement question,
+   the forbidden configuration holds for no record that it did not already hold for, and for a deletion no record points at the deleted record.
+5. For a case that the report sorts by what the author expected, the example meets the input condition that the report prints.
+
+The evaluator is three-valued. A step that the evaluator cannot decide makes the example unchecked, with the reason, and never makes the example agreed. The report says under each example either
+"Checked by the evaluator" or "Not checked by the evaluator" with the reason, and prints a disagreement in full. The flags `--refusals --cross-check [spec]` run every refusal question over the Velle examples and the
+examples of this project, write no report, and print for each spec how many examples there are, how many the evaluator checked, how many agreed, how many disagreed, and how many could not be checked, then every disagreement with the failing step,
+and the reasons for the examples that were not checked.
+
+The first run of the check found one problem in the witnesses. A deletion question such as `payout.seller = successor` followed by `delete departing` asks only whether `successor` and `departing` are the same record,
+so the tableau answered with a state that holds no payout at all, and the rule has nothing to move in that state. The question now also holds parts that are true of every state and only make the tableau build the records that the
+writes read (`Checking.reach` in `Refusals.kt`), so that each example holds the record that the rule writes. No verdict changed.
+
 ### Two advisories in the same report
 
 The same command reports two advisories, which are not errors. Both reports leave a prohibition out of the facts on purpose, through the `excludedProhibitions`

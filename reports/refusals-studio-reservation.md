@@ -48,6 +48,16 @@ For each case below, no refusal of the act reads the values that the refused con
   #0 ReserveStudio (this): guest="text 1", firstDay=0, lastDay=0
   ```
 
+  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
+
+  An example of an input that sets off the rule and is not refused at the end (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 ReserveStudio (this): guest="text 1", firstDay=0, lastDay=1
+  ```
+
+  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
+
 ## Inputs refused when the transaction ends because of the books
 
 None.

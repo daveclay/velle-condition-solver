@@ -23,6 +23,8 @@ import java.io.File
  * adds the inputs that are refused at the end because of the books.
  * With the flag `--cross-check`, the program builds a finite example for every `Possible` verdict of a branch without counts or sums and
  * checks the example with the independent evaluator.
+ * With the flags `--refusals --cross-check`, the program asks every refusal question over the Velle examples and the examples of this project,
+ * and checks every example that a finding keeps with the independent evaluator, by applying the writes of the rule to the example. No report is written.
  * With the flag `--inventory`, the program writes `reports/unsettled-inventory.md`, which sorts the pairs that the map leaves
  * not settled by what blocks them.
  */
@@ -41,6 +43,10 @@ fun main(arguments: Array<String>) {
     val positional = arguments.filterIndexed { i, a -> !a.startsWith("--") && !(flagAt >= 0 && i == flagAt + 1) }
     if ("--map" in arguments) {
         mapRefinements(positional.firstOrNull(), use)
+        return
+    }
+    if ("--cross-check" in arguments && "--refusals" in arguments) {
+        crossCheckRefusals(positional.firstOrNull())
         return
     }
     if ("--cross-check" in arguments) {

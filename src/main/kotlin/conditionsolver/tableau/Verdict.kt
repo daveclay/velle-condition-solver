@@ -41,7 +41,13 @@ data class Blocker(val condition: conditionsolver.conditions.Condition, val said
  * A small world of placeholder records that meets a condition, as far as the tableau can tell. When [example] is not null,
  * the world was turned into a finite example with real values, and an independent evaluator accepted the example.
  */
-data class Sketch(val nodes: List<SketchNode>, val edges: List<SketchEdge>, val example: Example? = null) {
+data class Sketch(
+    val nodes: List<SketchNode>,
+    val edges: List<SketchEdge>,
+    val example: Example? = null,
+    /** Set when the tableau called the question possible and the example that was meant to check the verdict did not pass the evaluator. */
+    val unchecked: UncheckedExample? = null,
+) {
     override fun toString(): String = example?.toString() ?: buildString {
         for (node in nodes) {
             append(node.name).append(" (").append(node.shape).append(")\n")
@@ -52,6 +58,12 @@ data class Sketch(val nodes: List<SketchNode>, val edges: List<SketchEdge>, val 
         }
     }.trimEnd()
 }
+
+/**
+ * Why a `Possible` verdict has no checked example. [rejected] is true when the evaluator said that some part is false, and false when
+ * the example could not be built or the evaluator could not decide. [example] is the example that was built, when one was built.
+ */
+data class UncheckedExample(val rejected: Boolean, val why: String, val example: Example? = null)
 
 /** One placeholder record of a [Sketch], with the conditions on the record that the tableau stores as they are. */
 data class SketchNode(val name: String, val shape: String, val atoms: List<String>)

@@ -1,6 +1,7 @@
 package conditionsolver.map
 
 import conditionsolver.tableau.Attention
+import conditionsolver.tableau.CheckOutcome
 import conditionsolver.tableau.RefusalFinding
 import conditionsolver.tableau.RefusalKind
 import conditionsolver.tableau.SpecRefusals
@@ -46,7 +47,32 @@ object RefusalReport {
             appendLine("  ```")
             f.witness.lines().forEach { appendLine("  $it") }
             appendLine("  ```")
+            appendLine()
+            appendLine("  ${checkLine(f.witnessCheck, refused = true, printedCondition = f.inputCondition != null)}")
         }
+        if (f.complementWitness != null) {
+            appendLine()
+            appendLine("  An example of an input that sets off the rule and is not refused at the end (the state before the write, with the act and the records that the rule reads):")
+            appendLine()
+            appendLine("  ```")
+            f.complementWitness.lines().forEach { appendLine("  $it") }
+            appendLine("  ```")
+            appendLine()
+            appendLine("  ${checkLine(f.complementCheck, refused = false, printedCondition = false)}")
+        }
+    }
+
+    /** One sentence that says whether the independent evaluator checked the example, and what the evaluator found. */
+    private fun checkLine(check: CheckOutcome?, refused: Boolean, printedCondition: Boolean): String = when (check?.status) {
+        null -> "Not checked by the evaluator: the tableau kept no check for this example."
+        CheckOutcome.Status.AGREED ->
+            "Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, " +
+                (if (refused) "and after the writes of the rule are applied, the refused state holds" else "and after the writes of the rule are applied, the state is not refused") +
+                (if (printedCondition) ", and the example meets the condition printed above." else ".")
+        CheckOutcome.Status.DISAGREED ->
+            "The evaluator disagrees with this example: ${check.disagreements.joinToString("; ")}."
+        CheckOutcome.Status.UNCHECKED ->
+            "Not checked by the evaluator: ${check.unchecked.joinToString("; ")}."
     }
 
     /** The sections about inputs that are refused when the transaction ends. The list of inputs that depend on the books appears only when [allInputs] is set. */

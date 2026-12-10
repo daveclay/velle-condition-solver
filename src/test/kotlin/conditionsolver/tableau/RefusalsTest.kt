@@ -9,8 +9,14 @@ import velle.Model
 import velle.Parser
 
 class RefusalsTest {
-    private fun findings(spec: String, readHeld: Boolean = true): List<RefusalFinding> =
-        Refusals(Conditions(Model(Parser.parse(spec.trimIndent())), readHeld)).run("test").findings
+    /** Every spec in this file also serves as a check of the examples: the evaluator must never disagree with an example that a finding keeps. */
+    private fun findings(spec: String, readHeld: Boolean = true): List<RefusalFinding> {
+        val found = Refusals(Conditions(Model(Parser.parse(spec.trimIndent())), readHeld)).run("test").findings
+        for (f in found) for (check in listOfNotNull(f.witnessCheck, f.complementCheck)) {
+            assertTrue(check.disagreements.isEmpty(), "${f.rule} against ${f.constraint}: ${check.disagreements}")
+        }
+        return found
+    }
 
     private fun only(spec: String, rule: String, kind: RefusalKind, readHeld: Boolean = true): RefusalFinding {
         val all = findings(spec, readHeld).filter { it.rule == rule }

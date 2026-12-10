@@ -66,6 +66,9 @@ class Tableau(
 ) {
     private val prohibitions = ProhibitionSet(conditions, prohibitionUse, excludedProhibitions)
 
+    /** The prohibitions that this tableau uses as facts, for a check that an example meets every one of them. */
+    internal val prohibitionSet: ProhibitionSet get() = prohibitions
+
     /** Answers the small side questions that give the limits on the elements of a summed collection, and remembers the answers. */
     /** How often the search hit a limit, over every question that this tableau has answered so far. */
     val stats = TableauStats()
@@ -742,7 +745,7 @@ private class Search(
             is ClosingOutcome.Closed -> Verdict.Possible(sketch.copy(example = outcome.example))
             is ClosingOutcome.Failed -> {
                 exactFailure = outcome
-                Verdict.Possible(sketch)
+                Verdict.Possible(sketch.copy(unchecked = UncheckedExample(outcome.kind == ClosingFailure.REJECTED, "${outcome.kind.label}: ${outcome.why}", outcome.example)))
             }
         }
     }

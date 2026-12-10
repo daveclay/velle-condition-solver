@@ -15,7 +15,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 1 ms.
+The tableau took 2 ms.
 
 ## Errors
 
@@ -45,6 +45,16 @@ For each case below, the act that sets off the rule has a refusal that reads at 
   ```
   #0 OrderParts (this): part="text 1", quantity=501, freight=0
   ```
+
+  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
+
+  An example of an input that sets off the rule and is not refused at the end (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 OrderParts (this): part="text 1", quantity=1, freight=0
+  ```
+
+  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
 ## Inputs that the door check leaves to the end of the transaction: a value check that the door could make
 

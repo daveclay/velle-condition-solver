@@ -48,6 +48,8 @@ internal class Attended(
     val condition: String? = null,
     /** One sentence for each act field whose refused values form a range that the linear reasoning can state. */
     val ranges: List<String> = emptyList(),
+    /** The condition that [condition] prints, so that the example of the case can be checked against it. */
+    val conjunction: Condition? = null,
 )
 
 /** The names of the fields that a condition reads directly on the record that it is about (`this.amount`, and nothing reached through a link). */

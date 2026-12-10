@@ -103,6 +103,12 @@ data class RefusalFinding(
     val inputCondition: String? = null,
     /** For the cases that the report shows by default: the range of an act field among the refused inputs, one sentence for each field, when the range is cheap to find. */
     val ranges: List<String> = emptyList(),
+    /** What the independent evaluator made of [witness]: the state before the write is checked, and so is the state after the write. Null when the question kept no witness. */
+    val witnessCheck: CheckOutcome? = null,
+    /** For [RefusalKind.REFUSED_AT_END] with a firing that succeeds: a sketch of an input that sets off the rule and leaves a state that the constraint accepts. */
+    val complementWitness: String? = null,
+    /** What the independent evaluator made of [complementWitness]. */
+    val complementCheck: CheckOutcome? = null,
 )
 
 /**
@@ -172,6 +178,7 @@ class Refusals(private val conditions: Conditions) {
     private val model = conditions.model
     private val writes = RuleWrites(model)
     private val movement = ProhibitionMovement(model, writes)
+    private val checker = RefusalChecker(conditions)
     private val settled = Tableau(conditions, prohibitionUse = ProhibitionUse.ALL)
     private val betweenCommits = Tableau(conditions, prohibitionUse = ProhibitionUse.BETWEEN_COMMITS)
 
@@ -336,7 +343,8 @@ class Refusals(private val conditions: Conditions) {
             moves.firstNotNullOfOrNull { it.unsupported }?.let { throw Unsupported(it) }
             val asked = askedForConstraint(ctx, c, moves)
             write = asked.write
-            conclude(ctx, label, asked.write, listOf(asked.post), repairers = { repairersOfConstraint(c) }, classify = true)
+            conclude(ctx, label, asked.write, listOf(asked.post), repairers = { repairersOfConstraint(c) }, classify = true,
+                checking = Checking(Goal.Forbidden(c.base, c.expanded), asked.writes))
         } catch (e: Unsupported) {
             RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL, "${e.message}.".replace("..", "."), readState = ctx.readState)
         }
@@ -417,7 +425,33 @@ class Refusals(private val conditions: Conditions) {
     }
 
     /** The written state, as the forbidden configuration of the constraint read after the write, and a sentence for the write. */
-    private class Asked(val write: String, val post: Condition)
+    private class Asked(val write: String, val post: Condition, val writes: List<PlannedWrite>)
+
+    /** What the evaluator needs, beyond the question, to check an example: the writes of the rule and what the state after the writes must show. */
+    private class Checking(val goal: Goal, val writes: List<PlannedWrite>) {
+        /**
+         * Parts that are true of every state and only make the tableau build the records that the writes read: the record that each write names, and the
+         * fields that each written value reads. Without them, the question can be answered by a state that lacks a record the rule needs
+         * (for `payout.seller = successor`, a state with no payout), and the example then cannot show what the rule does.
+         */
+        val reach: List<Condition> = buildList {
+            fun record(v: Value) { if (v is Field) add(if (v.type is VType.Optional) Present(v) else Compare(CompareOp.EQ, v, v)) }
+            fun read(v: Value) {
+                when (v) {
+                    is Field -> add(Compare(CompareOp.EQ, v, v))
+                    is Arithmetic -> { read(v.left); read(v.right) }
+                    is conditionsolver.conditions.Call -> v.args.forEach { read(it) }
+                    else -> {}
+                }
+            }
+            for (w in writes) when (w) {
+                is PlannedWrite.Assign -> { record(w.target); read(w.value) }
+                is PlannedWrite.Create -> w.values.values.forEach { read(it) }
+                is PlannedWrite.Delete -> record(w.target)
+            }
+            (goal as? Goal.HolderPoints)?.let { record(it.deleted) }
+        }
+    }
 
     private fun askedForConstraint(ctx: RuleContext, c: Constraint, moves: List<ProhibitionMovement.Move>): Asked {
         val creations = ctx.body.creates.filter { s -> moves.any { it.kind == ProhibitionMovement.Move.Kind.CREATE && it.shape == s.item.shape } }
@@ -458,7 +492,8 @@ class Refusals(private val conditions: Conditions) {
         val anchored = Expansion.Substituter(record).condition(c.expanded)
         val post = normalize(ChangedFields(record, values).condition(anchored))
         val text = assigns.joinToString("; ") { "${Printer.expr(it.target)} = ${Printer.expr(it.value)}" }
-        return Asked("the assignment $text", post)
+        val planned = assigns.map { PlannedWrite.Assign(ctx.value(splitTarget(it).first), splitTarget(it).second, ctx.value(it.value)) }
+        return Asked("the assignment $text", post, planned)
     }
 
     /** Replaces each read of a changed field on the record by the value that the rule writes, and drops the names of refinements, whose definitions say the same. */
@@ -506,7 +541,7 @@ class Refusals(private val conditions: Conditions) {
         val where = if (ctx.booksRead) after else and(listOf(after, normalize(Not(anchored))))
         if (sites.sites > 0) branches += atLeast(1, Collection(AllOf(c.base), c.base, normalize(where)))
         val text = "the creation of a ${creation.shape} record from { ${creation.fields.joinToString(", ") { "${it.name}: ${Printer.expr(it.value)}" }} }"
-        return Asked(text, normalize(or(branches)))
+        return Asked(text, normalize(or(branches)), listOf(PlannedWrite.Create(creation.shape, values)))
     }
 
     /**
@@ -700,7 +735,8 @@ class Refusals(private val conditions: Conditions) {
                 try {
                     if (d.inLoop) throw Unsupported("The deletion sits inside a for each block")
                     val post = holderLeft(ctx, deleted, holder)
-                    out += conclude(ctx, label, text, listOf(post), repairers = { repairersOfReference(holder) })
+                    out += conclude(ctx, label, text, listOf(post), repairers = { repairersOfReference(holder) },
+                        checking = Checking(Goal.HolderPoints(holder.shape, holder.field, deleted), writesOfBody(ctx)))
                 } catch (e: Unsupported) {
                     out += RefusalFinding(ctx.name, label, text, RefusalKind.COULD_NOT_TELL, "${e.message}.".replace("..", "."), readState = ctx.readState)
                 }
@@ -756,6 +792,24 @@ class Refusals(private val conditions: Conditions) {
         return normalize(or(parts))
     }
 
+    /**
+     * Every write of the rule body that does not sit in a `for each` block or use a form that the check cannot resolve, so that the state after a deletion
+     * shows what the whole rule does to the records that point at the deleted record. A statement inside a `for each` block is left out: the question
+     * already gives "could not tell" when such a statement writes a record that holds the deleted record.
+     */
+    private fun writesOfBody(ctx: RuleContext): List<PlannedWrite> {
+        val out = mutableListOf<PlannedWrite>()
+        fun attempt(plan: () -> PlannedWrite) { try { out += plan() } catch (e: Unsupported) { } }
+        for (s in ctx.body.creates) if (!s.inLoop && s.item.forExpr == null) attempt {
+            PlannedWrite.Create(s.item.shape, s.item.fields.associate { it.name to conditions.writtenValue(it.value, ctx.subject!!, ctx.refinedAs) })
+        }
+        for (s in ctx.body.assigns) if (!s.inLoop && s.item.filter == null) attempt {
+            PlannedWrite.Assign(ctx.value(splitTarget(s.item).first), splitTarget(s.item).second, ctx.value(s.item.value))
+        }
+        for (s in ctx.body.deletes) if (!s.inLoop) attempt { PlannedWrite.Delete(ctx.value(s.item.target)) }
+        return out
+    }
+
     // ── Asking, and following the rules that the rule sets off ──────────────
 
     private fun conclude(
@@ -765,9 +819,11 @@ class Refusals(private val conditions: Conditions) {
         post: List<Condition>,
         repairers: () -> Set<String>,
         classify: Boolean = false,
+        checking: Checking? = null,
     ): RefusalFinding {
+        val reach = checking?.reach.orEmpty()
         val verdict = try {
-            ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + post)
+            ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + post + reach)
         } catch (e: RuntimeException) {
             return RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL, "The tableau stopped with an error: ${e.message}.", readState = ctx.readState)
         }
@@ -784,11 +840,12 @@ class Refusals(private val conditions: Conditions) {
                     return RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END, "The rule can leave a state that the constraint refuses.", witness = verdict.sketch.toString(), readState = ctx.readState)
                 }
                 val complement = try {
-                    ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + normalize(Not(and(post))))
+                    ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + normalize(Not(and(post))) + reach)
                 } catch (e: RuntimeException) {
                     Verdict.CouldNotTell("the tableau stopped with an error: ${e.message}")
                 }
-                when (complement) {
+                var input: Condition? = null
+                val finding = when (complement) {
                     is Verdict.Contradictory -> {
                         val repair = repairers().intersect(chainOf(ctx.name)).sorted()
                         if (repair.isEmpty()) RefusalFinding(ctx.name, label, write, RefusalKind.ERROR,
@@ -801,9 +858,11 @@ class Refusals(private val conditions: Conditions) {
                     is Verdict.Possible -> {
                         val found = RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END,
                             "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.$exit",
-                            witness = verdict.sketch.toString(), readState = ctx.readState, attention = Attention.DEPENDS_ON_BOOKS)
+                            witness = verdict.sketch.toString(), readState = ctx.readState, attention = Attention.DEPENDS_ON_BOOKS,
+                            complementWitness = complement.sketch.toString())
                         if (!classify) found else {
                             val attended = try { attend(ctx, post.single()) } catch (e: RuntimeException) { Attended(Attention.DEPENDS_ON_BOOKS) }
+                            input = attended.conjunction
                             found.copy(attention = attended.attention, inputCondition = attended.condition, ranges = attended.ranges)
                         }
                     }
@@ -814,8 +873,29 @@ class Refusals(private val conditions: Conditions) {
                         "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. The tableau could not tell whether some firing succeeds, because the tableau does not reason exactly about ${complement.opaque.take(3).joinToString("; ")}.$exit",
                         witness = verdict.sketch.toString(), someFiringSucceeds = false, readState = ctx.readState, attention = Attention.DEPENDS_ON_BOOKS)
                 }
+                if (checking == null) finding else {
+                    finding.copy(
+                        witnessCheck = checkExample(ctx, verdict.sketch, checking, succeeds = false, input = input),
+                        complementCheck = (complement as? Verdict.Possible)?.let { checkExample(ctx, it.sketch, checking, succeeds = true, input = null) },
+                    )
+                }
             }
         }
+    }
+
+    /** Runs the independent check of [sketch], the example of a question that the tableau called possible. */
+    private fun checkExample(ctx: RuleContext, sketch: Sketch, checking: Checking, succeeds: Boolean, input: Condition?): CheckOutcome {
+        val example = sketch.example ?: sketch.unchecked?.example
+            ?: return CheckOutcome.unchecked(sketch.unchecked?.why ?: "the tableau built no example for this answer")
+        val plan = CheckPlan(ctx.tableau.prohibitionSet, ctx.triggerParts, checking.writes, checking.goal, input)
+        val outcome = try {
+            checker.check(example, plan, succeeds)
+        } catch (e: RuntimeException) {
+            return CheckOutcome.unchecked("the check stopped with an error: ${e.message}")
+        }
+        // The tableau's own check of the question rejected the example, which the steps above may not see, because the steps read the real state after the write.
+        val own = sketch.unchecked?.takeIf { it.rejected && sketch.example == null }
+        return if (own == null) outcome else CheckOutcome(outcome.disagreements + StepFailure(0, "the tableau's own check of the question rejected the example: ${own.why}"), outcome.unchecked)
     }
 
     /**
@@ -859,7 +939,7 @@ class Refusals(private val conditions: Conditions) {
                 }
             }
         }
-        return Attended(attention, ConditionPrinter.print(conjunction, 0), ranges)
+        return Attended(attention, ConditionPrinter.print(conjunction, 0), ranges, conjunction)
     }
 
     private val chainCache = HashMap<String, Set<String>>()

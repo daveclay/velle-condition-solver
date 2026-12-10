@@ -12,6 +12,11 @@ private const val EXAMPLES = "../velle/examples"
 private const val OWN_EXAMPLES = "examples"
 private const val REPORTS = "reports"
 
+/** The spec named on the command line, or every spec under the Velle examples and the examples of this project. */
+internal fun refusalSpecs(specPath: String?): List<File> =
+    if (specPath != null) listOf(File(specPath))
+    else listOf(EXAMPLES, OWN_EXAMPLES).flatMap { folder -> File(folder).walkTopDown().filter { it.extension == "velle" }.sorted().toList() }
+
 /**
  * Looks for the rules that can leave a state that a constraint refuses, in one spec or in every spec under the Velle examples when [specPath]
  * is null, and in the `examples` folder of this project. Each spec gets `reports/refusals-<specname>.md`. When every example is read, `reports/refusals-index.md` is written as well.
@@ -20,8 +25,7 @@ private const val REPORTS = "reports"
  */
 fun findRefusals(specPath: String?, allInputs: Boolean = false) {
     val suffix = if (allInputs) "-all-inputs" else ""
-    val specs = if (specPath != null) listOf(File(specPath))
-    else listOf(EXAMPLES, OWN_EXAMPLES).flatMap { folder -> File(folder).walkTopDown().filter { it.extension == "velle" }.sorted().toList() }
+    val specs = refusalSpecs(specPath)
     val results = mutableListOf<SpecRefusals>()
     val notLoaded = mutableListOf<String>()
     File(REPORTS).mkdirs()

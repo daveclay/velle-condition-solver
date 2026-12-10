@@ -61,7 +61,7 @@ internal sealed interface ClosedSolution {
 /** The result of trying to turn a finished branch into a checked example. */
 internal sealed interface ClosingOutcome {
     class Closed(val example: Example) : ClosingOutcome
-    class Failed(val kind: ClosingFailure, val why: String) : ClosingOutcome
+    class Failed(val kind: ClosingFailure, val why: String, val example: Example? = null) : ClosingOutcome
 }
 
 /** What the search must do to a branch before the branch can be closed. */
@@ -365,9 +365,9 @@ internal class Closer(
     /** Null when the example meets every part and every prohibition, and otherwise the failure. A rejection names the example. */
     fun check(example: Example, parts: List<Condition>): ClosingOutcome.Failed? {
         val failure = checkParts(example, parts) ?: return null
-        if (failure.kind != ClosingFailure.REJECTED) return failure
+        if (failure.kind != ClosingFailure.REJECTED) return ClosingOutcome.Failed(failure.kind, failure.why, example)
         val shown = example.toString().lines().joinToString("; ")
-        return ClosingOutcome.Failed(failure.kind, "${failure.why}. The example was: ${if (shown.length > 600) shown.take(597) + "..." else shown}")
+        return ClosingOutcome.Failed(failure.kind, "${failure.why}. The example was: ${if (shown.length > 600) shown.take(597) + "..." else shown}", example)
     }
 
     private fun checkParts(example: Example, parts: List<Condition>): ClosingOutcome.Failed? {

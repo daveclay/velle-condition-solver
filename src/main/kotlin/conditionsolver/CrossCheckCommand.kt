@@ -2,7 +2,9 @@ package conditionsolver
 
 import conditionsolver.conditions.Conditions
 import conditionsolver.map.RefinementMap
+import conditionsolver.tableau.CheckOutcome
 import conditionsolver.tableau.ProhibitionUse
+import conditionsolver.tableau.Refusals
 import conditionsolver.tableau.Tableau
 import java.io.File
 
@@ -43,4 +45,60 @@ fun crossCheck(specPath: String?) {
     println("Reasons that an exact Possible verdict could not be checked, with counts:")
     reasons.entries.sortedByDescending { it.value }.forEach { println("  ${it.value} x ${it.key}") }
     println("Cross-check: $checked exact Possible verdicts, $closed verdicts closed by an example, $disagreements disagreements (the evaluator says a part is false), $unchecked unchecked (the example could not be built or the evaluator could not decide).")
+}
+
+/**
+ * Asks every refusal question of every spec that `--refusals` reads (or of the one spec named), and checks every example that a finding keeps
+ * with the independent evaluator. The evaluator reads the state before the write, applies the writes of the rule, and reads the state after the write
+ * (see `RefusalCheck.kt`). For each spec the program prints how many examples there are, how many the evaluator checked, how many agreed,
+ * how many disagreed, and how many it could not check. Every disagreement is listed with the failing step, and so is the reason for every example that was not checked.
+ * An example is checked when the evaluator gave a definite answer for every step, so an example with a disagreement counts as checked.
+ */
+fun crossCheckRefusals(specPath: String?) {
+    var examples = 0
+    var agreed = 0
+    var disagreed = 0
+    var unchecked = 0
+    val reasons = java.util.TreeMap<String, Int>()
+    val disagreements = mutableListOf<String>()
+    for (spec in refusalSpecs(specPath)) {
+        val result = try {
+            Refusals(Conditions(loadModel(spec), readHeld = true)).run(spec.nameWithoutExtension)
+        } catch (e: Exception) {
+            println("${spec.nameWithoutExtension}: did not load")
+            continue
+        }
+        var specAgreed = 0
+        var specDisagreed = 0
+        var specUnchecked = 0
+        for (f in result.findings) {
+            for ((what, check) in listOf("witness" to f.witnessCheck, "complement witness" to f.complementCheck)) {
+                if (check == null) continue
+                val where = "${result.spec}: rule ${f.rule}, ${f.constraint}, $what"
+                when (check.status) {
+                    CheckOutcome.Status.AGREED -> specAgreed++
+                    CheckOutcome.Status.DISAGREED -> {
+                        specDisagreed++
+                        disagreements += "$where (${f.kind.word}):\n" + check.disagreements.joinToString("\n") { "    $it" } +
+                            "\n    example: ${(if (what == "witness") f.witness else f.complementWitness)?.lines()?.joinToString("; ")}"
+                    }
+                    CheckOutcome.Status.UNCHECKED -> {
+                        specUnchecked++
+                        check.unchecked.forEach { reasons.merge(it.toString().replace(Regex("record #\\d+|#\\d+"), "#").take(160), 1, Int::plus) }
+                    }
+                }
+            }
+        }
+        val total = specAgreed + specDisagreed + specUnchecked
+        println("${result.spec}: $total examples, ${specAgreed + specDisagreed} checked, $specAgreed agreed, $specDisagreed disagreed, $specUnchecked unchecked")
+        examples += total
+        agreed += specAgreed
+        disagreed += specDisagreed
+        unchecked += specUnchecked
+    }
+    println()
+    disagreements.forEach { println("DISAGREEMENT $it") }
+    println("Reasons that an example could not be checked, with counts:")
+    reasons.entries.sortedByDescending { it.value }.forEach { println("  ${it.value} x ${it.key}") }
+    println("Refusal cross-check: $examples examples, ${agreed + disagreed} checked, $agreed agreed, $disagreed disagreed, $unchecked unchecked (the example could not be built or the evaluator could not decide).")
 }
