@@ -12,11 +12,11 @@ The refinement map of the spec was built three times: with prohibitions off, wit
 | questions | 288 | 342 | 342 |
 | questions that hit the node limit | 0 | 0 | 0 |
 | questions the tableau could not tell | 0 | 0 | 0 |
-| time in ms | 59 | 47 | 45 |
+| time in ms | 373 | 262 | 258 |
 
 Of the pairs that change, 0 gain a proof and 0 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
 
-Pairs that change classification: 0 pairs between off and own, 0 pairs between own and all, 0 pairs between off and all.
+Pairs that change classification: 4 pairs between off and own, 0 pairs between own and all, 4 pairs between off and all.
 
 ## Empty refinements and base shapes
 
@@ -24,7 +24,12 @@ No refinement or base shape is empty under any setting.
 
 ## Pairs whose classification changes
 
-No pair changes classification.
+| base | A | B | off | own | all | effect | prohibitions | what changed |
+|---|---|---|---|---|---|---|---|---|
+| Peptide | LabValidated | Deprioritized | not settled | partly overlap | partly overlap | other |  | own: LabValidated and Deprioritized together, now shown possible: a checked example of 13 records (Peptide, LabExperiment, GreenhouseTrial, GreenhouseTrial, AssayProtocol, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot)<br>own: Deprioritized outside LabValidated, now shown possible: a checked example of 11 records (Peptide, GreenhouseTrial, GreenhouseTrial, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot) |
+| Peptide | GreenhouseValidated | Deprioritized | not settled | partly overlap | partly overlap | other |  | own: GreenhouseValidated and Deprioritized together, now shown possible: a checked example of 13 records (Peptide, GreenhouseResult, GreenhouseTrial, GreenhouseTrial, GreenhouseTrial, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot)<br>own: Deprioritized outside GreenhouseValidated, now shown possible: a checked example of 11 records (Peptide, GreenhouseTrial, GreenhouseTrial, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot) |
+| Peptide | Deprioritized | FieldValidated | not settled | partly overlap | partly overlap | other |  | own: Deprioritized and FieldValidated together, now shown possible: a checked example of 15 records (Peptide, FieldTrial, GreenhouseTrial, GreenhouseTrial, FieldPlot, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, Harvest, FieldProtocol, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot)<br>own: Deprioritized outside FieldValidated, now shown possible: a checked example of 11 records (Peptide, GreenhouseTrial, GreenhouseTrial, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot) |
+| GreenhouseTrial | CompleteTrial | EffectiveTrial | B is always an A, possibly the same records | B is always an A, strictly | B is always an A, strictly | other |  | own: CompleteTrial outside EffectiveTrial, now shown possible: a checked example of 5 records (GreenhouseTrial, GreenhouseProtocol, Treatment, GreenhousePlot, GreenhousePlot) |
 
 ## Prohibitions not used
 

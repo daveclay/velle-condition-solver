@@ -107,6 +107,8 @@ private class Session(private val names: (Placeholder) -> String) {
         is Sum -> "sum(${collectionInline(v.collection)}${v.field?.let { ", $it" } ?: ""})"
         is Arithmetic -> "(${value(v.left)} ${v.op} ${value(v.right)})"
         is Call -> "${v.name}(${v.args.joinToString(", ") { value(it) }})"
+        is Latest -> "${if (v.greatest) "latest" else "first"}(${collectionInline(v.collection)} by ${v.keys.joinToString(", ")})"
+        is Conditional -> "(if ${inline(v.condition)} then ${value(v.then)} else ${value(v.otherwise)})"
         Now -> "now"
         Today -> "today"
         is UnresolvedValue -> "UNRESOLVED [${v.written}] (${v.why})"

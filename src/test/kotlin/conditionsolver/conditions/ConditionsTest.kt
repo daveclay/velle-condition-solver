@@ -125,7 +125,9 @@ class ConditionsTest {
     fun `membership lists and unresolved parts`() {
         assertIs<Or>(probe("total in [1, 2]"))
         assertIs<And>(probe("total not in [1, 2]"))
-        assertTrue(probe("latest(payments by amount).amount > 1").unresolvedReasons().isNotEmpty())
+        // `latest(...)` was unresolved when this test was written. The resolver reads the selection now, so only a part that is still unread counts here.
+        assertTrue(probe("latest(payments by amount).amount > 1").unresolvedReasons().isEmpty())
+        assertTrue(probe("count(payments as p, payments as q where p == q) > 0").unresolvedReasons().isNotEmpty())
     }
 
     @Test

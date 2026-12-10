@@ -78,3 +78,27 @@ Undecided. Dave (2026-12-09) expects this work may change how Velle reads "at th
 ## `requires` turns `a < b` into `a >= b` even when a side may be absent
 
 The parser reads `X requires c` as the prohibition `never (X where <the opposite of c>)`, and builds the opposite by flipping the comparison. Flipping is wrong when a side of the comparison may be absent. With `bonus: decimal?` and `Item requires bonus > 0`, an item with no bonus breaks the requirement, but the flipped form `bonus <= 0` does not hold for an absent bonus, so the prohibition misses the item. The condition solver works around the problem by resolving the requirement as `not c` and doing its own negation. None of the example specs has an optional value in a `requires`, so no example is affected today.
+
+## Which record `latest` and `first` pick when several records tie
+
+The Reference (§10, "`by` is required") says that `latest` and `first` name the properties to order by, that further properties break ties, as in `latest(fills by filledOn, fillNumber)`, and that the selection fails when the named properties do not single out a winner. The selection is deterministic: two reads of `latest(responses by respondedOn)` over the same collection in the same state give the same record, and the condition solver treats every such read as one record.
+
+The open question is which of several tied records the Reference picks, for a state where the named properties do not single out a winner. Two readings are possible. In one reading a tie is an error, so no valid state has a tie, and the choice does not matter. In the other reading the language picks one tied record by a rule that the Reference does not state, for example the record that was created first, or the record with the smallest id.
+
+The condition solver takes the weakest reading. The solver assumes only that the selected record is a member of the collection and that no member has a greater first key (or, for `first`, a smaller one), and that ties on the first key are broken by the later keys. Every read of the same selection is the same record. The example builder gives the members distinct first keys, and the evaluator declines to decide a read when tied records differ in the field that is read. If the Reference states a rule for ties, the evaluator can apply the rule, and a state with a tie can then be shown possible.
+
+Undecided.
+
+## What a member with an absent ordering key means in `latest` and `first`
+
+The Reference does not say how `latest(c by f)` treats a member whose `f` is absent, when `f` is declared with `?`. The member might be skipped, might sort before every present value, or might make the selection fail. The condition solver reads an ordered comparison on an absent value as false, so a member with an absent key never beats another member, and the evaluator refuses to decide a selection over a collection that holds such a member.
+
+Undecided.
+
+## What a count or a sum over several bindings counts
+
+A collection with several bindings, as in `exists (drug.ingredients as ing, patient.allergies as al where ing == al)`, has a clear meaning under `exists`, `is empty`, and `is not empty`: some pair of records meets the condition. The Reference (§10) says that every binding must be a relationship of the same enclosing subject, which the condition solver reads to mean that every source is read from the subject, and that a later source does not depend on an earlier alias.
+
+The Reference does not say what `count(a as x, b as y where p)` or `sum(...)` counts. The count might be the number of pairs, the number of distinct records of the first binding, or the number of distinct records of the last binding. The condition solver leaves a count or a sum over several bindings unresolved, with the reason "several bindings in one collection: a count or a sum over pairs is not read".
+
+Undecided.

@@ -103,6 +103,7 @@ internal class ValueAnalysis(
 
     private fun presentBecause(v: Value): List<Entry>? = when {
         !mayBeAbsent(v) -> emptyList()
+        v is DerivedValue && v !in knownPresent -> presentBecause(v.definition)
         v in knownPresent -> knownPresent.getValue(v)
         else -> null
     }
@@ -201,8 +202,11 @@ internal class ValueAnalysis(
         class Disequality(val fact: Int, val diff: Lin)
         val disequalities = ArrayList<Disequality>()
 
-        for (e in compares) {
-            val c = e.cond as Compare
+        // A comparison under `not` is the opposite comparison once both sides are known to be present, because then neither side can be absent.
+        val negatedPresent = entries.mapNotNull { e ->
+            ((e.cond as? Not)?.inner as? Compare)?.takeIf { isPresent(it.left) && isPresent(it.right) }?.let { e to it.copy(op = it.op.negated()) }
+        }
+        for ((e, c) in compares.map { it to (it.cond as Compare) } + negatedPresent) {
             val l = linearizer.lin(c.left) ?: continue
             val r = linearizer.lin(c.right) ?: continue
             if (l.kind != r.kind) continue
@@ -406,7 +410,9 @@ internal class ValueAnalysis(
         }
         // A stored text compared for equality with a text literal.
         if (c.op == CompareOp.EQ || c.op == CompareOp.NE) {
-            val (field, lit) = if (c.left is Field) c.left to c.right else c.right to c.left
+            val left = plainValue(c.left)
+            val right = plainValue(c.right)
+            val (field, lit) = if (left is Field) left to right else right to left
             return lit is Literal && lit.kind == "text" && isStoredScalar(field)
         }
         return false

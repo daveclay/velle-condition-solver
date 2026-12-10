@@ -105,6 +105,18 @@ data class Count(val collection: Collection) : Value
 data class Sum(val collection: Collection, val field: String?) : Value
 data class Arithmetic(val op: String, val left: Value, val right: Value) : Value
 data class Call(val name: String, val args: List<Value>) : Value
+
+/**
+ * `latest(C by f1, f2)`, or `first(C by f1, f2)` when [greatest] is false: the record of [collection] with the greatest (or least)
+ * ordering keys, compared by the first key, then by the second to break a tie, and so on. The value stands for a record, and
+ * the value is absent when the collection is empty. The selection is deterministic: two reads of the same selection over the same
+ * collection give the same record. The Reference does not say which of several tied records wins, so a reasoner may assume only that
+ * the record is a member of the collection and that no member has a greater key.
+ */
+data class Latest(val collection: Collection, val keys: List<String>, val greatest: Boolean) : Value
+
+/** `if condition then then else otherwise` used as a value: the value of [then] when the condition holds, and the value of [otherwise] when the condition does not hold. */
+data class Conditional(val condition: Condition, val then: Value, val otherwise: Value) : Value
 data object Now : Value
 data object Today : Value
 data class UnresolvedValue(val written: String, val why: String) : Value

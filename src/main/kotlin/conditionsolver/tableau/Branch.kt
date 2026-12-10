@@ -16,7 +16,12 @@ import conditionsolver.conditions.DerivedHolds
 import conditionsolver.conditions.Direction
 import conditionsolver.conditions.Field
 import conditionsolver.conditions.InRefinement
+import conditionsolver.conditions.Latest
 import conditionsolver.conditions.Literal
+import conditionsolver.conditions.Arithmetic
+import conditionsolver.conditions.DerivedValue
+import conditionsolver.conditions.Element
+import conditionsolver.conditions.Rewriter
 import conditionsolver.conditions.Never
 import conditionsolver.conditions.Not
 import conditionsolver.conditions.Or
@@ -28,6 +33,7 @@ import conditionsolver.conditions.UnresolvedCondition
 import conditionsolver.conditions.Value
 import velle.VType
 import conditionsolver.conditions.negate
+import conditionsolver.conditions.mayBeAbsent
 
 /** The word that introduces a prohibition in a clash sentence. The search reads the number after the word. */
 internal const val PROHIBITION_WORD = "prohibition"
@@ -51,7 +57,7 @@ internal class Clash(val sentences: List<String>) : RuntimeException(sentences.j
  * record. The search answers by splitting the branch into a case where the field is present and a case where the
  * field is absent. [field] is the field as the rule read it, with the node that owns the field filled in.
  */
-internal class NeedsPresence(val field: Field) : RuntimeException(null, null, false, false)
+internal class NeedsPresence(val field: Value) : RuntimeException(null, null, false, false)
 
 /** The branch grew past the node limit. */
 internal class LimitReached(why: String, val rowCap: Boolean = false) : RuntimeException(why, null, false, false)
@@ -103,6 +109,17 @@ internal class Branch private constructor(
     /** For an optional record field of a node, `(node, field)`, whether the field is present. A missing key means no decision yet. */
     private val presence = HashMap<Pair<Int, String>, Boolean>()
     private val presenceEntry = HashMap<Pair<Int, String>, Entry>()
+
+    /**
+     * The selections (`latest(...)`) that the branch has decided. A selection is named by its collection and keys, with every record
+     * in the collection written as a node, so two reads of the same selection over the same collection give the same key and lead to one
+     * node: the selection is deterministic. The value is the node that the selection leads to, or null when the selection is absent
+     * because the collection is empty.
+     */
+    private val latests = LinkedHashMap<Latest, Int?>()
+
+    /** Whether [addStrictOrders] already ran on this branch (or on the branch that this one was copied from). */
+    private var strictOrdersAdded = false
 
     /** For an "at least" entry, the nodes that the entry's rule created, so that the rule can carry on after a case split. */
     private val made = HashMap<Int, List<Int>>()
@@ -156,6 +173,8 @@ internal class Branch private constructor(
         c.presence.putAll(presence)
         c.made.putAll(made)
         c.presenceEntry.putAll(presenceEntry)
+        c.latests.putAll(latests)
+        c.strictOrdersAdded = strictOrdersAdded
         c.done.addAll(done)
         c.creator.putAll(creator)
         c.mergedInto.putAll(mergedInto)
@@ -244,10 +263,102 @@ internal class Branch private constructor(
 
     /** Puts every record that is read through a field into its canonical node. New nodes are made only when [create] is true. */
     fun canonical(c: Condition, create: Boolean): Condition =
-        Grounder(follow = if (create) ::followCreate else ::followExisting).condition(c)
+        Grounder(follow = if (create) ::followCreate else ::followExisting, select = if (create) ::selectCreate else ::selectExisting).condition(c)
 
     fun canonicalValue(v: Value, create: Boolean): Value =
-        Grounder(follow = if (create) ::followCreate else ::followExisting).value(v)
+        Grounder(follow = if (create) ::followCreate else ::followExisting, select = if (create) ::selectCreate else ::selectExisting).value(v)
+
+    // ── Selections ──────────────────────────────────────────────────────────
+
+    /** The record that a decided selection leads to, the selection itself when the selection is absent, and a request for a decision otherwise. */
+    private fun selectCreate(l: Latest): Value {
+        if (l !in latests) throw NeedsPresence(l)
+        return selectExisting(l)
+    }
+
+    private fun selectExisting(l: Latest): Value = latests[l]?.let { RecordValue(placeholder(it)) } ?: l
+
+    /** Whether the branch decided that the selection is absent, which means that the collection that it selects from is empty. */
+    private fun isAbsentSelection(v: Value): Boolean = v is Latest && latests.containsKey(v) && latests[v] == null
+
+    /** Every selection that the branch decided to be present, with the node that the selection leads to. */
+    fun selectedNodes(): List<Pair<Latest, Int>> = latests.mapNotNull { (l, n) -> n?.let { l to find(it) } }
+
+    /** The test that [y] comes after (for a first selection, before) [node] in the first ordering key, or null when the selection has no key. */
+    private fun beats(l: Latest, a: Value, b: Value, key: Int, strict: Boolean): Condition {
+        val info = conditions.model.membersOf(l.collection.elementShape).getValue(l.keys[key])
+        fun read(of: Value) = Field(of, info.owner, l.keys[key], info.type, info.derived != null)
+        val op = if (strict) (if (l.greatest) CompareOp.GT else CompareOp.LT) else CompareOp.EQ
+        return conditions.expanded(Compare(op, read(a), read(b)))
+    }
+
+    /** What the selection must meet when it leads to [node]: no member of the collection has a greater first key, and the ties are broken by the later keys. */
+    private fun nobodyBeats(l: Latest, node: Int): Condition? {
+        if (l.keys.isEmpty()) return null
+        val shape = l.collection.elementShape
+        val candidate = RecordValue(Element(0, shape))
+        val chosen = RecordValue(placeholder(node))
+        val ranked = l.keys.indices.map { i ->
+            conditionsolver.conditions.and(
+                (0 until i).map { beats(l, candidate, chosen, it, strict = false) } + beats(l, candidate, chosen, i, strict = true),
+            )
+        }
+        val better = conditionsolver.conditions.or(ranked)
+        val where = conditionsolver.conditions.and(listOfNotNull(l.collection.where, better))
+        return AtMost(0, Collection(l.collection.source, shape, where))
+    }
+
+    /**
+     * Records that the selection leads to a record ([present]) or to none. A selection that leads to none needs an empty collection. A
+     * selection that leads to a record gets a node that is a member of the collection, meets the filter of the collection, and is not beaten
+     * by any member of the collection. The node is the one node for every read of the same selection.
+     */
+    private fun decideSelection(l: Latest, present: Boolean) {
+        latests[l]?.let { if (!present) throw clash("The ${l.collection.elementShape} selection must find no record, but a record was already chosen for it.") }
+        if (l in latests && latests[l] == null && present) throw clash("The ${l.collection.elementShape} selection must find a record, but the collection was already decided to be empty.")
+        if (l in latests) return
+        if (!present) {
+            latests[l] = null
+            add(0, AtMost(0, l.collection), "a case split: the selection of a ${l.collection.elementShape} finds no record", emptyList())
+            return
+        }
+        val coll = resolveSource(l.collection, create = true)
+            ?: throw clash("The ${l.collection.elementShape} selection must find a record, but the collection belongs to a record that is absent.")
+        val owner = ((coll.source as? Related)?.from as? RecordValue)?.record as? Placeholder
+        val node = newNode(coll.elementShape, "${if (l.greatest) "latest" else "first"} ${coll.elementShape}" + (owner?.let { " of ${nameOf(it)}" } ?: ""), null)
+        link(coll, node)
+        latests[l] = node
+        instantiate(coll, node)?.let { add(node, it, "the selection of a ${coll.elementShape} meets the filter of the collection", emptyList()) }
+        nobodyBeats(l, node)?.let { add(node, it, "no ${coll.elementShape} comes after the selected one", emptyList()) }
+    }
+
+    /**
+     * Adds, for every selected node and every other member of the collection that meets the filter, the fact that the member is strictly behind the selected
+     * node in the first key. The reasoner allows a tie, since the Reference does not say which tied record wins, but an example with a tie cannot be
+     * decided by the evaluator, so the example builder asks for the strict order. A fact that clashes is left out.
+     */
+    fun addStrictOrders() {
+        strictOrdersAdded = true
+        for ((l, node) in selectedNodes()) {
+            if (l.keys.isEmpty()) continue
+            val coll = resolveSource(l.collection, create = false) ?: continue
+            for (y in members(coll)) {
+                if (find(y) == find(node) || !meets(coll, y)) continue
+                val behind = beats(l, RecordValue(placeholder(node)), RecordValue(placeholder(y)), 0, strict = true)
+                try { add(y, behind, "the example keeps the selection apart from the other records", emptyList()) } catch (c: Clash) { }
+            }
+        }
+    }
+
+    /** Whether some selected node has another member of its collection that is not yet strictly behind it. */
+    fun hasLooseOrder(): Boolean = !strictOrdersAdded && selectedNodes().any { (l, node) ->
+        l.keys.isNotEmpty() && resolveSource(l.collection, create = false)?.let { coll ->
+            members(coll).any { y ->
+                find(y) != find(node) && meets(coll, y) &&
+                    !holds(y, beats(l, RecordValue(placeholder(node)), RecordValue(placeholder(y)), 0, strict = true))
+            }
+        } == true
+    }
 
     /**
      * The collection with its source read as a node, or null when the source cannot be read as a node. The
@@ -379,6 +490,8 @@ internal class Branch private constructor(
         is AtLeast -> (c.collection.source as? Related)?.let { firstPlaceholder(it.from) }
         is AtMost -> (c.collection.source as? Related)?.let { firstPlaceholder(it.from) }
         is And, is Or -> null
+        // A derived value is the same value as its definition, so the comparison is kept with the records that the definition reads.
+        is Compare -> firstPlaceholder(Compare(c.op, plain(c.left), plain(c.right)))
         else -> firstPlaceholder(c)
     }
 
@@ -390,6 +503,18 @@ internal class Branch private constructor(
      * hold together with a condition that is already there.
      */
     fun add(at: Int, cond: Condition, rule: String, causes: List<Entry>, part: Int? = null): Boolean {
+        selectionTest(cond)?.let { (selection, wanted) ->
+            val key = Grounder(follow = ::followCreate).value(selection) as Latest
+            if (!hasFreeElement(key)) {
+                val node = latests[key]
+                val known = key in latests
+                when {
+                    !known -> { decideSelection(key, wanted); return true }
+                    (node != null) == wanted -> return false
+                    else -> throw Clash(listOf("${say(key)} must ${if (wanted) "find a record" else "find no record"}${tail(Entry(-1, Always, rule, causes, part))}, but the selection was decided the other way."))
+                }
+            }
+        }
         val presence = presenceOf(cond)
         var c = when {
             // Only the owner of the field is read here: the field itself is the question, not a record to name.
@@ -408,7 +533,56 @@ internal class Branch private constructor(
         }
         if (c is Not && !isAtom(c) && c.inner !is Defined && c.inner !is DerivedHolds) c = negate(c.inner)
         if (c == Always) return false
+        // A value is equal to itself, present or absent, and is never different from itself.
+        (c as? Compare)?.let { if (it.left == it.right) { if (it.op == CompareOp.EQ) return false; if (it.op == CompareOp.NE) throw Clash(listOf("${say(c)} must hold${tail(Entry(-1, Always, rule, causes, part))}, but a value is never different from itself.")) } }
+        ((c as? Not)?.inner as? Compare)?.let { if (it.left == it.right && it.op == CompareOp.EQ) throw Clash(listOf("${say(c)} must hold${tail(Entry(-1, Always, rule, causes, part))}, but a value is never different from itself.")) }
+        absentVerdict(c)?.let { holds ->
+            if (holds) return false
+            throw Clash(listOf("${say(c)} must hold${tail(Entry(-1, Always, rule, causes, part))}, but a value that it reads is absent because a selection finds no record, and a test like that cannot hold on an absent value."))
+        }
         return insert(find(at), Entry(nextSeq++, c, rule, causes, part))
+    }
+
+    /** For `x is some` or `x is none` about a selection, the selection and whether the test says that the selection finds a record. */
+    private fun selectionTest(c: Condition): Pair<Latest, Boolean>? {
+        val (inner, positive) = if (c is Not) c.inner to false else c to true
+        val l = (inner as? Present)?.value as? Latest ?: return null
+        return l to positive
+    }
+
+    /** Whether the value is absent for certain, because the value is read from a selection that finds no record. */
+    private fun readsAbsentSelection(v: Value): Boolean = when (v) {
+        is Field -> readsAbsentSelection(v.of)
+        is Latest -> isAbsentSelection(v)
+        is Arithmetic -> readsAbsentSelection(v.left) || readsAbsentSelection(v.right)
+        is DerivedValue -> readsAbsentSelection(v.field)
+        else -> false
+    }
+
+    /**
+     * Whether an atom that reads an absent selection holds, by the rules of Velle's two-valued logic: an ordered comparison with an absent
+     * side fails, `==` holds only when both sides are absent, and `!=` holds exactly when `==` does not. Null means that the atom does not
+     * read an absent selection, or that the answer depends on a value that may be absent.
+     */
+    private fun absentVerdict(c: Condition): Boolean? {
+        val negated = c is Not
+        val atom = if (c is Not) c.inner else c
+        val verdict: Boolean? = when (atom) {
+            is Present -> if (readsAbsentSelection(atom.value)) false else null
+            is Compare -> {
+                val l = readsAbsentSelection(atom.left)
+                val r = readsAbsentSelection(atom.right)
+                when {
+                    !l && !r -> null
+                    atom.op != CompareOp.EQ && atom.op != CompareOp.NE -> false
+                    (l && r) -> atom.op == CompareOp.EQ
+                    (if (l) mayBeAbsent(atom.right) else mayBeAbsent(atom.left)) -> null
+                    else -> atom.op == CompareOp.NE
+                }
+            }
+            else -> null
+        }
+        return if (verdict == null) null else verdict != negated
     }
 
     private fun insert(at: Int, e: Entry): Boolean {
@@ -441,6 +615,8 @@ internal class Branch private constructor(
     fun holds(at: Int, cond: Condition): Boolean = when (cond) {
         Always -> true
         is And -> cond.parts.all { holds(at, it) }
+        // A value is equal to itself, so the label never needs to hold the fact.
+        is Compare -> (cond.op == CompareOp.EQ && cond.left == cond.right) || labels[homeOf(cond, find(at))]?.containsKey(cond) == true
         else -> labels[homeOf(cond, find(at))]?.containsKey(cond) == true
     }
 
@@ -464,7 +640,7 @@ internal class Branch private constructor(
             for (p in prohibitions.appliesTo(conditions.model, nodes.getValue(id).shape)) {
                 val key = id to p.index
                 if (key in appliedProhibitions) continue
-                add(id, ground(p.negated, placeholder(id)), "prohibition ${p.label}", emptyList())
+                add(id, ground(p.lowered, placeholder(id)), "prohibition ${p.label}", emptyList())
                 appliedProhibitions.add(key)
                 changed = true
             }
@@ -506,7 +682,7 @@ internal class Branch private constructor(
     // ── Optional record fields ──────────────────────────────────────────────
 
     /** Whether the value names a record that is absent: a field that holds a record, left as a field because the record is not there. */
-    fun isAbsentRecord(v: Value): Boolean = v is Field && holdsOneRecord(v)
+    fun isAbsentRecord(v: Value): Boolean = (v is Field && holdsOneRecord(v)) || isAbsentSelection(v)
 
     /** The innermost optional field on the path of an absent record, which is the field that was decided to be absent. */
     private fun absentFieldOf(v: Value): Field? {
@@ -537,7 +713,9 @@ internal class Branch private constructor(
     }
 
     /** Records that the optional field [f] is present or absent, as one case of a split. */
-    fun decide(f: Field, present: Boolean) {
+    fun decide(subject: Value, present: Boolean) {
+        if (subject is Latest) { decideSelection(subject, present); return }
+        val f = subject as Field
         val owner = (f.of as RecordValue).record as Placeholder
         val word = if (present) "present" else "absent"
         add(owner.id, if (present) Present(f) else Not(Present(f)), "a case split: ${say(f)} is $word", emptyList())
@@ -549,8 +727,13 @@ internal class Branch private constructor(
 
     // ── Clashes ─────────────────────────────────────────────────────────────
 
-    private fun orient(c: Compare): Compare =
-        if (c.left is Literal && c.right !is Literal) Compare(c.op.mirrored(), c.right, c.left) else c
+    /** A derived value is the same value as its definition, so the two are compared as one. */
+    private fun plain(v: Value): Value = plainValue(v)
+
+    private fun orient(c0: Compare): Compare {
+        val c = Compare(c0.op, plain(c0.left), plain(c0.right))
+        return if (c.left is Literal && c.right !is Literal) Compare(c.op.mirrored(), c.right, c.left) else c
+    }
 
     private fun clashBetween(x: Entry, y: Entry): Clash? {
         val a = x.cond
@@ -670,6 +853,19 @@ internal class Branch private constructor(
             }
             edges.clear()
             edges.putAll(fresh)
+            // Two selections that are the same selection once the records are merged lead to one node.
+            val renamer0 = Renamer { placeholder(it.id) }
+            val moved = LinkedHashMap<Latest, Int?>()
+            for ((k, node) in latests) {
+                val key = renamer0.value(k) as Latest
+                val target = node?.let { find(it) }
+                if (key !in moved) { moved[key] = target; continue }
+                val old = moved.getValue(key)
+                if ((old == null) != (target == null)) throw clash("The same selection of a ${key.collection.elementShape} would have to find a record and find no record.")
+                if (old != null && find(old) != find(target!!)) { union(old, target); again = true }
+            }
+            latests.clear()
+            latests.putAll(moved)
         } while (again)
         for (k in edges.keys.toList()) edges[k] = find(edges.getValue(k))
         val movedMulti = multi.map { Triple(find(it.first), it.second, find(it.third)) }

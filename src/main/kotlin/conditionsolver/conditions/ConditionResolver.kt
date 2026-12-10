@@ -1,6 +1,8 @@
 package conditionsolver.conditions
 
+import velle.Access
 import velle.AggCall
+import velle.IfExpr
 import velle.Binary
 import velle.BoolLit
 import velle.CollectionExpr
@@ -153,11 +155,16 @@ class ConditionResolver(private val model: Model) {
         }
         is IsExpr -> isCondition(e, scope)
         is ExistsExpr -> {
-            val c = if (e.collection != null) collection(e.collection!!, scope)
+            val c = if (e.collection != null) existenceCollection(e.collection!!, scope)
             else collection(CollectionExpr(listOf(velle.Binding(ShapeForSource(e.shape!!, e.forExpr!!)))), scope)
             atLeast(1, c)
         }
         is PathExpr -> pathCondition(e, scope)
+        // A conditional that is itself a condition: either the condition holds and the then part holds, or the condition does not hold and the else part holds.
+        is IfExpr -> {
+            val test = condition(e.condition, scope)
+            or(listOf(and(listOf(test, condition(e.thenExpr, scope))), and(listOf(Not(test), condition(e.elseExpr, scope)))))
+        }
         else -> unresolved(e, "expression form not handled as a condition")
     }
 
@@ -219,8 +226,8 @@ class ConditionResolver(private val model: Model) {
             val isValue = subject is PathExpr && path(subject, scope) is PathValue
             when {
                 ce == null || isValue -> unresolved(e, "emptiness of something that is not a collection of records")
-                e.kind == "empty" -> atMost(0, collection(ce, scope))
-                else -> atLeast(1, collection(ce, scope))
+                e.kind == "empty" -> atMost(0, existenceCollection(ce, scope))
+                else -> atLeast(1, existenceCollection(ce, scope))
             }
         }
         else -> unresolved(e, "'is ${e.kind}' is not handled")
@@ -248,9 +255,12 @@ class ConditionResolver(private val model: Model) {
             if (e.op in setOf("+", "-", "*", "/", "%")) Arithmetic(e.op, value(e.left, scope), value(e.right, scope))
             else unresolvedValue(e, "operator '${e.op}' in value position")
         is FunCall -> Call(e.name, e.args.map { value(it, scope) })
+        is IfExpr -> Conditional(condition(e.condition, scope), value(e.thenExpr, scope), value(e.elseExpr, scope))
+        is Access -> access(e, scope)
         is AggCall -> when (e.name) {
             "count" -> Count(collection(e.collection, scope))
             "sum" -> Sum(collection(e.collection, scope), e.field)
+            "latest", "first" -> selection(e, scope)
             else -> unresolvedValue(e, "'${e.name}' is not handled yet")
         }
         is PathExpr -> when {
@@ -264,11 +274,35 @@ class ConditionResolver(private val model: Model) {
         else -> unresolvedValue(e, "expression form not handled as a value")
     }
 
+    /** `latest(...)` or `first(...)`: the record of the collection with the greatest or the least ordering keys. */
+    private fun selection(e: AggCall, scope: Scope): Value {
+        val c = collection(e.collection, scope)
+        if (c.source is UnresolvedSource) return UnresolvedValue(Printer.expr(e), (c.source as UnresolvedSource).why)
+        return Latest(c, e.orderBy, e.name == "latest")
+    }
+
+    /** A field read after a value that stands for a record, such as `latest(...).outcome`. */
+    private fun access(e: Access, scope: Scope): Value {
+        val base = value(e.target, scope)
+        if (base is UnresolvedValue) return base
+        var cur: Value = base
+        for ((i, seg) in e.segs.withIndex()) {
+            val shape = shapeOf(cur) ?: return unresolvedValue(e, "'${seg.name}' is read from something that is not a record")
+            val info = members(shape)?.get(seg.name) ?: return unresolvedValue(e, "'$shape' has no member '${seg.name}'")
+            if (relationshipOf(shape, info) != null || info.type is VType.Coll || info.type is VType.CollS) {
+                return unresolvedValue(e, "the path continues into the collection '${seg.name}'")
+            }
+            cur = Field(cur, info.owner, seg.name, info.type, info.derived != null)
+        }
+        return cur
+    }
+
     // ── Paths ───────────────────────────────────────────────────────────────
 
     private fun shapeOf(v: Value): String? = when (v) {
         is RecordValue -> v.record.shape
         is Field -> v.type.instanceShape()
+        is Latest -> v.collection.elementShape
         else -> null
     }
 
@@ -318,9 +352,26 @@ class ConditionResolver(private val model: Model) {
     private fun unresolvedCollection(written: String, why: String) =
         Collection(UnresolvedSource(written, why), "?", null)
 
-    private fun collection(c: CollectionExpr, scope: Scope): Collection {
+    /**
+     * The collection that `exists`, `is empty`, and `is not empty` read. With several bindings, `X as a, Y as b where p` is read by nesting:
+     * a record of X for which some record of Y meets p. The source of every later binding is read from the place outside the first
+     * collection, so a bare name in the source names a field of the same record that the first source reads from, and p reads
+     * both aliases through the relative element numbering. A count or a sum over several bindings counts pairs, which this layer does
+     * not read, so [collection] leaves that case unresolved.
+     */
+    private fun existenceCollection(c: CollectionExpr, scope: Scope): Collection = nested(c, scope, scope.current)
+
+    private fun nested(c: CollectionExpr, scope: Scope, sourceCurrent: Anchor): Collection {
+        if (c.bindings.size <= 1) return collection(c, scope, sourceCurrent)
+        val first = CollectionExpr(listOf(c.bindings.first()), null)
+        val head = collection(first, scope, sourceCurrent, rest = c.copy(bindings = c.bindings.drop(1)))
+        return head
+    }
+
+    private fun collection(c: CollectionExpr, scope: Scope, sourceCurrent: Anchor = scope.current, rest: CollectionExpr? = null): Collection {
         val written = Printer.expr(SetExpr(c))
-        val binding = c.bindings.singleOrNull() ?: return unresolvedCollection(written, "several bindings in one collection")
+        val sourceScope = if (sourceCurrent == scope.current) scope else scope.copy(current = sourceCurrent)
+        val binding = c.bindings.singleOrNull() ?: return unresolvedCollection(written, "several bindings in one collection: a count or a sum over pairs is not read")
         var source: Source
         val elementShape: String
         var sourceRefinement: String? = null
@@ -329,14 +380,14 @@ class ConditionResolver(private val model: Model) {
                 if (s.segs.isEmpty() && s.root.first().isUpperCase()) {
                     if (!known(s.root)) return unresolvedCollection(written, "unknown shape '${s.root}'")
                     source = AllOf(baseOf(s.root)); elementShape = baseOf(s.root); sourceRefinement = s.root.takeIf { it in model.refinements }
-                } else when (val r = path(s, scope)) {
+                } else when (val r = path(s, sourceScope)) {
                     is PathCollection -> { source = Related(r.from, r.relationship); elementShape = r.relationship.elementShape }
                     is PathValue -> return unresolvedCollection(written, "'${s.root}' is not a collection")
                     is PathFail -> return unresolvedCollection(written, r.why)
                 }
             is ShapeForSource -> {
                 if (!known(s.shape)) return unresolvedCollection(written, "unknown shape '${s.shape}'")
-                val from = value(s.forExpr, scope)
+                val from = value(s.forExpr, sourceScope)
                 val fromShape = shapeOf(from) ?: return unresolvedCollection(written, "'for' needs a record")
                 val matches = singleFieldPointingAt(s.shape, fromShape)
                 if (matches.size != 1) return unresolvedCollection(
@@ -372,7 +423,8 @@ class ConditionResolver(private val model: Model) {
             }
         }
         sourceRefinement?.let { extra.add(InRefinement(RecordValue(inner.record(element)), it)) }
-        val where = and(extra + conjuncts.map { condition(it, inner) })
+        val later = rest?.let { atLeast(1, nested(it, inner, sourceCurrent)) }
+        val where = and(extra + conjuncts.map { condition(it, inner) } + listOfNotNull(later))
         return Collection(source, elementShape, where.takeUnless { it == Always })
     }
 

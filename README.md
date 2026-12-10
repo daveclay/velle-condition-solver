@@ -316,10 +316,60 @@ constructor argument `closeCollections = false` turns the whole step off.
 that the earlier code called exactly possible. The first run showed disagreements that were real bugs in the tableau: members of a
 union or taken-shape collection were ignored (`Branch.holdsRecordsOf` now reads them), a node could be in two disjoint union
 shapes or in none of them (`unionClash`), and prohibitions were not applied to nodes made late in the search. The last run
-reports 4330 exact `Possible` verdicts, 2065 of them closed by an example, 0 disagreements, and 417 that could not be checked,
-mostly because a refinement has an unresolved definition (several bindings, `contains`, `matches`, or a collection of values).
+reports 4732 exact `Possible` verdicts, 2496 of them closed by an example, 0 disagreements, and 2 that could not be checked.
 
 The map reports print one checked example per pair, and a line with the closing statistics for each spec.
+
+## Parts that the resolver cannot read never give `Possible`
+
+An unresolved condition, an unresolved value, and an unresolved collection source stand for a meaning that the resolver could not
+read. The expansion also leaves two other things in a shape that looks ordinary: a membership test `x is R` stays a bare name when the
+definition of `R` holds an unresolved part, and a derived property stays a plain field when the definition of the property holds
+an unresolved part. A bare name looks like a fact that the tableau understands, so an earlier version called a branch `Possible` when
+the branch asserted `this is AllergyConflict`, although the real meaning of `AllergyConflict` might have no member at all. The class
+`UnresolvedParts` (in `UnresolvedParts.kt`) finds all of these. A branch that asserts a part of this kind, or the opposite of the
+part, now ends as `NoClashFound`, and the sentence of the blocker names the unread part and the reason. The only way to reach `Possible`
+is a closing step whose example the evaluator checks, and the evaluator refuses to decide an unresolved part. The change moved 415 of
+the 4330 exact `Possible` verdicts to `NoClashFound`, and 23 refinement pairs from a classification to "not settled".
+
+## Three more forms of expression
+
+**`latest(C by f)` and `first(C by f)`.** The resolver reads a selection as the value `Latest(collection, keys, greatest)`, and a field
+read after the selection (`latest(...).outcome`) is a `Field` whose owner is the selection. A selection stands for a record that is
+absent when the collection is empty. The tableau treats the selection like an optional link: the first time a condition reads the
+selection, the branch splits into "the selection finds no record" and "the selection finds a record". In the first case the
+collection must be empty, and any comparison on a value read through the selection fails (an ordered comparison and `==` against a
+present value cannot hold, and `!=` against a present value holds). In the second case the branch makes one node for the
+selection, puts the node in the collection, gives the node the filter of the collection, and adds "at most 0 of the collection where the
+key is greater than the key of the node", written with the node as a placeholder so that the element numbering needs no shift (ties on
+the first key are broken by the later keys, and `first` uses "less than"). The selection is deterministic, so the branch keeps the
+node under the selection written with every record as a node, and every later read of the same selection (through a derived property
+or written out) leads to the same node. Two reads that disagree, such as `latest(...).outcome == "approved"` together with
+`latest(...).outcome == "declined"`, are a clash. A merge of two records renames the keys, and two selections that become equal lead to one node.
+The Reference does not say which of several tied records wins, so the tableau allows a tie, and the example builder makes every
+other member strictly behind the selected record (the step `addStrictOrders`). The evaluator reads the selection directly from
+the records of the example: it returns null when records tie on every key and differ in the field that is read. See `TODO.md`.
+
+**`if c then a else b` as a value.** The resolver reads the form as `Conditional(condition, then, otherwise)`, and a conditional that is
+itself a condition as `(c and a) or (not c and b)`. The class `Lowering` splits every comparison that reads a conditional value before
+the tableau sees the comparison: `x < (if c then a else b)` becomes `(c and x < a) or (not c and x < b)`. The conditional may sit inside
+arithmetic, inside a derived value, or behind a field, because the split replaces the conditional wherever the conditional appears in the
+comparison. A comparison under `not` is split first and negated afterwards, which keeps the negation right for values that may be absent. The
+tableau lowers the conditions of a question and the negated prohibitions, and the evaluator reads the original conditions and
+evaluates the condition and then the chosen arm.
+
+**A collection with several bindings.** `exists`, `not exists`, `is empty`, and `is not empty` over `X as a, Y as b where p` are read by
+nesting: at least 1 of X such that at least 1 of Y meets p. Every source is read from the place outside the first collection, and p reads both
+aliases through the relative element numbering. A count or a sum over several bindings counts pairs, and stays unresolved with
+the reason "several bindings in one collection: a count or a sum over pairs is not read".
+
+Three smaller changes came with these forms. The tableau now makes one node of two records that an equality says are equal. A comparison
+of a value with itself is dropped (`==`) or is a clash (`!=`). A derived value is compared as its definition, so
+`this.outcome == "approved"` and a direct read of the same `latest` meet at one fact. A comparison under `not` is read as the opposite
+comparison when both sides are known to be present. The example builder also writes numbers with 34 digits, so that a fraction such as
+one twelfth is the same number in the example as in the evaluator.
+
+The tests of these forms are in `ExpressionFormsTest.kt`.
 
 ## Comparing the two readings of a membership test on an absent record
 

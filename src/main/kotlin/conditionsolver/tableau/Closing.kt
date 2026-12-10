@@ -75,6 +75,9 @@ internal sealed interface ClosingStep {
     /** Treat the nodes [a] and [b] as one record, because the branch says that the two records are equal. */
     class Merge(val a: Int, val b: Int) : ClosingStep
 
+    /** Put every other member of a selection's collection strictly behind the selected record, so that the example has no tie. */
+    data object Order : ClosingStep
+
     /** Make the nodes that the value [value], written about [node], reads through optional record fields. */
     class Reach(val node: Int, val value: Value) : ClosingStep
 }
@@ -171,6 +174,7 @@ internal class Closer(
             val y = ((c.right as? RecordValue)?.record as? Placeholder) ?: continue
             if (x.id != y.id) return ClosingStep.Merge(x.id, y.id)
         }
+        if (b.hasLooseOrder()) return ClosingStep.Order
         for (coll in readCollections(b)) {
             val resolved = b.resolveSource(coll, create = false) ?: continue
             for (y in b.members(resolved)) {
@@ -402,7 +406,7 @@ internal class ExampleBuilder(
 ) {
 
     private fun fieldKey(v: Value): Pair<Int, String>? {
-        val f = v as? Field ?: return null
+        val f = plainValue(v) as? Field ?: return null
         val owner = (f.of as? RecordValue)?.record as? Placeholder ?: return null
         return owner.id to f.name
     }
@@ -523,7 +527,7 @@ internal class ExampleBuilder(
     private fun concreteShape(node: Node): String = shapes[node.id] ?: candidateShapes(node).first()
 
     private fun toDecimal(r: Rational): BigDecimal =
-        if (r.isInteger) BigDecimal(r.num) else BigDecimal(r.num).divide(BigDecimal(r.den), MathContext(30))
+        if (r.isInteger) BigDecimal(r.num) else BigDecimal(r.num).divide(BigDecimal(r.den), MathContext.DECIMAL128)
 
     private fun scalar(key: Pair<Int, String>, type: VType): ExValue? {
         val number = numbers[key]

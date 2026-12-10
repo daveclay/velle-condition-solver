@@ -12,7 +12,9 @@ import conditionsolver.conditions.Compare
 import conditionsolver.conditions.CompareOp
 import conditionsolver.conditions.Condition
 import conditionsolver.conditions.Conditions
+import conditionsolver.conditions.Conditional
 import conditionsolver.conditions.Count
+import conditionsolver.conditions.Latest
 import conditionsolver.conditions.Defined
 import conditionsolver.conditions.DerivedHolds
 import conditionsolver.conditions.DerivedValue
@@ -111,7 +113,11 @@ class Evaluator(private val conditions: Conditions, private val reading: AbsentM
         is Or -> any(c.parts, ctx)
         is Not -> negation(c.inner, ctx)
         is Compare -> compare(c, ctx)
-        is Present -> value(c.value, ctx) != null
+        is Present -> {
+            val v = c.value
+            // Whether a selection found a record does not depend on which tied record wins.
+            if (v is Latest) selected(v, ctx).isNotEmpty() else value(v, ctx) != null
+        }
         is InRefinement -> inRefinement(c, ctx)
         is AtLeast -> members(c.collection, ctx).size >= c.n
         is AtMost -> members(c.collection, ctx).size <= c.n
@@ -255,9 +261,47 @@ class Evaluator(private val conditions: Conditions, private val reading: AbsentM
         Now -> ctx.example.now ?: throw Cannot("the example holds no reading of now")
         Today -> ctx.example.today ?: throw Cannot("the example holds no reading of today")
         is UnresolvedValue -> throw Cannot("a value was not resolved: ${v.written} (${v.why})")
+        is Conditional -> if (cond(v.condition, ctx)) value(v.then, ctx) else value(v.otherwise, ctx)
+        is Latest -> {
+            val chosen = selected(v, ctx)
+            when (chosen.size) {
+                0 -> null
+                1 -> ExRecordRef(chosen.single())
+                else -> throw Cannot("${chosen.size} records tie for the ${if (v.greatest) "latest" else "first"} ${v.collection.elementShape} by ${v.keys.joinToString(", ")}, and the example does not say which one wins")
+            }
+        }
+    }
+
+    /**
+     * The members of the selection's collection that no other member beats, comparing the ordering keys in turn. The list is empty when the
+     * collection is empty, holds one id when the selection is decided, and holds several ids when members tie on every key.
+     */
+    private fun selected(l: Latest, ctx: Ctx): List<Int> {
+        val ids = members(l.collection, ctx)
+        if (ids.isEmpty() || l.keys.isEmpty()) return ids
+        val reads = l.keys.map { elementField(l.collection.elementShape, it) }
+        val keyed = ids.map { id -> id to reads.map { r -> value(r, Ctx(ctx.example, id, emptyList())) ?: throw Cannot("a ${l.collection.elementShape} has no value for an ordering key of the selection") } }
+        fun beats(a: List<ExValue>, b: List<ExValue>): Boolean {
+            for (i in a.indices) {
+                val o = order(a[i], b[i])
+                if (o != 0) return if (l.greatest) o > 0 else o < 0
+            }
+            return false
+        }
+        return keyed.filter { (_, k) -> keyed.none { (_, other) -> beats(other, k) } }.map { it.first }
+    }
+
+    /** A field read directly from a selection: when records tie, the read is decided only when every tied record gives the same value. */
+    private fun fieldOfSelection(f: Field, l: Latest, ctx: Ctx): ExValue? {
+        val chosen = selected(l, ctx)
+        if (chosen.isEmpty()) return null
+        val answers = chosen.map { id -> field(f.copy(of = RecordValue(Subject(f.owner))), Ctx(ctx.example, id, emptyList())) }
+        if (answers.distinct().size > 1) throw Cannot("${chosen.size} records tie for the ${if (l.greatest) "latest" else "first"} ${l.collection.elementShape}, and the tied records differ in ${f.name}")
+        return answers.first()
     }
 
     private fun field(f: Field, ctx: Ctx): ExValue? {
+        (f.of as? Latest)?.let { return fieldOfSelection(f, it, ctx) }
         val owner = value(f.of, ctx) ?: return null
         val id = (owner as? ExRecordRef)?.id ?: throw Cannot("the field ${f.name} is read from something that is not a record")
         val record = ctx.example.record(id) ?: throw Cannot("record #$id is not in the example")

@@ -103,6 +103,8 @@ internal fun normalize(v: Value): Value = when (v) {
     is Call -> Call(v.name, v.args.map { normalize(it) })
     is Field -> v.copy(of = normalize(v.of))
     is DerivedValue -> v
+    is Latest -> Latest(normalize(v.collection), v.keys, v.greatest)
+    is Conditional -> Conditional(nnf(v.condition, false), normalize(v.then), normalize(v.otherwise))
     else -> v
 }
 
@@ -114,5 +116,7 @@ internal fun mayBeAbsent(v: Value): Boolean = when (v) {
     is Call -> v.args.any { mayBeAbsent(it) }
     is UnresolvedValue -> true
     is DerivedValue -> mayBeAbsent(v.field)
+    is Latest -> true
+    is Conditional -> mayBeAbsent(v.then) || mayBeAbsent(v.otherwise)
     is RecordValue, is Count, is Sum, Now, Today -> false
 }

@@ -129,6 +129,7 @@ object Inventory {
             }
             is Present -> listOf(Tag(Blocking.OTHER, "presence of a value that is not a stored field"))
             is UnresolvedCondition -> listOf(Tag(Blocking.OTHER, "a part that the resolver could not read"))
+            is InRefinement -> listOf(Tag(Blocking.OTHER, "a refinement whose definition the resolver could not read"))
             is AtLeast, is AtMost -> listOf(Tag(Blocking.OTHER, "a collection whose source the sketch cannot read"))
             else -> listOf(Tag(Blocking.OTHER, "another kind of condition"))
         }

@@ -10,7 +10,9 @@ import conditionsolver.conditions.Compare
 import conditionsolver.conditions.Condition
 import conditionsolver.conditions.ConditionPrinter
 import conditionsolver.conditions.Conditions
+import conditionsolver.conditions.Conditional
 import conditionsolver.conditions.Count
+import conditionsolver.conditions.Latest
 import conditionsolver.conditions.Defined
 import conditionsolver.conditions.DerivedHolds
 import conditionsolver.conditions.DerivedValue
@@ -60,7 +62,10 @@ enum class ProhibitionUse(val word: String) {
  * A prohibition that the tableau can add to a node. [negated] is the negation of the expanded forbidden configuration,
  * written about `this`, and [base] is the shape of the records that the prohibition is about.
  */
-internal class UsableProhibition(val index: Int, val label: String, val base: String, val negated: Condition)
+internal class UsableProhibition(val index: Int, val label: String, val base: String, val negated: Condition) {
+    /** The negation with every conditional value split into cases, which is the form that the branches of the tableau hold. [negated] is the form that the evaluator reads. */
+    val lowered: Condition = Lowering.lower(negated)
+}
 
 /** A prohibition that the tableau does not use under the chosen setting, with the reason. */
 data class SkippedProhibition(val index: Int, val written: String, val reason: String)
@@ -152,6 +157,8 @@ private fun readsBeyondOwnFields(v: Value): String? = when (v) {
     is Count -> "the condition counts a collection of ${v.collection.elementShape} records"
     is Sum -> "the condition sums a collection of ${v.collection.elementShape} records"
     is UnresolvedValue -> "the condition has an unresolved part"
+    is Latest -> "the condition selects a ${v.collection.elementShape} record with ${if (v.greatest) "latest" else "first"}"
+    is Conditional -> readsBeyondOwnFields(v.condition) ?: readsBeyondOwnFields(v.then) ?: readsBeyondOwnFields(v.otherwise)
 }
 
 /** Null when the field is read directly from the subject, otherwise the reason that the field belongs to another record. */

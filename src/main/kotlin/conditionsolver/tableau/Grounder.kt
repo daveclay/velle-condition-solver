@@ -4,6 +4,7 @@ import conditionsolver.conditions.Collection
 import conditionsolver.conditions.Condition
 import conditionsolver.conditions.Element
 import conditionsolver.conditions.Field
+import conditionsolver.conditions.Latest
 import conditionsolver.conditions.Placeholder
 import conditionsolver.conditions.RecordValue
 import conditionsolver.conditions.Rewriter
@@ -33,6 +34,11 @@ internal class Grounder(
     private val env: List<Placeholder> = emptyList(),
     private val bound: Placeholder? = null,
     private val follow: ((Placeholder, Field) -> Placeholder?)? = null,
+    /**
+     * Turns a selection (`latest(...)`) that has no element reference reaching outside itself into the record that the branch decided the
+     * selection leads to. Called only for a selection read at the top level of the condition, and not inside the `where` of another collection.
+     */
+    private val select: ((Latest) -> Value)? = null,
 ) : Rewriter() {
 
     override fun value(v: Value): Value {
@@ -46,6 +52,7 @@ internal class Grounder(
             return v
         }
         val rebuilt = super.value(v)
+        if (select != null && rebuilt is Latest && depth == 0 && !hasFreeElement(rebuilt)) return select.invoke(rebuilt)
         if (follow != null && rebuilt is Field && !rebuilt.derived && holdsOneRecord(rebuilt.type)) {
             val of = rebuilt.of
             if (of is RecordValue && of.record is Placeholder) {
@@ -96,3 +103,19 @@ internal fun mentionsRecordField(c: Condition): Boolean {
     finder.condition(c)
     return finder.found
 }
+
+/** Whether a selection still reads an element of a collection that encloses the selection, which means that the selection is not yet about particular records. */
+internal fun hasFreeElement(l: Latest): Boolean {
+    val finder = object : Rewriter() {
+        var found = false
+        override fun element(e: Element): Element {
+            if (e.up >= depth) found = true
+            return e
+        }
+    }
+    finder.value(l)
+    return finder.found
+}
+
+/** A derived value is the same value as its definition, so this function returns the definition, looking through nested derived values. */
+internal fun plainValue(v: Value): Value = if (v is conditionsolver.conditions.DerivedValue) plainValue(v.definition) else v

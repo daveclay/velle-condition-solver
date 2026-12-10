@@ -20,6 +20,7 @@ import conditionsolver.conditions.Not
 import conditionsolver.conditions.Or
 import conditionsolver.conditions.Placeholder
 import conditionsolver.conditions.RecordValue
+import conditionsolver.conditions.Value
 import conditionsolver.conditions.Related
 import conditionsolver.conditions.negate
 
@@ -72,6 +73,8 @@ class Tableau(
 
     private val closer: Closer? = if (closeCollections) Closer(conditions, prohibitions, absentMembership, rowCap) else null
 
+    private val unresolved = UnresolvedParts(conditions)
+
     /**
      * The prohibitions that this tableau does not use, with the reason for each. A prohibition appears here when the
      * tableau cannot read the prohibition, or, under [ProhibitionUse.OWN_FIELDS], when the prohibition reads other records.
@@ -87,7 +90,7 @@ class Tableau(
      * also meets the prohibitions that the setting [prohibitionUse] allows, for the nodes whose shape the prohibitions are about.
      */
     fun canAllHold(subjectShape: String, parts: List<Condition>): Verdict {
-        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds, closer)
+        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds, closer, unresolved)
         val started = System.nanoTime()
         val verdict = search.run(subjectShape, parts)
         stats.questions++
@@ -103,7 +106,7 @@ class Tableau(
     /** One side question: the search is the same as for a main question, but the question is not counted in [stats]. */
     private fun sideQuestion(shape: String, parts: List<Condition>): Verdict {
         stats.sideQuestions++
-        return Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds).run(shape, parts)
+        return Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds, null, unresolved).run(shape, parts)
     }
 }
 
@@ -166,6 +169,8 @@ private class Search(
     private val bounds: CollectionBounds?,
     /** The closing step, or null for a side question and for a tableau that does not close collections. */
     private val closer: Closer? = null,
+    /** Finds the parts of a condition that the resolver could not read. */
+    private val unresolved: UnresolvedParts,
 ) {
     private var lastClash: Clash? = null
     private var limit: String? = null
@@ -230,7 +235,7 @@ private class Search(
             closingBranches = 0
             attempts = 0
             branches = 0
-            val verdict = runOnce(subjectShape, parts)
+            val verdict = runOnce(subjectShape, parts.map { Lowering.lower(it) })
             if (closedExample != null || !deepenable || capHit || verdict !is Verdict.NoClashFound) return verdict
             if (extraCap >= MAX_EXTRA_MEMBERS) {
                 // Every number of added members up to the limit failed, so a larger example might still exist.
@@ -298,7 +303,7 @@ private class Search(
     /** The outcome of one change to a copy of a branch. */
     private sealed interface Step
     private class Done(val branch: Branch) : Step
-    private class Needs(val field: Field, val branch: Branch) : Step
+    private class Needs(val field: Value, val branch: Branch) : Step
     private data object Failed : Step
 
     /**
@@ -327,7 +332,7 @@ private class Search(
      * stopped, because the rule may have made the node that owns the field. Every rule is written so that the rule can
      * be run again on that copy and carry on where the rule stopped.
      */
-    private fun split(b: Branch, field: Field, next: (Branch) -> Branch?): Branch? {
+    private fun split(b: Branch, field: Value, next: (Branch) -> Branch?): Branch? {
         // With prohibitions in use, an optional link that the prohibitions keep reading (a referrer, for example) can lead to a
         // chain of new records, so the absent case goes first and the chain is explored only when the absent case clashes.
         val order = if (prohibitions.usable.isEmpty()) listOf(true, false) else listOf(false, true)
@@ -366,6 +371,20 @@ private class Search(
                 when (val step = tryStep(b, apply)) {
                     is Done -> { b = step.branch; if (added) continue }
                     is Needs -> return split(step.branch, step.field) { explore(it, apply) }
+                    Failed -> return null
+                }
+            }
+            // Two records that an equality says are one record are made one node, which lets every fact about either record meet the other.
+            val same = b.entries().firstNotNullOfOrNull { (_, e) ->
+                val c = e.cond as? Compare
+                val x = ((c?.left as? RecordValue)?.record as? Placeholder)
+                val y = ((c?.right as? RecordValue)?.record as? Placeholder)
+                if (c != null && c.op == CompareOp.EQ && x != null && y != null && x.id != y.id) x to y else null
+            }
+            if (same != null) {
+                when (val step = tryStep(b) { c -> c.merge(same.first.id, same.second.id) }) {
+                    is Done -> { b = step.branch; continue }
+                    is Needs -> return split(step.branch, step.field) { explore(it) { c -> c.merge(same.first.id, same.second.id) } }
                     Failed -> return null
                 }
             }
@@ -440,7 +459,7 @@ private class Search(
         if (!b.closing) {
             val exact = findings(b).opaque.isEmpty()
             if (exact || (closer.readCollections(b).isEmpty() && !closer.comparesRecords(b))) {
-                if (exact && b.hasUnmaterializedPresence()) prepareExample(b)
+                if (exact && (b.hasUnmaterializedPresence() || b.hasLooseOrder())) prepareExample(b)
                 return b
             }
             b.closing = true
@@ -455,6 +474,7 @@ private class Search(
                 return null
             }
             ClosingStep.Materialize -> return explore(b) { c -> c.materializePresence() }
+            ClosingStep.Order -> return explore(b) { c -> c.addStrictOrders() }
             is ClosingStep.Merge -> return explore(b) { c -> c.merge(step.a, step.b) }
             is ClosingStep.Reach -> return explore(b) { c -> closer.apply(c, step) }
             null -> {}
@@ -488,7 +508,7 @@ private class Search(
      * and keeps the finished copy for the example. A copy that clashes means that the verdict does not survive a real record behind the link.
      */
     private fun prepareExample(b: Branch) {
-        val grown = explore(b) { c -> c.materializePresence() }
+        val grown = explore(b) { c -> c.materializePresence(); c.addStrictOrders() } ?: explore(b) { c -> c.materializePresence() }
         exampleSource = b
         exampleBranch = grown
     }
@@ -693,7 +713,10 @@ private class Search(
     private fun findings(b: Branch): Findings {
         val values = ValueAnalysis(b, rowCap)
         val everything = b.entries().map { it.second.cond }
-        val blockers = everything.filter { isOpaque(b, values, it) }.map { Blocker(it, b.say(it)) }
+        val blockers = everything.filter { isOpaque(b, values, it) }.map { c ->
+            val why = if (isAtom(c)) unresolved.reasonIn(c) else null
+            Blocker(c, if (why == null) b.say(c) else "${b.say(c)} (${why})")
+        }
         return Findings(everything, blockers, values.limitations())
     }
 
@@ -731,6 +754,9 @@ private class Search(
         c is AtMost -> b.resolveSource(c.collection, create = false) == null && !b.isAbsentSource(c.collection)
         !isAtom(c) -> false
         presenceOf(c) != null -> false
+        c is Compare && c.op == CompareOp.EQ && c.left == c.right -> false
+        // A part whose meaning the resolver could not read says nothing exact, however the part looks (a bare refinement name, or a test of a boolean).
+        unresolved.reasonIn(c) != null -> true
         mentionsRecordField(c) -> true
         else -> {
             val atom = if (c is Not) c.inner else c

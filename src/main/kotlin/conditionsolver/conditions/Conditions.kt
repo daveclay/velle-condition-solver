@@ -135,6 +135,8 @@ private fun collect(v: Value, out: MutableList<String>) {
         is Call -> v.args.forEach { collect(it, out) }
         is UnresolvedValue -> out.add(v.why)
         is DerivedValue -> { collect(v.field, out); collect(v.definition, out) }
+        is Latest -> collect(v.collection, out)
+        is Conditional -> { collect(v.condition, out); collect(v.then, out); collect(v.otherwise, out) }
         is RecordValue, is Literal, Now, Today -> {}
     }
 }

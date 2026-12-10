@@ -145,6 +145,8 @@ internal open class Rewriter {
         is Arithmetic -> Arithmetic(v.op, value(v.left), value(v.right))
         is Call -> Call(v.name, v.args.map { value(it) })
         is DerivedValue -> DerivedValue(value(v.field) as Field, value(v.definition))
+        is Latest -> Latest(collection(v.collection), v.keys, v.greatest)
+        is Conditional -> Conditional(condition(v.condition), value(v.then), value(v.otherwise))
         is Literal, Now, Today, is UnresolvedValue -> v
     }
 
