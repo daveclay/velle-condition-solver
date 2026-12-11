@@ -3,6 +3,8 @@ package conditionsolver.tableau
 import conditionsolver.conditions.Compare
 import conditionsolver.conditions.Condition
 import conditionsolver.conditions.Field
+import conditionsolver.conditions.InRefinement
+import conditionsolver.conditions.Not
 import conditionsolver.conditions.Value
 import conditionsolver.conditions.Conditions
 import java.math.BigDecimal
@@ -164,6 +166,30 @@ class RecordIdentityTest {
         absent.decide(link, false)
         // An absent record is never equal to the node, so the equality clashes once the branch recorded the decision.
         assertFailsWith<Clash> { absent.add(absent.root.id, compare2, "test", emptyList()); ValueAnalysis(absent).equalities.check() }
+    }
+
+    @Test
+    fun `a record field that is not decided absent is not an absent record and gives no absent-record clash`() {
+        val (undecided, compare, link) = leftover("referrer == this")
+        val field = compare.left as Field
+        // The grounded comparison leaves the field unfollowed, so the branch has not read the link yet.
+        assertFalse(undecided.isAbsentRecord(field))
+        assertFailsWith<NeedsPresence> { undecided.add(undecided.root.id, InRefinement(field, "Probe"), "test", emptyList()) }
+        assertFailsWith<NeedsPresence> { undecided.add(undecided.root.id, Not(InRefinement(field, "Probe")), "test", emptyList()) }
+
+        val (present, _, presentLink) = leftover("referrer == this")
+        present.decide(presentLink, true)
+        assertFalse(present.isAbsentRecord(field))
+        // A link decided present is followed to a node, so neither requirement meets an absent record.
+        present.add(present.root.id, InRefinement(field, "Probe"), "test", emptyList())
+        val (present2, _, presentLink2) = leftover("referrer == this")
+        present2.decide(presentLink2, true)
+        present2.add(present2.root.id, Not(InRefinement(field, "Probe")), "test", emptyList())
+
+        val (absent, _, _) = leftover("referrer == this")
+        absent.decide(link, false)
+        assertTrue(absent.isAbsentRecord(field))
+        assertFailsWith<Clash> { absent.add(absent.root.id, InRefinement(field, "Probe"), "test", emptyList()) }
     }
 
     // ── Examples ────────────────────────────────────────────────────────────

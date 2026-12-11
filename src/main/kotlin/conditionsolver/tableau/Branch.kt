@@ -701,8 +701,12 @@ internal class Branch private constructor(
 
     // ── Optional record fields ──────────────────────────────────────────────
 
-    /** Whether the value names a record that is absent: a field that holds a record, left as a field because the record is not there. */
-    fun isAbsentRecord(v: Value): Boolean = (v is Field && holdsOneRecord(v)) || isAbsentSelection(v)
+    /**
+     * Whether the value names a record that is absent: a record field that the branch decided to be absent (see [isDecidedAbsent]), or a
+     * selection that the branch decided to be absent. A record field that is left as a field for any other reason, such as a link that
+     * the branch has not yet decided or has decided to be present, is not called absent, so that no clash is built on a guess.
+     */
+    fun isAbsentRecord(v: Value): Boolean = (v is Field && holdsOneRecord(v) && isDecidedAbsent(v)) || isAbsentSelection(v)
 
     /**
      * Whether the branch decided that the record field [f] is absent: the innermost link on the path of [f], which is the link read from a
