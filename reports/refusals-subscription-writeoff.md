@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 2 |
 
-The tableau took 0 ms.
+The tableau took 1 ms.
 
 ## Errors
 
@@ -52,6 +52,24 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | Renew | 1: never (Account where (balance + creditLimit) < 0) | the assignment account.balance = account.balance - price, and the consequence WriteOffShortfall | all |
 | WriteOffShortfall | 1: never (Account where (balance + creditLimit) < 0) | the assignment balance = 0 - creditLimit | between |
+
+## Bounds proven from the rules
+
+Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. A bound that is proven late may rest on a bound that is proven earlier.
+
+- **Account.creditLimit >= 0**
+  - Creator: the act Account: the prohibitions about Account give creditLimit >= 0.
+  - Writer: no rule writes Account.creditLimit.
+
+- **Subscription.price >= 0**
+  - Creator: the act Subscription: the prohibitions about Subscription give price >= 0.
+  - Writer: no rule writes Subscription.price.
+
+Fields that start at a constant, where the bound at the constant was tried and not proven (4 candidates in all were not proven):
+
+- Account.balance >= 0: the act Account can carry any value that the prohibitions about Account allow, and no prohibition states Account.balance >= 0.
+- Account.balance <= 0: the act Account can carry any value that the prohibitions about Account allow, and no prohibition states Account.balance <= 0.
+- Account.creditLimit <= 0: the act Account can carry any value that the prohibitions about Account allow, and no prohibition states Account.creditLimit <= 0.
 
 ## Advisory: constraints that the rules already guarantee
 

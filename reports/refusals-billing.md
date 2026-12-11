@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 0 ms.
+The tableau took 14 ms.
 
 ## Errors
 
@@ -47,6 +47,26 @@ None.
 ## Safe
 
 None.
+
+## Bounds proven from the rules
+
+Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. A bound that is proven late may rest on a bound that is proven earlier.
+
+- **Customer.largestPayment >= 0**
+  - Creator: rule AdmitCustomer creates Customer with the starting value 0, which never breaks the bound.
+  - Writer: rule TrackLargestPayment assigns invoice.customer.largestPayment = max(invoice.customer.largestPayment, amount), which keeps the bound when the old value meets the bound.
+
+- **LineItem.quantity >= 0**
+  - Creator: the act LineItem: the prohibitions about LineItem give quantity >= 0.
+  - Writer: no rule writes LineItem.quantity.
+
+- **LineItem.price >= 0**
+  - Creator: the act LineItem: the prohibitions about LineItem give price >= 0.
+  - Writer: no rule writes LineItem.price.
+
+Fields that start at a constant, where the bound at the constant was tried and not proven (3 candidates in all were not proven):
+
+- Customer.largestPayment <= 0: the rule TrackLargestPayment assigns invoice.customer.largestPayment = max(invoice.customer.largestPayment, amount), which can break the bound.
 
 ## Advisory: constraints that the rules already guarantee
 

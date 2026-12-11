@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 1 |
 
-The tableau took 44 ms.
+The tableau took 46 ms.
 
 ## Errors
 
@@ -51,6 +51,10 @@ For each pair below, the tableau showed that the written state never meets the f
 | rule | constraint | write | state read |
 |---|---|---|---|
 | ApplyCancel | 1: never (StandingBooking where exists (StandingBooking as other where (other.slot == this.slot) and (not (other == this)))) | creating Cancellation records | all |
+
+## Bounds proven from the rules
+
+None.
 
 ## Advisory: constraints that the rules already guarantee
 

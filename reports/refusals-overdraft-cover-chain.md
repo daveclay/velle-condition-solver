@@ -57,6 +57,15 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | CoverShortfall | 1: never (Account where balance < 0) | the assignment account.balance = 0 | between |
 
+## Bounds proven from the rules
+
+None.
+
+Fields that start at a constant, where the bound at the constant was tried and not proven (2 candidates in all were not proven):
+
+- Account.balance >= 0: the rule ApplyWithdrawal assigns account.balance = account.balance - amount, which can break the bound.
+- Account.balance <= 0: the act Account can carry any value that the prohibitions about Account allow, and no prohibition states Account.balance <= 0.
+
 ## Advisory: constraints that the rules already guarantee
 
 None.

@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 2 |
 | safe | 6 |
 
-The tableau took 893 ms.
+The tableau took 826 ms.
 
 ## Errors
 
@@ -61,6 +61,46 @@ For each pair below, the tableau showed that the written state never meets the f
 | RecordFill | 25: never (Fill where quantity <= 0) | the creation of a Fill record from { prescription: prescription, lot: lot, quantity: quantity, fillNumber: fillNumber, filledBy: filledBy, unitPrice: lot.drug.unitPrice } | all |
 | RecordVerification | 9: never (StockLot where onHand < 0) | the creation of a Verification record from { fill: fill, pharmacist: actor, outcome: outcome, note: note } | all |
 | ReturnUncollected | 9: never (StockLot where onHand < 0) | the creation of a ReturnToStock record from { fill: this, returnedOn: today } | all |
+
+## Bounds proven from the rules
+
+Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. A bound that is proven late may rest on a bound that is proven earlier.
+
+- **Drug.schedule >= 0**
+  - Creator: the act Drug: the prohibitions about Drug give schedule >= 0.
+  - Writer: no rule writes Drug.schedule.
+
+- **Drug.schedule <= 5**
+  - Creator: the act Drug: the prohibitions about Drug give schedule <= 5.
+  - Writer: no rule writes Drug.schedule.
+
+- **PriceChange.unitPrice >= 0**
+  - Creator: the act PriceChange: the prohibitions about PriceChange give unitPrice >= 0.
+  - Writer: no rule writes PriceChange.unitPrice.
+
+- **Drug.reorderPoint >= 0**
+  - Creator: the act Drug: the prohibitions about Drug give reorderPoint >= 0.
+  - Writer: rule ApplyReorderPoint assigns drug.reorderPoint = reorderPoint, which keeps the bound when the old value meets the bound.
+
+- **StockLot.received >= 0**
+  - Creator: the act StockLot: the prohibitions about StockLot give received >= 0.
+  - Writer: no rule writes StockLot.received.
+
+- **Prescription.quantity >= 0**
+  - Creator: the part Prescription of an act: the prohibitions about Prescription give quantity >= 0.
+  - Writer: rule ApplyCorrection assigns prescription.quantity = quantity, which keeps the bound when the old value meets the bound.
+
+- **Prescription.daysSupply >= 0**
+  - Creator: the part Prescription of an act: the prohibitions about Prescription give daysSupply >= 0.
+  - Writer: no rule writes Prescription.daysSupply.
+
+- **Prescription.refillsAuthorized >= 0**
+  - Creator: the part Prescription of an act: the prohibitions about Prescription give refillsAuthorized >= 0.
+  - Writer: no rule writes Prescription.refillsAuthorized.
+
+- **Fill.quantity >= 0**
+  - Creator: rule RecordFill creates Fill with quantity = quantity, which never breaks the bound.
+  - Writer: no rule writes Fill.quantity.
 
 ## Advisory: constraints that the rules already guarantee
 

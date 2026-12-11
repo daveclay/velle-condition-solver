@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 0 ms.
+The tableau took 4 ms.
 
 ## Errors
 
@@ -47,6 +47,22 @@ None.
 ## Safe
 
 None.
+
+## Bounds proven from the rules
+
+Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. A bound that is proven late may rest on a bound that is proven earlier.
+
+- **ExperimentDesign.containerCount >= 1**
+  - Creator: the act ExperimentDesign: the prohibitions about ExperimentDesign give containerCount >= 1.
+  - Writer: no rule writes ExperimentDesign.containerCount.
+
+- **ExperimentDesign.replicates >= 1**
+  - Creator: the act ExperimentDesign: the prohibitions about ExperimentDesign give replicates >= 1.
+  - Writer: no rule writes ExperimentDesign.replicates.
+
+- **Condition.block >= 1**
+  - Creator: the part Condition of an act: the prohibitions about Condition give block >= 1.
+  - Writer: no rule writes Condition.block.
 
 ## Advisory: constraints that the rules already guarantee
 

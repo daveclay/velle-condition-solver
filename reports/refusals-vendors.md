@@ -48,6 +48,10 @@ None.
 
 None.
 
+## Bounds proven from the rules
+
+None.
+
 ## Advisory: constraints that the rules already guarantee
 
 None.

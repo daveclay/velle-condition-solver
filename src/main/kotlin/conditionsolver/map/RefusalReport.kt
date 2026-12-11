@@ -120,7 +120,7 @@ object RefusalReport {
     private fun checkLine(check: CheckOutcome?, refused: Boolean, printedCondition: Boolean): String = when (check?.status) {
         null -> "Not checked by the evaluator: the tableau kept no check for this example."
         CheckOutcome.Status.AGREED ->
-            "Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, " +
+            "Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, " +
                 (if (refused) "and after the writes of the rule are applied, the refused state holds" else "and after the writes of the rule are applied, the state is not refused") +
                 (if (printedCondition) ", and the example meets the condition printed above." else ".")
         CheckOutcome.Status.DISAGREED ->
@@ -243,6 +243,31 @@ object RefusalReport {
             appendLine("| rule | constraint | write | state read |")
             appendLine("|---|---|---|---|")
             for (f in safe) appendLine("| ${f.rule} | ${cell(f.constraint)} | ${cell(f.write)} | ${f.readState} |")
+        }
+        appendLine()
+        appendLine("## Bounds proven from the rules")
+        appendLine()
+        if (r.bounds.proven.isEmpty()) appendLine("None.") else {
+            appendLine(
+                "Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, " +
+                    "although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, " +
+                    "and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. " +
+                    "The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. " +
+                    "A bound that is proven late may rest on a bound that is proven earlier.",
+            )
+            for (p in r.bounds.proven) {
+                appendLine()
+                appendLine("- **${p.text}**" + if (p.pass > 1) " (proven in pass ${p.pass}, using the bounds proven before)" else "")
+                p.creators.forEach { appendLine("  - Creator: $it.") }
+                p.writers.forEach { appendLine("  - Writer: $it.") }
+            }
+        }
+        val failed = r.bounds.unproven.filter { it.fromStartingValue }
+        if (failed.isNotEmpty()) {
+            appendLine()
+            appendLine("Fields that start at a constant, where the bound at the constant was tried and not proven (${r.bounds.unproven.size} candidates in all were not proven):")
+            appendLine()
+            for (u in failed) appendLine("- ${u.bound.text}: ${u.reason}.")
         }
         appendLine()
         appendLine("## Advisory: constraints that the rules already guarantee")

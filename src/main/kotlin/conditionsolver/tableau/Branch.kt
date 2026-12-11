@@ -660,7 +660,7 @@ internal class Branch private constructor(
             for (p in prohibitions.appliesTo(conditions.model, nodes.getValue(id).shape)) {
                 val key = id to p.index
                 if (key in appliedProhibitions) continue
-                add(id, ground(p.lowered, placeholder(id)), "prohibition ${p.label}", emptyList())
+                add(id, ground(p.lowered, placeholder(id)), "${p.noun} ${p.label}", emptyList())
                 appliedProhibitions.add(key)
                 changed = true
             }

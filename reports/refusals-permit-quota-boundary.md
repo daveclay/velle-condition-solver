@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 8 |
 | safe | 4 |
 
-The tableau took 1 ms.
+The tableau took 3 ms.
 
 ## Errors
 
@@ -71,6 +71,19 @@ For each pair below, the tableau showed that the written state never meets the f
 | Suspend | 3: never (Permit where (used < quota) and suspended) | the assignment suspended = true, and the consequence Reinstate | between |
 | Reinstate | 2: never (Permit where (used >= quota) and (not suspended)) | the assignment suspended = false, and the consequence Suspend | between |
 | Reinstate | 3: never (Permit where (used < quota) and suspended) | the assignment suspended = false, and the consequence Suspend | between |
+
+## Bounds proven from the rules
+
+Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. A bound that is proven late may rest on a bound that is proven earlier.
+
+- **Permit.quota >= 1**
+  - Creator: the act Permit: the prohibitions about Permit give quota >= 1.
+  - Writer: no rule writes Permit.quota.
+
+Fields that start at a constant, where the bound at the constant was tried and not proven (3 candidates in all were not proven):
+
+- Permit.used >= 0: the act Permit can carry any value that the prohibitions about Permit allow, and no prohibition states Permit.used >= 0.
+- Permit.used <= 0: the act Permit can carry any value that the prohibitions about Permit allow, and no prohibition states Permit.used <= 0.
 
 ## Advisory: constraints that the rules already guarantee
 

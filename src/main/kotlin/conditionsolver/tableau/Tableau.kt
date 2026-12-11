@@ -63,8 +63,10 @@ class Tableau(
     private val closeCollections: Boolean = true,
     /** The numbers of prohibitions (counting from 1) that the tableau leaves out on purpose. See [ProhibitionSet]. */
     excludedProhibitions: Set<Int> = emptySet(),
+    /** Bounds proven from the rules, which the tableau uses as facts about every record of their shape. See [InductiveFacts]. */
+    provenBounds: List<ProvenBound> = emptyList(),
 ) {
-    private val prohibitions = ProhibitionSet(conditions, prohibitionUse, excludedProhibitions)
+    private val prohibitions = ProhibitionSet(conditions, prohibitionUse, excludedProhibitions, provenBounds)
 
     /** The prohibitions that this tableau uses as facts, for a check that an example meets every one of them. */
     internal val prohibitionSet: ProhibitionSet get() = prohibitions

@@ -150,6 +150,7 @@ data class SpecRefusals(
     val guaranteed: List<GuaranteedConstraint> = emptyList(),
     val duplicated: List<DuplicatedRefusal> = emptyList(),
     val notes: List<AdvisoryNote> = emptyList(),
+    val bounds: ProvenBounds = ProvenBounds.NONE,
 ) {
     fun count(kind: RefusalKind) = findings.count { it.kind == kind }
     fun count(attention: Attention) = findings.count { it.kind == RefusalKind.REFUSED_AT_END && it.attention == attention }
@@ -194,11 +195,25 @@ class Refusals(private val conditions: Conditions) {
     private val writes = RuleWrites(model)
     private val movement = ProhibitionMovement(model, writes)
     private val checker = RefusalChecker(conditions)
-    private val settled = Tableau(conditions, prohibitionUse = ProhibitionUse.ALL)
+    /** The bounds that the rules keep (see [InductiveFacts]), which hold in every state that the acts and the rules can produce, so the questions use them as facts. */
+    private val bounds: ProvenBounds by lazy {
+        try {
+            InductiveFacts(conditions) { rule -> RuleContext(rule).booksRead }.prove()
+        } catch (e: RuntimeException) {
+            ProvenBounds.NONE
+        }
+    }
+    private val settled by lazy { Tableau(conditions, prohibitionUse = ProhibitionUse.ALL, provenBounds = bounds.proven) }
+
+    /**
+     * The tableau for the proof that a constraint already follows from the rules. The proof uses no bound from the rules: the proof of a bound may rest on a prohibition,
+     * and a prohibition that rests on a bound would then rest on itself.
+     */
+    private val settledPlain by lazy { Tableau(conditions, prohibitionUse = ProhibitionUse.ALL) }
     private val arriving by lazy {
         ArrivingRecord(conditions, writes, movement, ::firesOnCommit) { rule -> conditions.rules.map { it.name }.filter { it != rule && rule in cascadeOf(it) }.toSet() }
     }
-    private val betweenCommits = Tableau(conditions, prohibitionUse = ProhibitionUse.BETWEEN_COMMITS)
+    private val betweenCommits by lazy { Tableau(conditions, prohibitionUse = ProhibitionUse.BETWEEN_COMMITS, provenBounds = bounds.proven) }
 
     /** A constraint that the tableau can read: [expanded] is the forbidden configuration, written about a record of [base]. */
     private class Constraint(val number: Int, val label: String, val base: String, val expanded: Condition)
@@ -222,6 +237,7 @@ class Refusals(private val conditions: Conditions) {
 
     fun run(spec: String): SpecRefusals {
         val started = System.nanoTime()
+        bounds
         val findings = mutableListOf<RefusalFinding>()
         for (rule in conditions.rules) findings += ruleFindings(rule.name)
         val guaranteed = mutableListOf<GuaranteedConstraint>()
@@ -229,7 +245,7 @@ class Refusals(private val conditions: Conditions) {
         val notes = mutableListOf<AdvisoryNote>()
         findGuaranteed(guaranteed, notes)
         findDuplicated(duplicated, notes)
-        return SpecRefusals(spec, findings, unreadable, (System.nanoTime() - started) / 1_000_000, guaranteed, duplicated, notes)
+        return SpecRefusals(spec, findings, unreadable, (System.nanoTime() - started) / 1_000_000, guaranteed, duplicated, notes, bounds)
     }
 
     // ── The rules ───────────────────────────────────────────────────────────
@@ -282,7 +298,7 @@ class Refusals(private val conditions: Conditions) {
          * use the constraint, because the settled books are the state before the write, and the proof assumes the constraint there (see [findGuaranteed]).
          */
         val tableau get() = when {
-            booksRead -> settled
+            booksRead -> if (proving != null) settledPlain else settled
             proving != null -> betweenCommitsWithout(proving!!.number)
             else -> betweenCommits
         }

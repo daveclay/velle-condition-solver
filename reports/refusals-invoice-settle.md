@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 2 |
 
-The tableau took 0 ms.
+The tableau took 1 ms.
 
 ## Errors
 
@@ -52,6 +52,15 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | ApplyPayment | 1: never (Invoice where (paid >= total) and (not settled)) | the assignment invoice.paid = invoice.paid + amount, and the consequence Settle | all |
 | Settle | 1: never (Invoice where (paid >= total) and (not settled)) | the assignment settled = true | between |
+
+## Bounds proven from the rules
+
+None.
+
+Fields that start at a constant, where the bound at the constant was tried and not proven (2 candidates in all were not proven):
+
+- Invoice.paid >= 0: the act Invoice can carry any value that the prohibitions about Invoice allow, and no prohibition states Invoice.paid >= 0.
+- Invoice.paid <= 0: the act Invoice can carry any value that the prohibitions about Invoice allow, and no prohibition states Invoice.paid <= 0.
 
 ## Advisory: constraints that the rules already guarantee
 

@@ -127,9 +127,9 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
         for (record in example.records) {
             for (p in facts.appliesTo(model, record.shape)) {
                 try {
-                    if (!decided(example, record.id, p.negated)) return "the prohibition ${p.label} is broken by record #${record.id} (${record.shape}), which the question assumed to meet the prohibition"
+                    if (!decided(example, record.id, p.negated)) return "the ${p.noun} ${p.label} is broken by record #${record.id} (${record.shape}), which the question assumed to meet the ${p.noun}"
                 } catch (u: Undecided) {
-                    if (unknown == null) unknown = Undecided("the prohibition ${p.label} for record #${record.id}: ${u.message}")
+                    if (unknown == null) unknown = Undecided("the ${p.noun} ${p.label} for record #${record.id}: ${u.message}")
                 }
             }
         }

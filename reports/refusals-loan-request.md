@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 4 ms.
+The tableau took 5 ms.
 
 ## Errors
 
@@ -49,7 +49,7 @@ For each case below, the act that sets off the rule has a refusal that reads at 
   #0 RequestLoan (this): applicant="text 1", amount=1
   ```
 
-  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
 
@@ -59,7 +59,7 @@ For each case below, the act that sets off the rule has a refusal that reads at 
   #0 RequestLoan (this): applicant="text 1", amount=100
   ```
 
-  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
@@ -80,6 +80,10 @@ None.
 None.
 
 ## Safe
+
+None.
+
+## Bounds proven from the rules
 
 None.
 

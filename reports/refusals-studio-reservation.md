@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 0 ms.
+The tableau took 1 ms.
 
 ## Errors
 
@@ -47,7 +47,7 @@ For each case below, no refusal of the act reads the values that the refused con
   #0 ReserveStudio (this): guest="text 1", firstDay=0, lastDay=0
   ```
 
-  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
 
@@ -57,7 +57,7 @@ For each case below, no refusal of the act reads the values that the refused con
   #0 ReserveStudio (this): guest="text 1", firstDay=0, lastDay=1
   ```
 
-  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
@@ -74,6 +74,10 @@ None.
 None.
 
 ## Safe
+
+None.
+
+## Bounds proven from the rules
 
 None.
 

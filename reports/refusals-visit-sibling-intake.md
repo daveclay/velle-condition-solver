@@ -55,6 +55,10 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | OpenIntake | 1: never (Visit where (exists Room for this) and (not (exists IntakeForm for this))) | creating IntakeForm records | all |
 
+## Bounds proven from the rules
+
+None.
+
 ## Advisory: constraints that the rules already guarantee
 
 None.

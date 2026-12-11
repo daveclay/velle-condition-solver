@@ -45,7 +45,7 @@ For each case below, the act that sets off the rule has a refusal that reads at 
   #0 OrderParts (this): part="text 1", quantity=501, freight=0
   ```
 
-  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
 
@@ -55,7 +55,7 @@ For each case below, the act that sets off the rule has a refusal that reads at 
   #0 OrderParts (this): part="text 1", quantity=1, freight=0
   ```
 
-  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
@@ -76,6 +76,10 @@ None.
 None.
 
 ## Safe
+
+None.
+
+## Bounds proven from the rules
 
 None.
 

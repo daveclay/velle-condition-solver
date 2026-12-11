@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 1 |
 
-The tableau took 7 ms.
+The tableau took 6 ms.
 
 ## Errors
 
@@ -51,6 +51,10 @@ For each pair below, the tableau showed that the written state never meets the f
 | rule | constraint | write | state read |
 |---|---|---|---|
 | ApplyClose | required reference Payout.seller, which holds a Seller record | the deletion of seller | all |
+
+## Bounds proven from the rules
+
+None.
 
 ## Advisory: constraints that the rules already guarantee
 

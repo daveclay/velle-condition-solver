@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 1 |
 
-The tableau took 34 ms.
+The tableau took 60 ms.
 
 ## Errors
 
@@ -51,6 +51,66 @@ For each pair below, the tableau showed that the written state never meets the f
 | rule | constraint | write | state read |
 |---|---|---|---|
 | ApplyVoid | 17: unique (plot, dayAfterTreatment) | deleting PlotObservation records | all |
+
+## Bounds proven from the rules
+
+Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. A bound that is proven late may rest on a bound that is proven earlier.
+
+- **AssayReading.inhibitionPercent >= 0**
+  - Creator: the act AssayReading: the prohibitions about AssayReading give inhibitionPercent >= 0.
+  - Writer: no rule writes AssayReading.inhibitionPercent.
+
+- **AssayReading.inhibitionPercent <= 100**
+  - Creator: the act AssayReading: the prohibitions about AssayReading give inhibitionPercent <= 100.
+  - Writer: no rule writes AssayReading.inhibitionPercent.
+
+- **AssayReading.hoursElapsed >= 0**
+  - Creator: the act AssayReading: the prohibitions about AssayReading give hoursElapsed >= 0.
+  - Writer: no rule writes AssayReading.hoursElapsed.
+
+- **PlotObservation.recordedSeverity >= 0**
+  - Creator: the act PlotObservation: the prohibitions about PlotObservation give recordedSeverity >= 0.
+  - Writer: no rule writes PlotObservation.recordedSeverity.
+
+- **PlotObservation.recordedSeverity <= 100**
+  - Creator: the act PlotObservation: the prohibitions about PlotObservation give recordedSeverity <= 100.
+  - Writer: no rule writes PlotObservation.recordedSeverity.
+
+- **PlotObservation.dayAfterTreatment >= 0**
+  - Creator: the act PlotObservation: the prohibitions about PlotObservation give dayAfterTreatment >= 0.
+  - Writer: no rule writes PlotObservation.dayAfterTreatment.
+
+- **Scouting.severity >= 0**
+  - Creator: the act Scouting: the prohibitions about Scouting give severity >= 0.
+  - Writer: no rule writes Scouting.severity.
+
+- **Scouting.severity <= 100**
+  - Creator: the act Scouting: the prohibitions about Scouting give severity <= 100.
+  - Writer: no rule writes Scouting.severity.
+
+- **Scouting.incidencePercent >= 0**
+  - Creator: the act Scouting: the prohibitions about Scouting give incidencePercent >= 0.
+  - Writer: no rule writes Scouting.incidencePercent.
+
+- **Scouting.incidencePercent <= 100**
+  - Creator: the act Scouting: the prohibitions about Scouting give incidencePercent <= 100.
+  - Writer: no rule writes Scouting.incidencePercent.
+
+- **Harvest.yieldKgPerHa >= 0**
+  - Creator: the act Harvest: the prohibitions about Harvest give yieldKgPerHa >= 0.
+  - Writer: no rule writes Harvest.yieldKgPerHa.
+
+- **PhytotoxicityReport.severity >= 1**
+  - Creator: the act PhytotoxicityReport: the prohibitions about PhytotoxicityReport give severity >= 1.
+  - Writer: no rule writes PhytotoxicityReport.severity.
+
+- **PhytotoxicityReport.severity <= 5**
+  - Creator: the act PhytotoxicityReport: the prohibitions about PhytotoxicityReport give severity <= 5.
+  - Writer: no rule writes PhytotoxicityReport.severity.
+
+- **CollectionTask.dayMark >= 0**
+  - Creator: the act CollectionTask: the prohibitions about CollectionTask give dayMark >= 0.
+  - Writer: no rule writes CollectionTask.dayMark.
 
 ## Advisory: constraints that the rules already guarantee
 

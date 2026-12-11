@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 2 |
 
-The tableau took 2 ms.
+The tableau took 4 ms.
 
 ## Errors
 
@@ -52,6 +52,10 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | ApplyDeposit | 1: never (Account where (balance >= 0) and suspended) | the assignment account.balance = account.balance + amount, and the consequence RestoreService | all |
 | RestoreService | 1: never (Account where (balance >= 0) and suspended) | the assignment suspended = false | between |
+
+## Bounds proven from the rules
+
+None.
 
 ## Advisory: constraints that the rules already guarantee
 

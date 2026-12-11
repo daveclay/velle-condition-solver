@@ -10,12 +10,11 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 0 |
-| error: a scheduled firing can end in a forbidden state | 1 |
 | rule can never fire | 0 |
 | could not tell | 0 |
-| safe | 1 |
+| safe | 2 |
 
-The tableau took 1 ms.
+The tableau took 3 ms.
 
 ## Errors
 
@@ -23,30 +22,7 @@ None.
 
 ## Scheduled rules: a firing can end in a forbidden state
 
-A rule that names a schedule is fired by a tick with nobody waiting for the answer, and a refused firing comes back at every tick until someone fixes the record or the spec. So the report holds such a rule to the strict test: the rule is an error as soon as one firing can end the transaction in a state that a constraint forbids. The transaction of a tick is the firing of the rule for a record that meets the condition of the rule on settled books (every constraint holds), plus every consequence that fires on commit, depth first, until nothing fires. Only the settled end state counts. Each case below has an example from the tableau and a concrete run of the whole transaction on that example, made without the tableau. The books of an example meet the shapes and the prohibitions and nothing more, so an example may hold a state that no act and no rule can produce.
-
-- **Trim**, through the assignment this.allowance = peak, against 1: never (Meter where allowance < 0).
-  The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can leave a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the transaction of the tick can end in that state. A refused firing comes back at every tick until someone fixes the record or the spec.
-
-  An example of the books and of the record that the tick fires the rule for (record #0 is the record):
-
-  ```
-  #0 Meter (this): peak=-1, allowance=0, trimmed=false
-  ```
-
-  The concrete run of the whole transaction on this example:
-
-  ```
-  settled
-  firings:
-    Trim for #0 (Meter)
-  settled state:
-    #0 Meter (this): peak=-1, allowance=-1, trimmed=true
-  broken constraints:
-    1: never (Meter where allowance < 0): broken by #0
-  ```
-
-  Confirmed by the concrete run: the transaction settles with the constraint broken.
+None.
 
 ## Inputs that the door check leaves to the end of the transaction: a refusal with a gap
 
@@ -75,6 +51,28 @@ For each pair below, the tableau showed that the written state never meets the f
 | rule | constraint | write | state read |
 |---|---|---|---|
 | Install | 1: never (Meter where allowance < 0) | the creation of a Meter record from { site: this } | all |
+| Trim | 1: never (Meter where allowance < 0) | the assignment this.allowance = peak | all |
+
+## Bounds proven from the rules
+
+Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. A bound that is proven late may rest on a bound that is proven earlier.
+
+- **Meter.peak >= 0**
+  - Creator: rule Install creates Meter with the starting value 0, which never breaks the bound.
+  - Writer: rule RaisePeak assigns meter.peak = max(meter.peak, value), which keeps the bound when the old value meets the bound.
+
+- **Meter.allowance <= 100**
+  - Creator: rule Install creates Meter with the starting value 100, which never breaks the bound.
+  - Writer: rule Trim assigns this.allowance = peak, which keeps the bound when the old value meets the bound.
+
+- **Meter.allowance >= 0** (proven in pass 2, using the bounds proven before)
+  - Creator: rule Install creates Meter with the starting value 100, which never breaks the bound.
+  - Writer: rule Trim assigns this.allowance = peak, which keeps the bound when the old value meets the bound.
+
+Fields that start at a constant, where the bound at the constant was tried and not proven (3 candidates in all were not proven):
+
+- Meter.peak <= 0: the rule RaisePeak assigns meter.peak = max(meter.peak, value), which can break the bound.
+- Meter.allowance >= 100: the rule Trim assigns this.allowance = peak, which can break the bound.
 
 ## Advisory: constraints that the rules already guarantee
 

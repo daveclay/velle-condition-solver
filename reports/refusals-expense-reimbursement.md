@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 1 |
 | safe | 0 |
 
-The tableau took 1 ms.
+The tableau took 2 ms.
 
 ## Errors
 
@@ -30,7 +30,7 @@ For each rule below, every firing ends its transaction in a state that a constra
   #1 Approval (an Approval of this): claim=#0
   ```
 
-  Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the refused state holds.
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds.
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
 
@@ -76,6 +76,10 @@ For each rule below, the tableau could not decide, and the reason says what stop
 None.
 
 ## Safe
+
+None.
+
+## Bounds proven from the rules
 
 None.
 

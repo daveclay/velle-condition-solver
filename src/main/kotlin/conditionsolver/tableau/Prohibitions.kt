@@ -66,7 +66,7 @@ enum class ProhibitionUse(val word: String) {
  * A prohibition that the tableau can add to a node. [negated] is the negation of the expanded forbidden configuration,
  * written about `this`, and [base] is the shape of the records that the prohibition is about.
  */
-internal class UsableProhibition(val index: Int, val label: String, val base: String, val negated: Condition) {
+internal class UsableProhibition(val index: Int, val label: String, val base: String, val negated: Condition, val noun: String = "prohibition") {
     /** The negation with every conditional value split into cases, which is the form that the branches of the tableau hold. [negated] is the form that the evaluator reads. */
     val lowered: Condition = Lowering.lower(negated)
 }
@@ -86,7 +86,13 @@ data class SkippedProhibition(val index: Int, val written: String, val reason: S
  * about every node of its own shape would make the prohibition true of the very state that the proof asks about. The prohibition then
  * appears in none of the lists, because the prohibition was left out on purpose.
  */
-class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse, val excluded: Set<Int> = emptySet()) {
+class ProhibitionSet(
+    conditions: Conditions,
+    val use: ProhibitionUse,
+    val excluded: Set<Int> = emptySet(),
+    /** Bounds proven from the rules (see [InductiveFacts]). Each bound is used as a fact about every record of its shape, under every setting. */
+    bounds: List<ProvenBound> = emptyList(),
+) {
     internal val usable: List<UsableProhibition>
 
     /** Prohibitions that no setting can use, because the tableau cannot read them. Empty under [ProhibitionUse.OFF]. */
@@ -119,9 +125,15 @@ class ProhibitionSet(conditions: Conditions, val use: ProhibitionUse, val exclud
                 }
             }
         }
+        bounds.forEachIndexed { i, b -> usableList += UsableProhibition(BOUND_INDEX_BASE + i, b.text, b.bound.shape, b.bound.holds(), "proven bound") }
         usable = usableList
         unreadable = unreadableList
         movable = movableList
+    }
+
+    private companion object {
+        /** The numbers of the proven bounds start here, so that the numbers never meet the numbers of the prohibitions of a spec. */
+        const val BOUND_INDEX_BASE = 1_000_000
     }
 
     /** The prohibitions that apply to a record of the shape [shape]. */

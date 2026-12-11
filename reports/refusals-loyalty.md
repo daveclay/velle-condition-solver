@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 1 |
 
-The tableau took 1 ms.
+The tableau took 4 ms.
 
 ## Errors
 
@@ -51,6 +51,14 @@ For each pair below, the tableau showed that the written state never meets the f
 | rule | constraint | write | state read |
 |---|---|---|---|
 | AdmitMember | 1: never (Member where referrer == this) | the creation of a Member record from { name: name, referrer: referrer } | all |
+
+## Bounds proven from the rules
+
+Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. A bound that is proven late may rest on a bound that is proven earlier.
+
+- **Purchase.amount >= 0**
+  - Creator: the act Purchase: the prohibitions about Purchase give amount >= 0.
+  - Writer: no rule writes Purchase.amount.
 
 ## Advisory: constraints that the rules already guarantee
 
