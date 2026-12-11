@@ -11,7 +11,7 @@ object RefusalReport {
     private fun cell(s: String) = s.replace("|", "\\|").replace("\n", " ")
 
     fun summaryLine(r: SpecRefusals) =
-        "${r.spec}: ${r.count(RefusalKind.ERROR)} errors, ${r.count(RefusalKind.UNLESS_REPAIRED)} roll back unless repaired, " +
+        "${r.spec}: ${r.count(RefusalKind.ERROR)} errors, ${r.count(RefusalKind.SCHEDULED_ERROR)} scheduled errors, ${r.count(RefusalKind.UNLESS_REPAIRED)} roll back unless repaired, " +
             "${r.count(Attention.DOOR_GAP)} door refusals with a gap, ${r.count(Attention.MISSING_DOOR_CHECK)} value checks the door could make, " +
             "${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} other inputs refused at transaction end, ${r.count(RefusalKind.COULD_NOT_TELL)} could not tell, " +
             "${r.count(RefusalKind.NEVER_FIRES)} never fire, ${r.count(RefusalKind.SAFE)} safe, " +
@@ -60,6 +60,38 @@ object RefusalReport {
             appendLine()
             appendLine("  ${checkLine(f.complementCheck, refused = false, printedCondition = false)}")
         }
+    }
+
+    /** A scheduled error: the reason, the path through the consequences, the example, and the concrete run of the whole transaction on the example. */
+    private fun StringBuilder.scheduledFinding(f: RefusalFinding) {
+        appendLine("- **${f.rule}**, through ${f.write}, against ${f.constraint}.")
+        appendLine("  ${f.reason}")
+        if (f.witness != null) {
+            appendLine()
+            appendLine("  An example of the books and of the record that the tick fires the rule for (record #0 is the record):")
+            appendLine()
+            appendLine("  ```")
+            f.witness.lines().forEach { appendLine("  $it") }
+            appendLine("  ```")
+        }
+        if (f.runReport != null) {
+            appendLine()
+            appendLine("  The concrete run of the whole transaction on this example:")
+            appendLine()
+            appendLine("  ```")
+            f.runReport.lines().forEach { appendLine("  $it") }
+            appendLine("  ```")
+        }
+        appendLine()
+        appendLine("  ${runLine(f.runCheck)}")
+    }
+
+    /** One sentence that says what the concrete run made of the example of a scheduled error. */
+    private fun runLine(check: CheckOutcome?): String = when (check?.status) {
+        null -> "Not checked by the concrete run: the tableau kept no run for this example."
+        CheckOutcome.Status.AGREED -> "Confirmed by the concrete run: the transaction settles with the constraint broken."
+        CheckOutcome.Status.DISAGREED -> "The concrete run disagrees with this example: ${check.disagreements.joinToString("; ")}."
+        CheckOutcome.Status.UNCHECKED -> "Not confirmed by the concrete run: ${check.unchecked.joinToString("; ")}."
     }
 
     /** One sentence that says whether the independent evaluator checked the example, and what the evaluator found. */
@@ -151,12 +183,20 @@ object RefusalReport {
                 appendLine("| inputs refused at transaction end: door refusal with a gap | ${r.count(Attention.DOOR_GAP)} |")
                 appendLine("| inputs refused at transaction end: value check that the door could make | ${r.count(Attention.MISSING_DOOR_CHECK)} |")
                 appendLine("| inputs refused at transaction end: depend on the books | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} |")
-            } else appendLine("| ${k.word} | ${r.count(k)} |")
+            } else if (k != RefusalKind.SCHEDULED_ERROR || r.count(k) > 0) appendLine("| ${k.word} | ${r.count(k)} |")
         }
         appendLine()
         appendLine("The tableau took ${r.millis} ms.")
         for ((kind, title, intro) in listOf<Triple<RefusalKind, String, String>>(
             Triple(RefusalKind.ERROR, "Errors", "For each rule below, every firing leaves a state that a constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed."),
+            Triple(
+                RefusalKind.SCHEDULED_ERROR, "Scheduled rules: a firing can end in a forbidden state",
+                "A rule that names a schedule is fired by a tick with nobody waiting for the answer, and a refused firing comes back at every tick until someone fixes the record or the spec. " +
+                    "So the report holds such a rule to the strict test: the rule is an error as soon as one firing can end the transaction in a state that a constraint forbids. " +
+                    "The transaction of a tick is the firing of the rule for a record that meets the condition of the rule on settled books (every constraint holds), plus every consequence that fires on commit, depth first, until nothing fires. " +
+                    "Only the settled end state counts. Each case below has an example from the tableau and a concrete run of the whole transaction on that example, made without the tableau. " +
+                    "The books of an example meet the shapes and the prohibitions and nothing more, so an example may hold a state that no act and no rule can produce.",
+            ),
             Triple(RefusalKind.UNLESS_REPAIRED, "Every firing rolls back unless repaired", "For each rule below, every firing leaves a state that a constraint refuses, and another rule in the chain of the rule moves the constraint, so the transaction rolls back unless that rule repairs the state. The tableau does not follow the repair. This is not reported as an error."),
             Triple(RefusalKind.COULD_NOT_TELL, "Could not tell", "For each rule below, the tableau could not decide, and the reason says what stopped the tableau."),
             Triple(RefusalKind.NEVER_FIRES, "Rules that can never fire", "For each rule below, the trigger can never hold, so the rule never fires. This is a different finding from an error."),
@@ -169,7 +209,7 @@ object RefusalReport {
             if (list.isEmpty()) appendLine("None.") else {
                 appendLine(intro)
                 appendLine()
-                list.forEach { finding(it) }
+                list.forEach { if (kind == RefusalKind.SCHEDULED_ERROR) scheduledFinding(it) else finding(it) }
             }
         }
         appendLine()
@@ -240,7 +280,8 @@ object RefusalReport {
         appendLine(
             "Each spec was read for the rules that can leave a state that a constraint refuses at the end of a transaction. " +
                 "A spec is invalid only when the spec contradicts itself whatever the input, so an error is a rule for which every firing leaves a refused state and no rule in the chain of the rule repairs the state. " +
-                "The next column counts the rules for which every firing rolls back unless a rule in the chain repairs the state. " +
+                "The next column counts the scheduled errors: a rule that names a schedule is held to the strict test, so the rule is an error as soon as one firing, with the consequences that fire in the same transaction, can end in a forbidden state. " +
+                "The column after that counts the rules for which every firing rolls back unless a rule in the chain repairs the state. " +
                 "The next two columns count the questions for which some input is refused when the transaction ends instead of at the door, and the door check leaves those inputs to the end: " +
                 "a refusal of the act that has a gap, and a value check that the door could make from the input alone. These are the cases that the author may not have seen coming, and they are not errors. " +
                 "The column after those counts the other inputs that are refused at the end, which depend on the books and are listed only with `--all-inputs`. " +
@@ -249,19 +290,33 @@ object RefusalReport {
                 "The last two columns count advisories, which are not errors: a constraint that the rules already guarantee, and a refusal at the door that duplicates a constraint.",
         )
         appendLine()
-        appendLine("| spec | errors | every firing rolls back unless repaired | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | ms |")
-        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|")
+        appendLine("| spec | errors | scheduled errors | every firing rolls back unless repaired | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | ms |")
+        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for (r in results) {
-            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.UNLESS_REPAIRED)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.millis} |")
+            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.SCHEDULED_ERROR)} | ${r.count(RefusalKind.UNLESS_REPAIRED)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.millis} |")
         }
         fun total(k: RefusalKind) = results.sumOf { it.count(k) }
-        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.UNLESS_REPAIRED)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.millis }} |")
+        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.SCHEDULED_ERROR)} | ${total(RefusalKind.UNLESS_REPAIRED)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.millis }} |")
         val errors = results.flatMap { r -> r.findings.filter { it.kind == RefusalKind.ERROR }.map { r.spec to it } }
         appendLine()
         appendLine("## Every error (every firing is refused)")
         appendLine()
         if (errors.isEmpty()) appendLine("None.")
         for ((spec, f) in errors) appendLine("- $spec: the rule ${f.rule} against ${f.constraint}.")
+        val scheduled = results.flatMap { r -> r.findings.filter { it.kind == RefusalKind.SCHEDULED_ERROR }.map { r.spec to it } }
+        appendLine()
+        appendLine("## Every scheduled error (one firing can end in a forbidden state)")
+        appendLine()
+        if (scheduled.isEmpty()) appendLine("None.")
+        for ((spec, f) in scheduled) {
+            val run = when (f.runCheck?.status) {
+                CheckOutcome.Status.AGREED -> "confirmed by the concrete run"
+                CheckOutcome.Status.DISAGREED -> "the concrete run disagrees"
+                CheckOutcome.Status.UNCHECKED -> "not confirmed by the concrete run"
+                null -> "no concrete run"
+            }
+            appendLine("- $spec: the rule ${f.rule} against ${f.constraint} ($run).")
+        }
         appendLine()
         appendLine("## Every input that the door check leaves to the end of the transaction")
         appendLine()

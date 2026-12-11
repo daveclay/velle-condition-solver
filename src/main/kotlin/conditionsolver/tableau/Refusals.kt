@@ -72,6 +72,13 @@ enum class RefusalKind(val word: String) {
      */
     REFUSED_AT_END("inputs refused at transaction end"),
 
+    /**
+     * The rule names a schedule, so a tick fires the rule with nobody waiting for the answer, and the rule is held to the strict test: some firing of the
+     * rule, together with every consequence that the firing sets off in the same transaction, can end in a state that a constraint forbids. A refused
+     * firing comes back at every tick until someone fixes the record or the spec.
+     */
+    SCHEDULED_ERROR("error: a scheduled firing can end in a forbidden state"),
+
     /** The trigger of the rule can never hold, so the rule never fires. The finding is a note, not an error. */
     NEVER_FIRES("rule can never fire"),
 
@@ -109,6 +116,14 @@ data class RefusalFinding(
     val complementWitness: String? = null,
     /** What the independent evaluator made of [complementWitness]. */
     val complementCheck: CheckOutcome? = null,
+    /** The example that [witness] prints, as a state that the evaluator can read, or null when the tableau built none. */
+    val witnessExample: Example? = null,
+    /** For [RefusalKind.SCHEDULED_ERROR]: the path through the consequences that ends in the forbidden state, in words. Empty for a rule with no consequence that touches the constraint. */
+    val path: String = "",
+    /** For [RefusalKind.SCHEDULED_ERROR]: the concrete run of the whole transaction on [witnessExample], as [TransactionResult.report] prints the run. */
+    val runReport: String? = null,
+    /** For [RefusalKind.SCHEDULED_ERROR]: what the concrete run made of the example. Null for every other kind. */
+    val runCheck: CheckOutcome? = null,
 )
 
 /**
@@ -311,10 +326,17 @@ class Refusals(private val conditions: Conditions) {
                 "The rule has a write whose path the tableau cannot resolve, so the tableau cannot tell which constraints the write moves. " +
                     writes.unresolved.filter { it.startsWith("the rule $ruleName ") }.joinToString(" ") { "$it." })
         }
+        val scheduled = isScheduled(ctx.decl)
         for (c in constraints) {
-            val moves = (movement.moves(c.expanded, c.base) ?: continue).filter { it.rule == ruleName && it.shape != "?" }
-            if (moves.isEmpty()) continue
-            out += answer(ctx, c.label, c, moves)
+            val all = movement.moves(c.expanded, c.base) ?: continue
+            val moves = all.filter { it.rule == ruleName && it.shape != "?" }
+            val downstream = if (scheduled) all.filter { it.rule in cascadeOf(ruleName) && (it.shape == "?" || !harmless(c, it)) }.map { it.rule }.toSet() else emptySet()
+            if (moves.isEmpty() && downstream.isEmpty()) continue
+            out += when {
+                !scheduled -> answer(ctx, c.label, c, moves)
+                downstream.isEmpty() -> strictFromSingleWrite(ctx, answer(ctx, c.label, c, moves), emptySet())
+                else -> followCascade(ctx, c, moves, downstream)
+            }
         }
         for (d in ctx.body.deletes) out += deleteFindings(ctx, d)
         // A rule whose trigger can never hold is called safe above for the wrong reason, so the report says that the rule never fires.
@@ -735,8 +757,9 @@ class Refusals(private val conditions: Conditions) {
                 try {
                     if (d.inLoop) throw Unsupported("The deletion sits inside a for each block")
                     val post = holderLeft(ctx, deleted, holder)
-                    out += conclude(ctx, label, text, listOf(post), repairers = { repairersOfReference(holder) },
+                    val found = conclude(ctx, label, text, listOf(post), repairers = { repairersOfReference(holder) },
                         checking = Checking(Goal.HolderPoints(holder.shape, holder.field, deleted), writesOfBody(ctx)))
+                    out += if (isScheduled(ctx.decl)) strictFromSingleWrite(ctx, found, repairersOfReference(holder)) else found
                 } catch (e: Unsupported) {
                     out += RefusalFinding(ctx.name, label, text, RefusalKind.COULD_NOT_TELL, "${e.message}.".replace("..", "."), readState = ctx.readState)
                 }
@@ -873,8 +896,10 @@ class Refusals(private val conditions: Conditions) {
                         "An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. The tableau could not tell whether some firing succeeds, because the tableau does not reason exactly about ${complement.opaque.take(3).joinToString("; ")}.$exit",
                         witness = verdict.sketch.toString(), someFiringSucceeds = false, readState = ctx.readState, attention = Attention.DEPENDS_ON_BOOKS)
                 }
-                if (checking == null) finding else {
+                val example = verdict.sketch.example ?: verdict.sketch.unchecked?.example
+                if (checking == null) finding.copy(witnessExample = example) else {
                     finding.copy(
+                        witnessExample = example,
                         witnessCheck = checkExample(ctx, verdict.sketch, checking, succeeds = false, input = input),
                         complementCheck = (complement as? Verdict.Possible)?.let { checkExample(ctx, it.sketch, checking, succeeds = true, input = null) },
                     )
@@ -942,7 +967,213 @@ class Refusals(private val conditions: Conditions) {
         return Attended(attention, ConditionPrinter.print(conjunction, 0), ranges, conjunction)
     }
 
+    // ── Rules on a schedule: the strict test ────────────────────────────────
+
+    /** Whether the rule names a schedule in its header, with or without `after commit`. */
+    private fun isScheduled(decl: RuleDecl) = decl.triggers.any { it != "commit" }
+
+    /**
+     * Turns the answer about one write of a scheduled rule into the strict answer, when no rule that the rule sets off moves what the constraint reads
+     * ([movers] holds the rules that move the constraint, and the answer is only about the rule's own write). Then the end state of the tick's transaction is
+     * the state that the rule's own write leaves, so a state that some firing can leave and that the constraint forbids is an error, whether or not another
+     * firing succeeds. The concrete run of the whole transaction then checks the example. A rule among [movers] that the rule sets off leaves the answer
+     * undecided, because this function does not follow the consequence.
+     */
+    private fun strictFromSingleWrite(ctx: RuleContext, f: RefusalFinding, movers: Set<String>): RefusalFinding {
+        val followed = movers.intersect(cascadeOf(ctx.name)).sorted()
+        if (followed.isNotEmpty() && f.kind != RefusalKind.NEVER_FIRES) {
+            return f.copy(kind = RefusalKind.COULD_NOT_TELL, reason = "A rule that the rule sets off (${followed.joinToString(", ")}) also moves what the constraint reads, and the first version does not follow the consequence of this write.",
+                witness = null, witnessExample = null, repairedBy = emptyList(), attention = null, inputCondition = null, ranges = emptyList(), complementWitness = null)
+        }
+        if (f.kind != RefusalKind.ERROR && f.kind != RefusalKind.UNLESS_REPAIRED && f.kind != RefusalKind.REFUSED_AT_END) return f
+        val exit = if (ctx.decl.trigger.exit) " The rule fires when a record leaves a state or is deleted, so the question assumes nothing about the record that the rule reads." else ""
+        val error = f.copy(
+            kind = RefusalKind.SCHEDULED_ERROR,
+            reason = "The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can leave a state that the constraint refuses, " +
+                "and no rule that the rule sets off changes what the constraint reads, so the transaction of the tick can end in that state. A refused firing comes back at every tick until someone fixes the record or the spec.$exit",
+            repairedBy = emptyList(), attention = null, inputCondition = null, ranges = emptyList(), complementWitness = null, complementCheck = null, someFiringSucceeds = true,
+        )
+        return confirmByRun(ctx, error)
+    }
+
+    /** Runs the whole transaction of a tick on the example of [f], with the independent run, and records what the run made of the example. */
+    private fun confirmByRun(ctx: RuleContext, f: RefusalFinding): RefusalFinding {
+        val example = f.witnessExample ?: return f.copy(runCheck = CheckOutcome.unchecked("the tableau built no example to run"))
+        val result = try {
+            TransactionRun(conditions).run(example, TransactionStart.Scheduled(ctx.name, 0))
+        } catch (e: RuntimeException) {
+            return f.copy(runCheck = CheckOutcome.unchecked("the run stopped with an error: ${e.message}"))
+        }
+        val check = when (result) {
+            is TransactionResult.CutShort -> CheckOutcome.unchecked("the run was cut short: ${result.why}")
+            is TransactionResult.CannotRun -> CheckOutcome.unchecked("the run cannot go on: ${result.why}")
+            is TransactionResult.Settled ->
+                if (result.broken.any { it.label.startsWith(f.constraint) || f.constraint.startsWith(it.label.substringBefore(" (#")) }) CheckOutcome(emptyList(), emptyList())
+                else CheckOutcome(listOf(StepFailure(0, "the run settles without breaking ${f.constraint}" +
+                    if (result.broken.isEmpty()) "" else ", and breaks ${result.broken.joinToString("; ") { it.label }} instead")), emptyList())
+        }
+        return f.copy(runReport = result.report(), runCheck = check)
+    }
+
+    /**
+     * The tree of consequences for a scheduled rule, when a rule that the rule sets off ([downstream]) moves the constraint too. The first version follows
+     * one level of the tree. The consequence must be one rule that the commit of the rule sets off directly, that fires on commit and for the record that
+     * the rule writes, and that writes only that record. Every other shape of cascade ends the path with "could not tell", and the finding names the rule
+     * and says where the path was cut. The cascade is followed to the end only for this shape, so the finding never claims more than the tree shows.
+     */
+    private fun followCascade(ctx: RuleContext, c: Constraint, ownMoves: List<ProhibitionMovement.Move>, downstream: Set<String>): RefusalFinding =
+        try {
+            cascadeQuestion(ctx, c, ownMoves, downstream)
+        } catch (e: Unsupported) {
+            RefusalFinding(ctx.name, c.label, "the writes of the rule and of its consequences", RefusalKind.COULD_NOT_TELL,
+                "The rule sets off ${downstream.sorted().joinToString(", ")}, which moves what the constraint reads, so the end state depends on the consequences. " +
+                    "The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: ${e.message}.".replace("..", "."),
+                readState = ctx.readState)
+        }
+
+    /** Whether a value reads a collection (a count, a sum, a latest, or a test on a collection) anywhere inside. */
+    private fun readsCollection(v: Value): Boolean {
+        val found = booleanArrayOf(false)
+        object : Rewriter() {
+            override fun value(v: Value): Value {
+                if (v is Count || v is Sum || v is Latest) found[0] = true
+                return super.value(v)
+            }
+
+            override fun condition(c: Condition): Condition {
+                if (c is AtLeast || c is AtMost) found[0] = true
+                return super.condition(c)
+            }
+        }.value(v)
+        return found[0]
+    }
+
+    private fun cascadeQuestion(ctx: RuleContext, c: Constraint, ownMoves: List<ProhibitionMovement.Move>, downstream: Set<String>): RefusalFinding {
+        val q = downstream.singleOrNull() ?: throw Unsupported("${downstream.size} rules that the rule sets off move the constraint (${downstream.sorted().joinToString(", ")})")
+        val qctx = RuleContext(q)
+        val sq = qctx.subject ?: throw Unsupported("the rule $q has no single base shape")
+        if (ctx.name in writes.unresolvedRules || q in writes.unresolvedRules) throw Unsupported("the rule ${if (ctx.name in writes.unresolvedRules) ctx.name else q} has a write that the tableau cannot resolve")
+        if (qctx.decl.trigger.exit) throw Unsupported("the rule $q fires when a record leaves a state or is deleted")
+        if (!setsOffInCascade(ctx.name, q)) throw Unsupported("the rule $q is set off only by a later commit of the cascade")
+        for (x in cascadeOf(ctx.name) - q) {
+            if (setsOffInCascade(x, q)) throw Unsupported("the rule $x, which the cascade of ${ctx.name} also holds, can set off $q at a later commit")
+        }
+        if (setsOffInCascade(q, q)) throw Unsupported("the rule $q can set itself off again")
+        if (writes.creates.any { it.rule == ctx.name && sameShape(sq, it.shapes) }) throw Unsupported("the rule ${ctx.name} creates $sq records, and $q may fire for a created record")
+
+        val allC = movement.moves(c.expanded, c.base) ?: throw Unsupported("the tableau cannot tell which rules move the constraint")
+        val ownReal = ownMoves.filterNot { harmless(c, it) }
+        val qMoves = allC.filter { it.rule == q && !harmless(c, it) }
+        (ownReal + qMoves).firstNotNullOfOrNull { it.unsupported }?.let { throw Unsupported(it) }
+        if ((ownReal + qMoves).any { it.kind != ProhibitionMovement.Move.Kind.ASSIGN }) throw Unsupported("a write that creates or deletes records moves the constraint")
+        val trigMoves = movement.moves(qctx.trigger)?.filter { it.rule == ctx.name } ?: throw Unsupported("the tableau cannot tell which writes of ${ctx.name} move the trigger of $q")
+        trigMoves.firstNotNullOfOrNull { it.unsupported }?.let { throw Unsupported("the trigger of $q reads a written field through another record ($it)") }
+        if (trigMoves.any { it.kind != ProhibitionMovement.Move.Kind.ASSIGN }) throw Unsupported("the rule ${ctx.name} creates or deletes records that the trigger of $q reads")
+
+        // The writes of the rule that matter, which must all change one record.
+        val written0 = (ownReal + trigMoves).mapNotNull { it.written }.toSet()
+        val assigns0 = ctx.body.assigns.filter { Printer.expr(it.item.target) in written0 }
+        if (assigns0.isEmpty()) throw Unsupported("the tableau could not match the writes of ${ctx.name} to its body")
+        if (assigns0.any { it.inLoop || it.item.filter != null }) throw Unsupported("a write of ${ctx.name} sits inside a for each block or has a filtered left side")
+        val prefixes = assigns0.map { Printer.expr(splitTarget(it.item).first) }.distinct()
+        if (prefixes.size > 1) throw Unsupported("the rule ${ctx.name} writes fields of several records (${prefixes.joinToString(", ")})")
+        val t = ctx.value(splitTarget(assigns0.first().item).first)
+        val shapeT = shapeOf(t) ?: throw Unsupported("the record that ${ctx.name} writes is not a plain record")
+        if (!sameShape(shapeT, sq)) throw Unsupported("the rule ${ctx.name} writes a $shapeT record, and $q fires for $sq records")
+        if (!sameShape(shapeT, c.base)) throw Unsupported("the constraint is about ${c.base} records, and the rule writes a $shapeT record")
+        val v0 = linkedMapOf<String, Value>()
+        for (a in assigns0) v0[splitTarget(a.item).second] = ctx.value(a.item.value)
+
+        // The writes of the consequence that matter, which must all change the record that the consequence fires for.
+        val writtenQ = qMoves.mapNotNull { it.written }.toSet()
+        val assignsQ = qctx.body.assigns.filter { Printer.expr(it.item.target) in writtenQ }
+        if (assignsQ.isEmpty()) throw Unsupported("the tableau could not match the writes of $q to its body")
+        if (assignsQ.any { it.inLoop || it.item.filter != null }) throw Unsupported("a write of $q sits inside a for each block or has a filtered left side")
+        if (assignsQ.any { qctx.value(splitTarget(it.item).first) != RecordValue(Subject(sq)) }) throw Unsupported("the rule $q writes a record other than the one it fires for")
+        val anchor = Expansion.Substituter(t)
+        val vq = linkedMapOf<String, Value>()
+        for (a in assignsQ) {
+            val v = qctx.value(a.item.value)
+            if (readsCollection(v)) throw Unsupported("the rule $q writes a value that reads a collection")
+            vq[splitTarget(a.item).second] = anchor.value(v)
+        }
+
+        val triggerThen = normalize(anchor.condition(qctx.trigger))
+        val triggerNow = normalize(ChangedFields(t, v0).condition(triggerThen))
+        val fires = normalize(and(listOf(normalize(Not(triggerThen)), triggerNow)))
+        val forbidden = anchor.condition(c.expanded)
+        val endWithout = normalize(ChangedFields(t, v0).condition(forbidden))
+        val endWith = normalize(ChangedFields(t, v0).condition(ChangedFields(t, vq).condition(forbidden)))
+        val planned = assigns0.map { PlannedWrite.Assign(ctx.value(splitTarget(it.item).first), splitTarget(it.item).second, ctx.value(it.item.value)) }
+        val reach = Checking(Goal.Forbidden(c.base, c.expanded), planned).reach
+        fun ask(parts: List<Condition>): Verdict = try {
+            ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + parts + reach)
+        } catch (e: RuntimeException) {
+            Verdict.CouldNotTell("the tableau stopped with an error: ${e.message}")
+        }
+        val without = ask(listOf(normalize(Not(fires)), endWithout))
+        val with = ask(listOf(fires, endWith))
+        val text0 = assigns0.joinToString("; ") { "${Printer.expr(it.item.target)} = ${Printer.expr(it.item.value)}" }
+        val write = "the assignment $text0, and the consequence $q"
+        val paths = listOf(
+            "$q does not fire for the written record" to without,
+            "$q fires for the written record" to with,
+        )
+        val errors = paths.mapNotNull { (path, v) ->
+            (v as? Verdict.Possible)?.let { found ->
+                val example = found.sketch.example ?: found.sketch.unchecked?.example
+                confirmByRun(ctx, RefusalFinding(ctx.name, c.label, write, RefusalKind.SCHEDULED_ERROR,
+                    "The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can end the transaction of the tick in a state " +
+                        "that the constraint refuses. The path that does so: $path, and the rule $q is the only consequence that moves the constraint.",
+                    witness = found.sketch.toString(), readState = ctx.readState, witnessExample = example, path = path))
+            }
+        }
+        if (errors.isNotEmpty()) return errors.firstOrNull { it.runCheck?.status == CheckOutcome.Status.AGREED } ?: errors.first()
+        if (paths.all { it.second is Verdict.Contradictory }) {
+            return RefusalFinding(ctx.name, c.label, write, RefusalKind.SAFE,
+                "On both paths through the consequence $q, the end state is outside the forbidden configuration: when $q does not fire for the written record, and when $q fires for the written record and writes its own changes.",
+                readState = ctx.readState)
+        }
+        val why = paths.filter { it.second !is Verdict.Contradictory }.joinToString(" ") { (path, v) ->
+            "On the path where $path, " + when (v) {
+                is Verdict.CouldNotTell -> "the tableau stopped: ${v.why}."
+                is Verdict.NoClashFound -> "the tableau found no clash but could not show a state, because it does not reason exactly about ${v.opaque.take(3).joinToString("; ")}."
+                else -> "the tableau could not decide."
+            }
+        }
+        return RefusalFinding(ctx.name, c.label, write, RefusalKind.COULD_NOT_TELL, why, readState = ctx.readState)
+    }
+
     private val chainCache = HashMap<String, Set<String>>()
+    private val cascadeCache = HashMap<String, Set<String>>()
+
+    /**
+     * Like [setsOff], but a rule whose trigger is about a transient act only (or a part that arrives with one) is never set off by the writes of another
+     * rule, because such a record exists only in the commit of its arrival. The rule is set off only when [writer] creates records of that shape.
+     */
+    private fun setsOffInCascade(writer: String, target: String): Boolean {
+        val q = conditions.rules.first { it.name == target }
+        val subject = q.bases.singleOrNull()
+        if (q.bases.isNotEmpty() && q.bases.all { it in model.transients } && !(subject != null && writes.creates.any { it.rule == writer && sameShape(subject, it.shapes) })) {
+            return writer in writes.unresolvedRules
+        }
+        return setsOff(writer, target)
+    }
+
+    /** The rules that fire on commit and that the commit of [rule] sets off in the same transaction, and the rules that those set off, without [rule] itself. */
+    private fun cascadeOf(rule: String): Set<String> = cascadeCache.getOrPut(rule) {
+        val seen = linkedSetOf<String>()
+        val queue = ArrayDeque(listOf(rule))
+        while (queue.isNotEmpty()) {
+            val next = queue.removeFirst()
+            for (q in conditions.rules) {
+                if (q.name in seen || !firesOnCommit(q.decl) || !setsOffInCascade(next, q.name)) continue
+                seen += q.name
+                queue += q.name
+            }
+        }
+        seen - rule
+    }
 
     /** The constraint whose proof is running, or null. See [RuleContext.tableau]. */
     private var proving: Constraint? = null

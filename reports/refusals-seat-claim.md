@@ -21,6 +21,10 @@ The tableau took 1 ms.
 
 None.
 
+## Scheduled rules: a firing can end in a forbidden state
+
+None.
+
 ## Every firing rolls back unless repaired
 
 None.

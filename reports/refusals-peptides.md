@@ -15,9 +15,13 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 1 |
 
-The tableau took 28 ms.
+The tableau took 7 ms.
 
 ## Errors
+
+None.
+
+## Scheduled rules: a firing can end in a forbidden state
 
 None.
 

@@ -61,6 +61,10 @@ fun crossCheckRefusals(specPath: String?) {
     var unchecked = 0
     val reasons = java.util.TreeMap<String, Int>()
     val disagreements = mutableListOf<String>()
+    var scheduledAgreed = 0
+    var scheduledDisagreed = 0
+    var scheduledUnchecked = 0
+    val runReasons = java.util.TreeMap<String, Int>()
     for (spec in refusalSpecs(specPath)) {
         val result = try {
             Refusals(Conditions(loadModel(spec), readHeld = true)).run(spec.nameWithoutExtension)
@@ -89,8 +93,31 @@ fun crossCheckRefusals(specPath: String?) {
                 }
             }
         }
+        // The strict test of a scheduled rule has its own check: the concrete run of the whole transaction, counted apart from the single-write checks.
+        var runAgreed = 0
+        var runDisagreed = 0
+        var runUnchecked = 0
+        for (f in result.findings) {
+            val check = f.runCheck ?: continue
+            val where = "${result.spec}: rule ${f.rule}, ${f.constraint}, concrete run of the scheduled transaction"
+            when (check.status) {
+                CheckOutcome.Status.AGREED -> runAgreed++
+                CheckOutcome.Status.DISAGREED -> {
+                    runDisagreed++
+                    disagreements += "$where (${f.kind.word}):\n" + check.disagreements.joinToString("\n") { "    $it" } + "\n    example: ${f.witness?.lines()?.joinToString("; ")}"
+                }
+                CheckOutcome.Status.UNCHECKED -> {
+                    runUnchecked++
+                    check.unchecked.forEach { runReasons.merge("${result.spec}: ${it.toString().replace(Regex("record #\\d+|#\\d+"), "#")}".take(240), 1, Int::plus) }
+                }
+            }
+        }
         val total = specAgreed + specDisagreed + specUnchecked
-        println("${result.spec}: $total examples, ${specAgreed + specDisagreed} checked, $specAgreed agreed, $specDisagreed disagreed, $specUnchecked unchecked")
+        println("${result.spec}: $total examples, ${specAgreed + specDisagreed} checked, $specAgreed agreed, $specDisagreed disagreed, $specUnchecked unchecked" +
+            if (runAgreed + runDisagreed + runUnchecked == 0) "" else "; scheduled runs: ${runAgreed + runDisagreed + runUnchecked}, $runAgreed agreed, $runDisagreed disagreed, $runUnchecked unchecked")
+        scheduledAgreed += runAgreed
+        scheduledDisagreed += runDisagreed
+        scheduledUnchecked += runUnchecked
         examples += total
         agreed += specAgreed
         disagreed += specDisagreed
@@ -100,5 +127,8 @@ fun crossCheckRefusals(specPath: String?) {
     disagreements.forEach { println("DISAGREEMENT $it") }
     println("Reasons that an example could not be checked, with counts:")
     reasons.entries.sortedByDescending { it.value }.forEach { println("  ${it.value} x ${it.key}") }
-    println("Refusal cross-check: $examples examples, ${agreed + disagreed} checked, $agreed agreed, $disagreed disagreed, $unchecked unchecked (the example could not be built or the evaluator could not decide).")
+    println("Reasons that a concrete run of a scheduled transaction could not confirm an example, with counts:")
+    runReasons.entries.sortedByDescending { it.value }.forEach { println("  ${it.value} x ${it.key}") }
+    println("Scheduled cross-check: ${scheduledAgreed + scheduledDisagreed + scheduledUnchecked} concrete runs, ${scheduledAgreed + scheduledDisagreed} confirmed or refuted, $scheduledAgreed agreed, $scheduledDisagreed disagreed, $scheduledUnchecked unchecked (the run was cut short, could not go on, or the example could not be built).")
+    println("Refusal cross-check (single writes): $examples examples, ${agreed + disagreed} checked, $agreed agreed, $disagreed disagreed, $unchecked unchecked (the example could not be built or the evaluator could not decide).")
 }
