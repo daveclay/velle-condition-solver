@@ -704,6 +704,17 @@ internal class Branch private constructor(
     /** Whether the value names a record that is absent: a field that holds a record, left as a field because the record is not there. */
     fun isAbsentRecord(v: Value): Boolean = (v is Field && holdsOneRecord(v)) || isAbsentSelection(v)
 
+    /**
+     * Whether the branch decided that the record field [f] is absent: the innermost link on the path of [f], which is the link read from a
+     * node, was decided absent, so every longer path through the link is absent as well. A path that is not read from a node, a link that
+     * the branch decided to be present, and a link that the branch has not decided all give false.
+     */
+    fun isDecidedAbsent(f: Field): Boolean {
+        val link = absentFieldOf(f) ?: return false
+        val owner = (link.of as RecordValue).record as? Placeholder ?: return false
+        return presence[find(owner.id) to link.name] == false
+    }
+
     /** The innermost optional field on the path of an absent record, which is the field that was decided to be absent. */
     private fun absentFieldOf(v: Value): Field? {
         var cur: Value = v

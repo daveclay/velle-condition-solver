@@ -1,10 +1,15 @@
 package conditionsolver.tableau
 
+import conditionsolver.conditions.Compare
 import conditionsolver.conditions.Condition
+import conditionsolver.conditions.Field
+import conditionsolver.conditions.Value
 import conditionsolver.conditions.Conditions
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -116,6 +121,49 @@ class RecordIdentityTest {
         val subject = e.records.first()
         assertEquals(subject.links["referrer"], subject.links["buddy"], e.toString())
         assertEquals(2, e.records.size, e.toString())
+    }
+
+    // ── The decision of the branch about an optional link ───────────────────
+
+    /** A branch about a Member, and the comparison that the predicate writes, with `this` replaced by the root node and no field followed. */
+    private fun leftover(predicate: String): Triple<Branch, Compare, Field> {
+        val c = Conditions(Model(Parser.parse("$spec\nshape Probe = Member where $predicate")))
+        val branch = Branch(c, 40, "Member", AbsentMembership.NOT_IN_ANY, ProhibitionSet(c, ProhibitionUse.ALL), null)
+        val compare = branch.ground(c.expanded(c.refinement("Probe")!!.condition), branch.root) as Compare
+        var at: Value = compare.left
+        while (at is Field && at.of is Field) at = at.of
+        return Triple(branch, compare, at as Field)
+    }
+
+    @Test
+    fun `a leftover record field is read as absent only when the branch decided the link absent`() {
+        for (predicate in listOf("referrer == this", "referrer.referrer == this")) {
+            val (undecided, compare, link) = leftover(predicate)
+            assertNull(ValueAnalysis(undecided).equalities.exactness(compare, false), "undecided link in: $predicate")
+            assertFalse(ValueAnalysis(undecided).equalities.readsIdentity(compare), predicate)
+
+            val (present, _, _) = leftover(predicate)
+            present.decide(link, true)
+            assertFalse(present.isDecidedAbsent(compare.left as Field), predicate)
+            assertNull(ValueAnalysis(present).equalities.exactness(compare, false), "present link in: $predicate")
+            assertFalse(ValueAnalysis(present).equalities.readsIdentity(compare), predicate)
+
+            val (absent, _, _) = leftover(predicate)
+            absent.decide(link, false)
+            assertTrue(absent.isDecidedAbsent(compare.left as Field), predicate)
+            assertEquals(true, ValueAnalysis(absent).equalities.exactness(compare, false), "absent link in: $predicate")
+            assertTrue(ValueAnalysis(absent).equalities.readsIdentity(compare), predicate)
+        }
+    }
+
+    @Test
+    fun `the branch asks for the decision before an equality names the link, and clashes once the link is absent`() {
+        val (undecided, compare, _) = leftover("referrer == this")
+        assertFailsWith<NeedsPresence> { undecided.add(undecided.root.id, compare, "test", emptyList()) }
+        val (absent, compare2, link) = leftover("referrer == this")
+        absent.decide(link, false)
+        // An absent record is never equal to the node, so the equality clashes once the branch recorded the decision.
+        assertFailsWith<Clash> { absent.add(absent.root.id, compare2, "test", emptyList()); ValueAnalysis(absent).equalities.check() }
     }
 
     // ── Examples ────────────────────────────────────────────────────────────

@@ -29,10 +29,13 @@ import velle.VType
  *
  * A record is compared by identity: `a == b` says that two references lead to one record. A term of this kind is a node of the
  * branch (a record that is certainly there) or a field that still holds a record after the branch was written about nodes. The
- * second kind is read through an optional link that the branch decided to be absent, so the term is an absent record. The
- * reasoning follows the same two-valued rule as for texts: `==` holds between two absent values and fails between an absent value
- * and a record, and `!=` holds exactly when `==` does not. Because every record term is either a node or absent, the comparisons
- * of records are always read exactly. The clashes of the first list apply to records as well, and there are three more:
+ * second kind is a term only when the branch recorded that an optional link on the path of the field is absent (see
+ * [Branch.isDecidedAbsent]), and then the term is an absent record. A leftover field whose link the branch decided to be present,
+ * or has not decided, is not a term: the reasoning does not guess that the field is absent, so a comparison that names such a field
+ * is not read exactly. The reasoning follows the same two-valued rule as for texts: `==` holds between two absent values and fails
+ * between an absent value and a record, and `!=` holds exactly when `==` does not. Because every record term is either a node or
+ * decided absent, the comparisons of records that this reasoning reads are always read exactly.
+ * The clashes of the first list apply to records as well, and there are three more:
  *
  * - a class holds a record and an absent value;
  * - a class holds two nodes whose shapes cannot describe one record (two shapes that share no base shape);
@@ -118,7 +121,7 @@ internal class EqualityReasoning(
             p is Literal && (p.kind == "text" || p.kind == "boolean") -> p
             p is Field && isStoredScalar(p) && kindOf(p.type) == null && scalarKind(p.type) != null -> p
             p is RecordValue && p.record is Placeholder -> p
-            p is Field && holdsOneRecord(p) && rootsInNode(p) -> p
+            p is Field && holdsOneRecord(p) && rootsInNode(p) && b.isDecidedAbsent(p) -> p
             else -> null
         }
     }
@@ -164,7 +167,7 @@ internal class EqualityReasoning(
     }
 
     /**
-     * The comparison of two records. A node is certainly present and a field that still holds a record is absent, so the answer is known
+     * The comparison of two records. A node is certainly present and a field that is a term is decided absent, so the answer is known
      * for every pair. Two absent values are equal, which makes the equality a fact that says nothing. An absent value and a node are never
      * equal, which makes the disequality a fact that says nothing, and the equality a clash that the search for classes finds.
      */
@@ -186,7 +189,7 @@ internal class EqualityReasoning(
         val l = termOf(c.left) ?: return null
         val r = termOf(c.right) ?: return null
         if (kindOfTerm(l) != kindOfTerm(r)) return null
-        // Every record term is a node or an absent record, so the comparison is exact whichever way the comparison is written.
+        // Every record term is a node or a decided absent record, so the comparison is exact whichever way the comparison is written.
         if (kindOfTerm(l) == TermKind.RECORD) return true
         val left = isPresent(c.left)
         val right = isPresent(c.right)

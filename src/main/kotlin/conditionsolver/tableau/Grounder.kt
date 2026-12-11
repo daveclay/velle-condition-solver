@@ -89,8 +89,9 @@ internal class Renamer(private val map: (Placeholder) -> Placeholder) : Rewriter
 }
 
 /**
- * Whether a condition still reads a field that holds a record. After grounding, every such field of a present record has
- * been replaced by a node, so a field that remains is read through a record that is absent.
+ * Whether a condition still reads a field that holds a record. After grounding, a field of a present record is replaced by a node,
+ * unless the branch decided the link to be absent. The shape of the condition does not say which case applies, so a caller that
+ * needs the answer asks the branch (see [Branch.isDecidedAbsent]).
  */
 internal fun mentionsRecordField(c: Condition): Boolean {
     val finder = object : Rewriter() {
