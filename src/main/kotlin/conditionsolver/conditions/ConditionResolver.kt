@@ -28,6 +28,7 @@ import velle.RefNot
 import velle.RefOr
 import velle.SetExpr
 import velle.ShapeForSource
+import velle.SingularFor
 import velle.TextLit
 import velle.TodayLit
 import velle.UnaryMinus
@@ -285,6 +286,12 @@ class ConditionResolver(private val model: Model, private val readHeld: Boolean 
         is FunCall -> Call(e.name, e.args.map { value(it, scope) })
         is IfExpr -> Conditional(condition(e.condition, scope), value(e.thenExpr, scope), value(e.elseExpr, scope))
         is Access -> access(e, scope)
+        // `(Shape for expr)` reads the one record of the shape that points at the record. The reader may assume only that the value is a member of the collection of such records.
+        is SingularFor -> {
+            val c = collection(CollectionExpr(listOf(velle.Binding(ShapeForSource(e.shape, e.forExpr)))), scope)
+            val source = c.source
+            if (source is UnresolvedSource) UnresolvedValue(Printer.expr(e), source.why) else Latest(c, emptyList(), true)
+        }
         is AggCall -> when (e.name) {
             "count" -> Count(collection(e.collection, scope))
             "sum" -> Sum(collection(e.collection, scope), e.field)

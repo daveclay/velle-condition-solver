@@ -4,49 +4,50 @@ Each spec was read for the rules that can leave a state that a constraint refuse
 
 | spec | errors | scheduled errors | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | ms |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [batches](refusals-batches.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 58 |
+| [batches](refusals-batches.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 76 |
 | [billing](refusals-billing.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 14 |
 | [00-billing](refusals-00-billing.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 8 |
-| [01-tidy](refusals-01-tidy.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 13 |
-| [02-discounts](refusals-02-discounts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 7 |
-| [03-remind-issued](refusals-03-remind-issued.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 8 |
-| [04-nudge](refusals-04-nudge.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
+| [01-tidy](refusals-01-tidy.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 8 |
+| [02-discounts](refusals-02-discounts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 8 |
+| [03-remind-issued](refusals-03-remind-issued.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
+| [04-nudge](refusals-04-nudge.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 12 |
 | [05-zero-total-receipts](refusals-05-zero-total-receipts.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 8 |
-| [06-payments-positive](refusals-06-payments-positive.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 1 | 19 |
-| [bookings](refusals-bookings.md) | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 1 | 0 | 0 | 46 |
+| [06-payments-positive](refusals-06-payments-positive.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 1 | 21 |
+| [bookings](refusals-bookings.md) | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 1 | 0 | 0 | 38 |
 | [enrollment](refusals-enrollment.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | [gallery](refusals-gallery.md) | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
-| [loyalty](refusals-loyalty.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 | 4 |
-| [membership](refusals-membership.md) | 0 | 0 | 0 | 0 | 0 | 4 | 0 | 2 | 2 | 0 | 83 |
-| [moderation](refusals-moderation.md) | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 6 |
+| [loyalty](refusals-loyalty.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 | 5 |
+| [membership](refusals-membership.md) | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 3 | 2 | 0 | 638 |
+| [moderation](refusals-moderation.md) | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 5 |
 | [orders](refusals-orders.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | [partition_drift](refusals-partition_drift.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [payments](refusals-payments.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| [peptides](refusals-peptides.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 60 |
-| [pharmacy](refusals-pharmacy.md) | 0 | 0 | 0 | 0 | 5 | 2 | 0 | 6 | 1 | 1 | 826 |
-| [platelayout](refusals-platelayout.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
+| [peptides](refusals-peptides.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 44 |
+| [pharmacy](refusals-pharmacy.md) | 0 | 0 | 0 | 0 | 5 | 2 | 0 | 6 | 1 | 1 | 809 |
+| [platelayout](refusals-platelayout.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
 | [shipping](refusals-shipping.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [vendors](refusals-vendors.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [deposit-restores-service](refusals-deposit-restores-service.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 4 |
-| [expense-reimbursement](refusals-expense-reimbursement.md) | 1 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 2 |
+| [deposit-restores-service](refusals-deposit-restores-service.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 3 |
+| [expense-reimbursement](refusals-expense-reimbursement.md) | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
 | [invoice-settle-narrowed](refusals-invoice-settle-narrowed.md) | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 2 |
-| [invoice-settle](refusals-invoice-settle.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 1 |
-| [loan-request](refusals-loan-request.md) | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 5 |
+| [invoice-settle](refusals-invoice-settle.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 2 |
+| [loan-request](refusals-loan-request.md) | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 4 |
 | [meter-allowance-trim](refusals-meter-allowance-trim.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 3 |
-| [overdraft-cover-chain](refusals-overdraft-cover-chain.md) | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 1 | 0 | 0 | 0 |
+| [overdraft-cover-chain](refusals-overdraft-cover-chain.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | 2 |
 | [parts-order](refusals-parts-order.md) | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [permit-quota-boundary](refusals-permit-quota-boundary.md) | 0 | 0 | 0 | 0 | 0 | 8 | 0 | 4 | 0 | 0 | 3 |
+| [permit-quota-boundary](refusals-permit-quota-boundary.md) | 0 | 0 | 0 | 0 | 1 | 3 | 0 | 8 | 0 | 0 | 15 |
 | [seat-claim](refusals-seat-claim.md) | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| [studio-reservation](refusals-studio-reservation.md) | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| [subscription-autotopup](refusals-subscription-autotopup.md) | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 3 |
-| [subscription-overdraw](refusals-subscription-overdraw.md) | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| [subscription-writeoff](refusals-subscription-writeoff.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 1 |
+| [studio-reservation](refusals-studio-reservation.md) | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [subscription-autotopup](refusals-subscription-autotopup.md) | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 4 |
+| [subscription-overdraw](refusals-subscription-overdraw.md) | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| [subscription-writeoff](refusals-subscription-writeoff.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 3 |
 | [ticket-priority-chain](refusals-ticket-priority-chain.md) | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 0 |
-| [visit-sibling-intake](refusals-visit-sibling-intake.md) | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 0 |
-| total | 1 | 2 | 2 | 1 | 11 | 21 | 0 | 28 | 5 | 3 | 1201 |
+| [visit-sibling-intake](refusals-visit-sibling-intake.md) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 1 |
+| total | 2 | 2 | 2 | 1 | 12 | 11 | 0 | 36 | 5 | 3 | 1753 |
 
 ## Every error (every firing is refused)
 
+- expense-reimbursement: the rule Approve against 1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))).
 - expense-reimbursement: the rule Reimburse against 1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))).
 
 ## Every scheduled error (one firing can end in a forbidden state)

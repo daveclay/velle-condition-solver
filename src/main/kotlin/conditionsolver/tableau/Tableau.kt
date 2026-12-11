@@ -68,6 +68,12 @@ class Tableau(
 ) {
     private val prohibitions = ProhibitionSet(conditions, prohibitionUse, excludedProhibitions, provenBounds)
 
+    /**
+     * The most branches that one question may try before the question ends as "could not tell". The value 0 keeps the default. A caller that asks many large
+     * questions in a row (the tree of consequences) sets a smaller value, so that one question cannot take minutes.
+     */
+    var branchBudget: Int = 0
+
     /** The prohibitions that this tableau uses as facts, for a check that an example meets every one of them. */
     internal val prohibitionSet: ProhibitionSet get() = prohibitions
 
@@ -98,7 +104,7 @@ class Tableau(
      */
     fun canAllHold(subjectShape: String, parts: List<Condition>): Verdict {
         bounds?.beginQuestion()
-        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds, closer, unresolved)
+        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds, closer, unresolved, branchBudget.takeIf { it > 0 } ?: Search.MAX_BRANCHES)
         val started = System.nanoTime()
         val verdict = search.run(subjectShape, parts)
         stats.questions++
@@ -182,6 +188,7 @@ private class Search(
     private val closer: Closer? = null,
     /** Finds the parts of a condition that the resolver could not read. */
     private val unresolved: UnresolvedParts,
+    private val maxBranches: Int = MAX_BRANCHES,
 ) {
     private var lastClash: Clash? = null
     private var limit: String? = null
@@ -372,7 +379,7 @@ private class Search(
 
     /** Applies rules to [start] until a branch is finished or closed. Returns the finished branch, or null when every alternative clashes. */
     private fun search(start: Branch): Branch? {
-        if (++branches > MAX_BRANCHES) throw GiveUp("more than $MAX_BRANCHES branches were tried")
+        if (++branches > maxBranches) throw GiveUp("more than $maxBranches branches were tried")
         var b = start
         while (true) {
             // Every node that a prohibition is about receives the negated prohibition, including nodes made since the last round.
@@ -780,7 +787,7 @@ private class Search(
     private fun isBooleanTest(c: Compare) =
         (c.left as? Literal)?.kind == "boolean" || (c.right as? Literal)?.kind == "boolean"
 
-    private companion object {
+    companion object {
         const val MAX_BRANCHES = 5000
 
         /** The most members that the closing step adds to collections for one question. */

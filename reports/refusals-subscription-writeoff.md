@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 2 |
 
-The tableau took 1 ms.
+The tableau took 3 ms.
 
 ## Errors
 
@@ -50,7 +50,7 @@ For each pair below, the tableau showed that the written state never meets the f
 
 | rule | constraint | write | state read |
 |---|---|---|---|
-| Renew | 1: never (Account where (balance + creditLimit) < 0) | the assignment account.balance = account.balance - price, and the consequence WriteOffShortfall | all |
+| Renew | 1: never (Account where (balance + creditLimit) < 0) | the assignment account.balance = account.balance - price; the assignment this.paidThrough = today + 30 days, and the consequence WriteOffShortfall | all |
 | WriteOffShortfall | 1: never (Account where (balance + creditLimit) < 0) | the assignment balance = 0 - creditLimit | between |
 
 ## Bounds proven from the rules

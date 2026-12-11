@@ -11,10 +11,10 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 0 |
 | rule can never fire | 0 |
-| could not tell | 1 |
-| safe | 1 |
+| could not tell | 0 |
+| safe | 2 |
 
-The tableau took 0 ms.
+The tableau took 1 ms.
 
 ## Errors
 
@@ -38,10 +38,7 @@ None.
 
 ## Could not tell
 
-For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
-
-- **AssignRoom**, through the creation of a Room record from { visit: this }, against 1: never (Visit where (exists Room for this) and (not (exists IntakeForm for this))).
-  Every firing of the rule that the tableau followed ends the transaction in a state that the constraint refuses. However, OpenIntake may still be waiting to run in the same transaction, and that rule moves what the constraint reads, so the tableau cannot tell whether a later firing changes the state back.
+None.
 
 ## Rules that can never fire
 
@@ -53,6 +50,7 @@ For each pair below, the tableau showed that the written state never meets the f
 
 | rule | constraint | write | state read |
 |---|---|---|---|
+| AssignRoom | 1: never (Visit where (exists Room for this) and (not (exists IntakeForm for this))) | the creation of a Room record from { visit: this }, and the consequence OpenIntake | all |
 | OpenIntake | 1: never (Visit where (exists Room for this) and (not (exists IntakeForm for this))) | creating IntakeForm records | all |
 
 ## Bounds proven from the rules

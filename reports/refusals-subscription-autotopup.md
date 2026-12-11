@@ -15,7 +15,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 3 ms.
+The tableau took 4 ms.
 
 ## Errors
 
@@ -25,14 +25,14 @@ None.
 
 A rule that names a schedule is fired by a tick with nobody waiting for the answer, and a refused firing comes back at every tick until someone fixes the record or the spec. So the report holds such a rule to the strict test: the rule is an error as soon as one firing can end the transaction in a state that a constraint forbids. The transaction of a tick is the firing of the rule for a record that meets the condition of the rule on settled books (every constraint holds), plus every consequence that fires on commit, depth first, until nothing fires. Only the settled end state counts. Each case below has an example from the tableau and a concrete run of the whole transaction on that example, made without the tableau. The books of an example meet the shapes and the prohibitions and nothing more, so an example may hold a state that no act and no rule can produce.
 
-- **Renew**, through the assignment account.balance = account.balance - price, and the consequence TopUp, against 1: never (Account where (balance + creditLimit) < 0).
-  The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can end the transaction of the tick in a state that the constraint refuses. The path that does so: TopUp does not fire for the written record, and the rule TopUp is the only consequence that moves the constraint.
+- **Renew**, through the assignment account.balance = account.balance - price; the assignment this.paidThrough = today + 30 days, and the consequence TopUp, against 1: never (Account where (balance + creditLimit) < 0).
+  The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can end the transaction of the tick in a state that the constraint refuses. The path that does so: Renew fires for the record that the rule is about; TopUp fires for the record this.account. The rules that the tree followed are TopUp.
 
   An example of the books and of the record that the tick fires the rule for (record #0 is the record):
 
   ```
   #0 Subscription (this): price=1, paidThrough=1970-01-01, account=#1
-  #1 Account (this.account): owner="text 1", balance=-1, creditLimit=1, autoTopUp=true, topUpAmount=0
+  #1 Account (this.account): owner="text 1", balance=0, creditLimit=0, autoTopUp=true, topUpAmount=0
   today = 1970-01-01
   now = 1970-01-01T12:00
   ```
@@ -43,9 +43,10 @@ A rule that names a schedule is fired by a tick with nobody waiting for the answ
   settled
   firings:
     Renew for #0 (Subscription)
+      TopUp for #1 (Account)
   settled state:
     #0 Subscription (this): price=1, paidThrough=1970-01-31, account=#1
-    #1 Account (this.account): owner="text 1", balance=-2, creditLimit=1, autoTopUp=true, topUpAmount=0
+    #1 Account (this.account): owner="text 1", balance=-1, creditLimit=0, autoTopUp=true, topUpAmount=0
     today = 1970-01-01
     now = 1970-01-01T12:00
   broken constraints:

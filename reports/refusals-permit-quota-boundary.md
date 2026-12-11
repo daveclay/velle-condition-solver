@@ -9,12 +9,12 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | error | 0 |
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
-| inputs refused at transaction end: depend on the books | 0 |
+| inputs refused at transaction end: depend on the books | 1 |
 | rule can never fire | 0 |
-| could not tell | 8 |
-| safe | 4 |
+| could not tell | 3 |
+| safe | 8 |
 
-The tableau took 3 ms.
+The tableau took 15 ms.
 
 ## Errors
 
@@ -34,28 +34,18 @@ None.
 
 ## Inputs refused when the transaction ends because of the books
 
-None.
+1 case is not listed, because the refusal depends on the books and the door cannot decide the answer from the input alone. Run the command with `--all-inputs` to list the case.
 
 ## Could not tell
 
 For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
 
-- **CountEntry**, through the writes of the rule and of its consequences, against 2: never (Permit where (used >= quota) and (not suspended)).
-  The rule sets off Reinstate, Suspend, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: 2 rules that the rule sets off move the constraint (Reinstate, Suspend).
-- **CountEntry**, through the writes of the rule and of its consequences, against 3: never (Permit where (used < quota) and suspended).
-  The rule sets off Reinstate, Suspend, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: 2 rules that the rule sets off move the constraint (Reinstate, Suspend).
-- **CountEntry**, through the writes of the rule and of its consequences, against 4: never (Entry where permit.suspended).
-  The rule sets off Reinstate, Suspend, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: 2 rules that the rule sets off move the constraint (Reinstate, Suspend).
 - **Suspend**, through the writes of the rule and of its consequences, against 4: never (Entry where permit.suspended).
-  The rule sets off Reinstate, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: the constraint reads the field Permit.suspended of a record that it reaches through another record or a collection.
-- **ApplyReset**, through the writes of the rule and of its consequences, against 2: never (Permit where (used >= quota) and (not suspended)).
-  The rule sets off Reinstate, Suspend, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: 2 rules that the rule sets off move the constraint (Reinstate, Suspend).
-- **ApplyReset**, through the writes of the rule and of its consequences, against 3: never (Permit where (used < quota) and suspended).
-  The rule sets off Reinstate, Suspend, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: 2 rules that the rule sets off move the constraint (Reinstate, Suspend).
-- **ApplyReset**, through the writes of the rule and of its consequences, against 4: never (Entry where permit.suspended).
-  The rule sets off Reinstate, Suspend, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: 2 rules that the rule sets off move the constraint (Reinstate, Suspend).
+  The rule or a rule that the rule sets off moves what the constraint reads, so the end state depends on the consequences. The path is cut here: the constraint reads suspended in a way that the tree does not follow: the constraint reads the field Permit.suspended of a record that it reaches through another record or a collection.
+- **ApplyReset**, through the assignment permit.used = 0, and the consequences that the tree follows, against 4: never (Entry where permit.suspended).
+  On the path where ApplyReset fires for the record that the rule is about; Suspend does not fire for the record this.permit; Reinstate fires for the record this.permit, the tableau stopped: the path is cut: the constraint reads suspended in a way that the tree does not follow: the constraint reads the field Permit.suspended of a record that it reaches through another record or a collection.
 - **Reinstate**, through the writes of the rule and of its consequences, against 4: never (Entry where permit.suspended).
-  The rule sets off Suspend, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: the constraint reads the field Permit.suspended of a record that it reaches through another record or a collection.
+  The rule or a rule that the rule sets off moves what the constraint reads, so the end state depends on the consequences. The path is cut here: the constraint reads suspended in a way that the tree does not follow: the constraint reads the field Permit.suspended of a record that it reaches through another record or a collection.
 
 ## Rules that can never fire
 
@@ -67,10 +57,14 @@ For each pair below, the tableau showed that the written state never meets the f
 
 | rule | constraint | write | state read |
 |---|---|---|---|
-| Suspend | 2: never (Permit where (used >= quota) and (not suspended)) | the assignment suspended = true, and the consequence Reinstate | between |
-| Suspend | 3: never (Permit where (used < quota) and suspended) | the assignment suspended = true, and the consequence Reinstate | between |
-| Reinstate | 2: never (Permit where (used >= quota) and (not suspended)) | the assignment suspended = false, and the consequence Suspend | between |
-| Reinstate | 3: never (Permit where (used < quota) and suspended) | the assignment suspended = false, and the consequence Suspend | between |
+| CountEntry | 3: never (Permit where (used < quota) and suspended) | the assignment permit.used = permit.used + 1, and the consequences that the tree follows | all |
+| CountEntry | 4: never (Entry where permit.suspended) | the assignment permit.used = permit.used + 1, and the consequences that the tree follows | all |
+| Suspend | 2: never (Permit where (used >= quota) and (not suspended)) | the assignment suspended = true, and the consequences that the tree follows | between |
+| Suspend | 3: never (Permit where (used < quota) and suspended) | the assignment suspended = true, and the consequences that the tree follows | between |
+| ApplyReset | 2: never (Permit where (used >= quota) and (not suspended)) | the assignment permit.used = 0, and the consequence Reinstate | all |
+| ApplyReset | 3: never (Permit where (used < quota) and suspended) | the assignment permit.used = 0, and the consequence Reinstate | all |
+| Reinstate | 2: never (Permit where (used >= quota) and (not suspended)) | the assignment suspended = false, and the consequences that the tree follows | between |
+| Reinstate | 3: never (Permit where (used < quota) and suspended) | the assignment suspended = false, and the consequences that the tree follows | between |
 
 ## Bounds proven from the rules
 

@@ -11,10 +11,10 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 0 |
 | rule can never fire | 0 |
-| could not tell | 2 |
-| safe | 1 |
+| could not tell | 0 |
+| safe | 3 |
 
-The tableau took 0 ms.
+The tableau took 2 ms.
 
 ## Errors
 
@@ -38,12 +38,7 @@ None.
 
 ## Could not tell
 
-For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
-
-- **ApplyWithdrawal**, through the writes of the rule and of its consequences, against 1: never (Account where balance < 0).
-  The rule sets off CoverShortfall, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: the rule CoverShortfall is set off only by a later commit of the cascade.
-- **OpenOverdraft**, through the writes of the rule and of its consequences, against 1: never (Account where balance < 0).
-  The rule sets off CoverShortfall, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: the rule OpenOverdraft creates OverdraftLoan records, and CoverShortfall may fire for a created record.
+None.
 
 ## Rules that can never fire
 
@@ -55,6 +50,8 @@ For each pair below, the tableau showed that the written state never meets the f
 
 | rule | constraint | write | state read |
 |---|---|---|---|
+| ApplyWithdrawal | 1: never (Account where balance < 0) | the assignment account.balance = account.balance - amount, and the consequences CoverShortfall, OpenOverdraft | all |
+| OpenOverdraft | 1: never (Account where balance < 0) | the creation of a OverdraftLoan record from { account: this, principal: 0 - balance }, and the consequence CoverShortfall | between |
 | CoverShortfall | 1: never (Account where balance < 0) | the assignment account.balance = 0 | between |
 
 ## Bounds proven from the rules

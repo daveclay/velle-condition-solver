@@ -41,7 +41,7 @@ None.
 For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
 
 - **ApplyEscalation**, through the writes of the rule and of its consequences, against 1: never (Ticket where (parent is some) and (parent.priority < priority)).
-  The rule sets off RaiseParent, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: the rule RaiseParent can set itself off again.
+  The rule or a rule that the rule sets off moves what the constraint reads, so the end state depends on the consequences. The path is cut here: the constraint reads priority in a way that the tree does not follow: the constraint reads the field Ticket.priority of a record that it reaches through another record or a collection.
 - **RaiseParent**, through the assignment parent.priority, against 1: never (Ticket where (parent is some) and (parent.priority < priority)).
   the constraint reads the field Ticket.priority of a record that it reaches through another record or a collection.
 

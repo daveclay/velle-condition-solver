@@ -151,10 +151,9 @@ class ScheduledRulesTest {
             shape Marked = Account where flagged
             rule Unflag when Marked { flagged = false }
             """,
-            "Fee", RefusalKind.COULD_NOT_TELL,
+            "Fee", RefusalKind.SCHEDULED_ERROR,
         )
         assertTrue("Flag" in f.reason && "Unflag" in f.reason, f.reason)
-        assertTrue("cut" in f.reason, f.reason)
     }
 
     @Test
@@ -173,8 +172,9 @@ class ScheduledRulesTest {
             rule Note when Negative { noted = true }
             rule Penalize when Noted { penalty = penalty + 10 }
             """,
-            "Fee", RefusalKind.COULD_NOT_TELL,
+            "Fee", RefusalKind.SCHEDULED_ERROR,
         )
+        // The tree follows Note, and then Penalize, which Note sets off.
         assertTrue("Penalize" in f.reason, f.reason)
     }
 

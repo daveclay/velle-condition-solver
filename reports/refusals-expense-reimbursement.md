@@ -6,20 +6,45 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 
 | answer | questions |
 |---|---|
-| error | 1 |
+| error | 2 |
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 0 |
 | rule can never fire | 0 |
-| could not tell | 1 |
+| could not tell | 0 |
 | safe | 0 |
 
-The tableau took 2 ms.
+The tableau took 4 ms.
 
 ## Errors
 
 For each rule below, every firing ends its transaction in a state that a constraint refuses, on every path through the consequences that the tableau followed, and no rule that may still be waiting to run in the same transaction moves what the constraint reads, so the rule can never succeed.
 
+- **Approve**, through the creation of a Approval record from { claim: this }, and the consequence Reimburse, against 1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))).
+  On every one of the 2 paths through the consequences, the transaction ends in a state that the constraint refuses, so the rule can never succeed and the spec contradicts itself whatever the input. The path that the example takes: Approve fires for the record that the rule is about; Reimburse fires for the record that the rule is about; Reimburse does not fire for the record that the rule is about. The rules that the tree followed are Reimburse.
+
+  A state that the tableau found (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 Claim (this): employee="text 1", amount=0
+  ```
+
+  Confirmed by the concrete run: the transaction settles with the constraint broken.
+
+  The concrete run of the whole transaction on this example:
+
+  ```
+  settled
+  firings:
+    Approve for #0 (Claim)
+      Reimburse for #0 (Claim)
+  settled state:
+    #0 Claim (this): employee="text 1", amount=0
+    #1 Approval (created by the rule): claim=#0
+    #2 Reimbursement (created by the rule): claim=#0
+  broken constraints:
+    1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))): broken by #0
+  ```
 - **Reimburse**, through the creation of a Reimbursement record from { claim: this }, against 1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))).
   Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
 
@@ -66,10 +91,7 @@ None.
 
 ## Could not tell
 
-For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
-
-- **Approve**, through the writes of the rule and of its consequences, against 1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))).
-  The rule sets off Reimburse, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: a write that creates or deletes records moves the constraint.
+None.
 
 ## Rules that can never fire
 

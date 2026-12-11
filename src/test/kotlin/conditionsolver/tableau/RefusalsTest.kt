@@ -113,10 +113,10 @@ class RefusalsTest {
             shape Negative = Hold where slot < 0
             rule Clamp when Negative { slot = 0 }
             """,
-            "MakeHold", RefusalKind.COULD_NOT_TELL,
+            "MakeHold", RefusalKind.SAFE,
         )
-        // The first version follows a consequence only for the record that the rule writes, and Clamp fires for a record that MakeHold creates.
-        assertTrue("Clamp" in f.reason && "cut" in f.reason, f.reason)
+        // Clamp fires for the Hold record that MakeHold creates, and the tree follows that firing.
+        assertTrue("Clamp" in f.reason, f.reason)
     }
 
     @Test
@@ -132,7 +132,8 @@ class RefusalsTest {
             """,
         ).filter { it.rule == "MakeHold" }
         assertEquals(1, all.size)
-        assertTrue(all.single().kind in setOf(RefusalKind.COULD_NOT_TELL, RefusalKind.REFUSED_AT_END), all.single().toString())
+        // Both paths end allowed: a negative slot is clamped by Clamp, and a slot that is not negative never meets the constraint.
+        assertEquals(RefusalKind.SAFE, all.single().kind, all.single().toString())
     }
 
     // ── Every firing is refused: the spec contradicts itself ────────────────────────────────────────────
