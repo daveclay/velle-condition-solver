@@ -1,8 +1,8 @@
 # Refinement map: 01-tidy
 
-The map took 52 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 41 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
-Closing: 26 questions tried to close collections, 26 ended in a checked example, 0 did not, 27 members were added, 0 stopped at a cap, 40 ms.
+Closing: 26 questions tried to close collections, 26 ended in a checked example, 0 did not, 27 members were added, 0 stopped at a cap, 34 ms.
 
 ## Invoice
 

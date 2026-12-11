@@ -12,11 +12,11 @@ The refinement map of the spec was built three times: with prohibitions off, wit
 | questions | 7 | 16 | 16 |
 | questions that hit the node limit | 0 | 0 | 0 |
 | questions the tableau could not tell | 0 | 0 | 0 |
-| time in ms | 1 | 8 | 1 |
+| time in ms | 1 | 12 | 1 |
 
-Of the pairs that change, 0 gain a proof and 1 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
+Of the pairs that change, 0 gain a proof and 0 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
 
-Pairs that change classification: 1 pair from off to between, 0 pairs from between to all, 1 pair from off to all.
+Pairs that change classification: 0 pairs from off to between, 0 pairs from between to all, 0 pairs from off to all.
 
 ## Empty refinements and base shapes
 
@@ -24,9 +24,7 @@ No refinement or base shape is empty under any setting.
 
 ## Pairs whose classification changes
 
-| base | A | B | off | between | all | effect | prohibitions | what changed |
-|---|---|---|---|---|---|---|---|---|
-| Purchase | QualifiedPurchase | VipPurchase | partly overlap | not settled | not settled | certainty lost |  | between: QualifiedPurchase and VipPurchase together, now not settled: no clash found, but the tableau did not reason about: not this.member.referrer == this.member<br>between: QualifiedPurchase outside VipPurchase, now not settled: no clash found, but the tableau did not reason about: not this.member.referrer == this.member<br>between: VipPurchase outside QualifiedPurchase, now not settled: no clash found, but the tableau did not reason about: not this.member.referrer == this.member<br>between: outside both, now not settled: no clash found, but the tableau did not reason about: not this.member.referrer == this.member |
+No pair changes classification.
 
 ## Prohibitions not used
 

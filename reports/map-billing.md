@@ -1,8 +1,8 @@
 # Refinement map: billing
 
-The map took 111 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 124 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
-Closing: 34 questions tried to close collections, 34 ended in a checked example, 0 did not, 27 members were added, 0 stopped at a cap, 98 ms.
+Closing: 34 questions tried to close collections, 34 ended in a checked example, 0 did not, 27 members were added, 0 stopped at a cap, 113 ms.
 
 ## Invoice
 

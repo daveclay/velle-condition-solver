@@ -835,6 +835,8 @@ internal class Branch private constructor(
     // ── Merging ─────────────────────────────────────────────────────────────
 
     /** Two shapes may describe one record when they are equal or share a base shape, as a union and one of its operands do. */
+    fun sameIdentity(a: String, b: String): Boolean = compatible(a, b)
+
     private fun compatible(a: String, b: String): Boolean {
         if (a == b) return true
         val known = conditions.model.let { m -> { n: String -> n in m.shapes || n in m.refinements } }

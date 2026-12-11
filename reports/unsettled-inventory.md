@@ -1,6 +1,6 @@
 # What blocks the pairs that are still not settled
 
-Each of the 10 refinement pairs that the map leaves "not settled" under the setting `all` was examined again. Every open question of the pair (together, A outside B, B outside A, outside both) was asked, and each condition that the tableau did not reason about exactly was sorted into one category. A pair can be blocked by more than one category, so the counts in a row can add up to more than the number of pairs.
+Each of the 9 refinement pairs that the map leaves "not settled" under the setting `all` was examined again. Every open question of the pair (together, A outside B, B outside A, outside both) was asked, and each condition that the tableau did not reason about exactly was sorted into one category. A pair can be blocked by more than one category, so the counts in a row can add up to more than the number of pairs.
 
 - a: two collections over the same records, related by filtering.
 - b: a count or a sum that needs a witness to be shown possible.
@@ -16,10 +16,9 @@ The column "only" counts the pairs for which the category is the only blocker, w
 | spec | not settled | a | b | c | d | e | f | only a | only b | only c | only d | only e | only f |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | enrollment | 4 | 0 | 0 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 4 |
-| loyalty | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | orders | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| pharmacy | 4 | 0 | 4 | 1 | 0 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 0 |
-| total | 10 | 0 | 4 | 2 | 0 | 0 | 7 | 0 | 1 | 1 | 0 | 0 | 5 |
+| pharmacy | 4 | 0 | 4 | 0 | 0 | 0 | 2 | 0 | 2 | 0 | 0 | 0 | 0 |
+| total | 9 | 0 | 4 | 0 | 0 | 0 | 7 | 0 | 2 | 0 | 0 | 0 | 5 |
 
 ## Kinds of condition inside each category
 
@@ -29,7 +28,6 @@ Each number counts the pairs that have at least one open question blocked by a c
 |---|---|---|
 | b | a count | 4 |
 | b | a sum | 1 |
-| c | equality of records or texts | 2 |
 | f | a refinement whose definition the resolver could not read | 4 |
 | f | a derived value that cannot be read (a conditional value), compared with now or today | 2 |
 | f | a time of day compared with a text literal | 1 |
@@ -57,15 +55,8 @@ No pair is blocked by this category.
 
 ### c: equality between records, or between texts
 
-- Spec `loyalty`, base shape `Purchase`, pair `QualifiedPurchase` and `VipPurchase`.
-  - shape QualifiedPurchase = Purchase where amount >= 100
-  - shape VipPurchase = Purchase where member.tier == "gold"
-  - Open question "QualifiedPurchase and VipPurchase together" is blocked by: not this.member.referrer == this.member
-  - Open question "QualifiedPurchase outside VipPurchase" is blocked by: not this.member.referrer == this.member
-- Spec `pharmacy`, base shape `Prescription`, pair `Exhausted` and `InteractionConflict`.
-  - shape Exhausted = Prescription where refillsRemaining <= 0
-  - shape InteractionConflict = Prescription where exists (order.patient.prescriptions as other where ((other is Current) and (other != this)) and (exists (this.drug.interactions where (drugA == other.drug) or (drugB == other.drug))))
-  - Open question "Exhausted and InteractionConflict together" is blocked by: a Prescription of this.order.patient != this; an Interaction of this.drug.drugA != an Interaction of this.drug.drugB
+No pair is blocked by this category.
+
 
 ### d: a product, a division, or a remainder
 
@@ -98,9 +89,8 @@ No pair is blocked by this category.
 | enrollment | Overloaded / Honors | f |
 | enrollment | Untagged / Honors | f |
 | enrollment | ShortCourse / EarlyCourse | f |
-| loyalty | QualifiedPurchase / VipPurchase | c |
 | orders | ProductInFamily / ProductOfFamily | f |
-| pharmacy | Exhausted / InteractionConflict | b, c |
+| pharmacy | Exhausted / InteractionConflict | b |
 | pharmacy | Exhausted / Cleared | b |
 | pharmacy | CounsellingDue / Uncollected | b, f |
 | pharmacy | Uncollected / InsuredFill | b, f |

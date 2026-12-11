@@ -1,6 +1,6 @@
 # Refinement map: moderation
 
-The map took 3 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 2 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
 ## Listing
 

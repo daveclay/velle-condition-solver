@@ -30,7 +30,7 @@ No pair changes classification.
 
 Under all, the tableau cannot read:
 
-- 2: never (CloseAccount where seller is held). Left out because the condition has an unresolved part: 'is held' is not handled.
+- 2: never (CloseAccount where seller is held). Left out because the condition has an unresolved part: 'is held' is not read unless the resolver is asked to read it.
 
 Under between, the tableau also leaves out the prohibitions that a rule can move:
 

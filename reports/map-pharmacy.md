@@ -1,8 +1,8 @@
 # Refinement map: pharmacy
 
-The map took 1181 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 1421 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
-Closing: 321 questions tried to close collections, 263 ended in a checked example, 58 did not, 12 members were added, 6 stopped at a cap, 1006 ms. Failures: 6 x a limit of the closing step was reached, 43 x the closed collections cannot meet the comparisons, 9 x the evaluator could not decide something about the example.
+Closing: 320 questions tried to close collections, 262 ended in a checked example, 58 did not, 12 members were added, 6 stopped at a cap, 1199 ms. Failures: 6 x a limit of the closing step was reached, 43 x the closed collections cannot meet the comparisons, 9 x the evaluator could not decide something about the example.
 
 ## Staff
 

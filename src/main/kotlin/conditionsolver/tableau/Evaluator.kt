@@ -214,7 +214,9 @@ class Evaluator(private val conditions: Conditions, private val reading: AbsentM
     }
 
     private fun equal(a: ExValue?, b: ExValue?): Boolean {
+        // An absent value equals only an absent value, so a record is never equal to an absent record.
         if (a == null || b == null) return a == null && b == null
+        // Two records are the same record exactly when the two references name one id of the example, whatever the shapes of the references.
         if (a is ExRecordRef || b is ExRecordRef) {
             return (a as? ExRecordRef ?: throw Cannot("a record is compared with a value that is not a record")).id ==
                 (b as? ExRecordRef ?: throw Cannot("a record is compared with a value that is not a record")).id

@@ -3,13 +3,16 @@ package conditionsolver.tableau
 import conditionsolver.conditions.Compare
 import conditionsolver.conditions.CompareOp
 import conditionsolver.conditions.Field
+import conditionsolver.conditions.Condition
 import conditionsolver.conditions.Literal
 import conditionsolver.conditions.Not
+import conditionsolver.conditions.Placeholder
+import conditionsolver.conditions.RecordValue
 import conditionsolver.conditions.Value
 import velle.VType
 
 /*
- * Exact reasoning about equality between values that have no order: texts, the words of an enumerated type, and booleans.
+ * Exact reasoning about equality between values that have no order: texts, the words of an enumerated type, booleans, and records.
  *
  * The linear reasoning (see ValueAnalysis.kt) reads numbers, dates, and durations. A comparison of two texts says nothing to
  * the linear reasoning, so this file reads the comparisons that the linear reasoning leaves alone. Each value that such a
@@ -23,10 +26,38 @@ import velle.VType
  *
  * When no clash exists, the reasoning also picks one value for every class that has a literal or only a few possible words,
  * so that the example builder can write an example that meets every comparison.
+ *
+ * A record is compared by identity: `a == b` says that two references lead to one record. A term of this kind is a node of the
+ * branch (a record that is certainly there) or a field that still holds a record after the branch was written about nodes. The
+ * second kind is read through an optional link that the branch decided to be absent, so the term is an absent record. The
+ * reasoning follows the same two-valued rule as for texts: `==` holds between two absent values and fails between an absent value
+ * and a record, and `!=` holds exactly when `==` does not. Because every record term is either a node or absent, the comparisons
+ * of records are always read exactly. The clashes of the first list apply to records as well, and there are three more:
+ *
+ * - a class holds a record and an absent value;
+ * - a class holds two nodes whose shapes cannot describe one record (two shapes that share no base shape);
+ * - a `!=` joins two absent values.
+ *
+ * No set of records is closed, so the reasoning never says that there are too few records. Two nodes in one class are one record,
+ * and the search merges them (see [sameRecordNodes]), so a field that is read through either node is one value.
  */
 
-/** The two families of value that a comparison cannot mix: a boolean is never equal to a text. */
-private enum class TermKind { BOOLEAN, TEXTUAL }
+/** The families of value that a comparison cannot mix: a boolean is never equal to a text, and a record is never equal to either. */
+private enum class TermKind { BOOLEAN, TEXTUAL, RECORD }
+
+/**
+ * The two nodes that the condition [c] says are one record, which is `a == b` or `not (a != b)` about two nodes, or null.
+ * Both sides are nodes and so certainly present, which makes the negation of `!=` exactly `==`.
+ */
+internal fun sameRecordNodes(c: Condition): Pair<Placeholder, Placeholder>? {
+    val (compare, negated) = if (c is Not) (c.inner as? Compare) to true else (c as? Compare) to false
+    compare ?: return null
+    val equal = if (negated) compare.op == CompareOp.NE else compare.op == CompareOp.EQ
+    if (!equal) return null
+    val x = (compare.left as? RecordValue)?.record as? Placeholder ?: return null
+    val y = (compare.right as? RecordValue)?.record as? Placeholder ?: return null
+    return if (x.id != y.id) x to y else null
+}
 
 /** The reason that a set of comparisons cannot hold together, kept apart from the sentence so that the set can be made smaller first. */
 private sealed interface Conflict {
@@ -43,6 +74,15 @@ private sealed interface Conflict {
 
     /** More classes must differ from each other than the type has words. */
     class TooFewWords(override val facts: List<EqualityFact>, val words: List<String>, val boolean: Boolean) : Conflict
+
+    /** The equalities make a record and an absent value the same value. */
+    class PresentAndAbsent(override val facts: List<EqualityFact>, val record: Value, val absent: Value) : Conflict
+
+    /** The equalities make two records of shapes that cannot describe one record the same record. */
+    class Shapes(override val facts: List<EqualityFact>, val a: Value, val b: Value) : Conflict
+
+    /** A `!=` joins two values that are both absent, and two absent values are equal. */
+    class BothAbsent(override val facts: List<EqualityFact>, val a: Value, val b: Value) : Conflict
 }
 
 /**
@@ -77,8 +117,17 @@ internal class EqualityReasoning(
         return when {
             p is Literal && (p.kind == "text" || p.kind == "boolean") -> p
             p is Field && isStoredScalar(p) && kindOf(p.type) == null && scalarKind(p.type) != null -> p
+            p is RecordValue && p.record is Placeholder -> p
+            p is Field && holdsOneRecord(p) && rootsInNode(p) -> p
             else -> null
         }
+    }
+
+    /** Whether the path of the field starts at a node, so that two terms with equal paths are about the same records. */
+    private fun rootsInNode(f: Field): Boolean {
+        var at: Value = f.of
+        while (at is Field) at = at.of
+        return at is RecordValue && at.record is Placeholder
     }
 
     private fun scalarKind(type: VType): TermKind? = when (if (type is VType.Optional) type.inner else type) {
@@ -89,7 +138,8 @@ internal class EqualityReasoning(
 
     private fun kindOfTerm(t: Value): TermKind = when (t) {
         is Literal -> if (t.kind == "boolean") TermKind.BOOLEAN else TermKind.TEXTUAL
-        is Field -> scalarKind(t.type) ?: TermKind.TEXTUAL
+        is RecordValue -> TermKind.RECORD
+        is Field -> if (holdsOneRecord(t)) TermKind.RECORD else scalarKind(t.type) ?: TermKind.TEXTUAL
         else -> TermKind.TEXTUAL
     }
 
@@ -98,17 +148,32 @@ internal class EqualityReasoning(
         val c = e.cond
         val compare = (if (c is Not) c.inner else c) as? Compare ?: return null
         if (compare.op != CompareOp.EQ && compare.op != CompareOp.NE) return null
-        // A comparison under `not` is the opposite comparison once both sides are certainly present, because then neither side can be absent.
-        if (c is Not && !(isPresent(compare.left) && isPresent(compare.right))) return null
         val op = if (c is Not) compare.op.negated() else compare.op
         val l = termOf(compare.left) ?: return null
         val r = termOf(compare.right) ?: return null
         if (kindOfTerm(l) != kindOfTerm(r)) return null
+        if (kindOfTerm(l) == TermKind.RECORD) return recordFactOf(e, op, l, r)
+        // A comparison under `not` is the opposite comparison once both sides are certainly present, because then neither side can be absent.
+        if (c is Not && !(isPresent(compare.left) && isPresent(compare.right))) return null
         val both = isPresent(compare.left) && isPresent(compare.right)
         return when (op) {
             // Two values that might both be absent can be equal to each other, so only a present side links them.
             CompareOp.EQ -> if (isPresent(compare.left) || isPresent(compare.right)) EqualityFact(e, true, l, r, true) else null
             else -> EqualityFact(e, false, l, r, both)
+        }
+    }
+
+    /**
+     * The comparison of two records. A node is certainly present and a field that still holds a record is absent, so the answer is known
+     * for every pair. Two absent values are equal, which makes the equality a fact that says nothing. An absent value and a node are never
+     * equal, which makes the disequality a fact that says nothing, and the equality a clash that the search for classes finds.
+     */
+    private fun recordFactOf(e: Entry, op: CompareOp, l: Value, r: Value): EqualityFact? {
+        val bothAbsent = l is Field && r is Field
+        val neither = l !is Field && r !is Field
+        return when (op) {
+            CompareOp.EQ -> if (bothAbsent) null else EqualityFact(e, true, l, r, true)
+            else -> if (bothAbsent || neither) EqualityFact(e, false, l, r, true) else null
         }
     }
 
@@ -121,10 +186,18 @@ internal class EqualityReasoning(
         val l = termOf(c.left) ?: return null
         val r = termOf(c.right) ?: return null
         if (kindOfTerm(l) != kindOfTerm(r)) return null
+        // Every record term is a node or an absent record, so the comparison is exact whichever way the comparison is written.
+        if (kindOfTerm(l) == TermKind.RECORD) return true
         val left = isPresent(c.left)
         val right = isPresent(c.right)
         if (negated) return left && right
         return if (c.op == CompareOp.EQ) left || right else l is Literal || r is Literal || (left && right)
+    }
+
+    /** Whether the condition [c], an atom or the negation of an atom, compares two records by identity, so that this reasoning reads the condition exactly. */
+    fun readsIdentity(c: Condition): Boolean {
+        val compare = (if (c is Not) c.inner else c) as? Compare ?: return false
+        return exactness(compare, c is Not) == true && (termOf(compare.left)?.let { kindOfTerm(it) } == TermKind.RECORD)
     }
 
     // ── The answers ─────────────────────────────────────────────────────────
@@ -180,7 +253,9 @@ internal class EqualityReasoning(
      * has a literal or has only a few possible words. A disequality counts only when it is hard, or when [soft] is true.
      * The second part of the answer is null when the search for words gave up.
      */
-    private fun analyse(given: List<EqualityFact>, soft: Boolean): Pair<Conflict?, Found?> {
+    private fun analyse(all: List<EqualityFact>, soft: Boolean): Pair<Conflict?, Found?> {
+        val (identities, given) = all.partition { kindOfTerm(it.left) == TermKind.RECORD }
+        recordConflict(identities)?.let { return it to null }
         val parent = HashMap<Value, Value>()
         fun find(t: Value): Value { var x = t; while (true) x = parent[x] ?: return x }
         val adjacent = HashMap<Value, MutableList<Pair<Value, EqualityFact>>>()
@@ -285,6 +360,67 @@ internal class EqualityReasoning(
         return null to Found(words, representative)
     }
 
+    /**
+     * Joins the records of the equalities into classes, and looks for a clash. Every absent record joins the class of the value `none`,
+     * and the records of one class are one record, so the class cannot hold both a node and an absent record.
+     */
+    private fun recordConflict(given: List<EqualityFact>): Conflict? {
+        if (given.isEmpty()) return null
+        val none = Literal("none", "none")
+        val parent = HashMap<Value, Value>()
+        fun find(t: Value): Value { var x = t; while (true) x = parent[x] ?: return x }
+        val adjacent = HashMap<Value, MutableList<Pair<Value, EqualityFact?>>>()
+        fun join(a: Value, c: Value, fact: EqualityFact?) {
+            adjacent.getOrPut(a) { ArrayList() }.add(c to fact)
+            adjacent.getOrPut(c) { ArrayList() }.add(a to fact)
+            val x = find(a)
+            val y = find(c)
+            if (x != y) parent[y] = x
+        }
+        val terms = LinkedHashSet<Value>()
+        for (f in given) {
+            terms += f.left; terms += f.right
+            if (f.equal) join(f.left, f.right, f)
+        }
+        for (t in terms) if (t is Field) join(t, none, null)
+
+        /** The equalities that join two terms of one class, along a shortest chain. */
+        fun path(from: Value, to: Value): List<EqualityFact> {
+            val before = HashMap<Value, Pair<Value, EqualityFact?>?>()
+            before[from] = null
+            val queue = ArrayDeque(listOf(from))
+            while (queue.isNotEmpty()) {
+                val x = queue.removeFirst()
+                if (x == to) break
+                for ((y, f) in adjacent[x].orEmpty()) if (y !in before) { before[y] = x to f; queue.addLast(y) }
+            }
+            val chain = ArrayList<EqualityFact>()
+            var at: Value = to
+            while (true) { val step = before[at] ?: break; step.second?.let { chain += it }; at = step.first }
+            return chain.reversed()
+        }
+
+        val classes = LinkedHashMap<Value, MutableList<Value>>()
+        for (t in terms) classes.getOrPut(find(t)) { ArrayList() }.add(t)
+        for (members in classes.values) {
+            val nodes = members.filterIsInstance<RecordValue>()
+            val absent = members.firstOrNull { it is Field }
+            if (absent != null && nodes.isNotEmpty()) return Conflict.PresentAndAbsent(path(nodes.first(), absent), nodes.first(), absent)
+            val first = nodes.firstOrNull() ?: continue
+            nodes.firstOrNull { !b.sameIdentity(shapeOf(first), shapeOf(it)) }?.let { other ->
+                return Conflict.Shapes(path(first, other), first, other)
+            }
+        }
+        for (f in given) {
+            if (f.equal || find(f.left) != find(f.right)) continue
+            if (f.left is Field && f.right is Field) return Conflict.BothAbsent(listOf(f), f.left, f.right)
+            return Conflict.Same(path(f.left, f.right) + f, f.left, f.right)
+        }
+        return null
+    }
+
+    private fun shapeOf(node: Value): String = ((node as RecordValue).record as Placeholder).shape
+
     // ── Explaining a clash ──────────────────────────────────────────────────
 
     private fun sentence(c: Conflict): String {
@@ -293,6 +429,9 @@ internal class EqualityReasoning(
             is Conflict.Literals -> "the comparisons would make ${b.say(c.a)} and ${b.say(c.b)} the same value, and they are different values"
             is Conflict.Same -> "the equalities make ${b.say(c.a)} and ${b.say(c.b)} the same value, and a != needs its two sides to differ"
             is Conflict.NotAWord -> "${b.say(c.literal)} is not one of the words of the type of the field (${c.words.joinToString(", ") { "\"$it\"" }})"
+            is Conflict.PresentAndAbsent -> "${b.say(c.record)} is a record, and ${b.say(c.absent)} is absent because the optional link on the way is absent, so the two cannot be the same record"
+            is Conflict.Shapes -> "${b.say(c.a)} and ${b.say(c.b)} would be the same record, but they are records of different shapes"
+            is Conflict.BothAbsent -> "${b.say(c.a)} and ${b.say(c.b)} are both absent, and two absent values are equal, so a != cannot hold between them"
             is Conflict.TooFewWords ->
                 if (c.boolean) "the values that must differ from each other are more than the two values that a boolean has"
                 else "the values that must differ from each other are more than the ${c.words.size} words of the type (${c.words.joinToString(", ") { "\"$it\"" }})"

@@ -12,11 +12,11 @@ The refinement map of the spec was built three times: with prohibitions off, wit
 | questions | 533 | 594 | 594 |
 | questions that hit the node limit | 0 | 0 | 0 |
 | questions the tableau could not tell | 0 | 0 | 0 |
-| time in ms | 101 | 579 | 923 |
+| time in ms | 100 | 425 | 938 |
 
-Of the pairs that change, 8 gain a proof and 3 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
+Of the pairs that change, 8 gain a proof and 2 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
 
-Pairs that change classification: 3 pairs from off to between, 12 pairs from between to all, 15 pairs from off to all.
+Pairs that change classification: 3 pairs from off to between, 11 pairs from between to all, 14 pairs from off to all.
 
 ## Empty refinements and base shapes
 
@@ -26,7 +26,6 @@ No refinement or base shape is empty under any setting.
 
 | base | A | B | off | between | all | effect | prohibitions | what changed |
 |---|---|---|---|---|---|---|---|---|
-| Staff | LicensedPharmacist | LicenceExpiringSoon | B is always an A, strictly | B is always an A, strictly | B is always an A, possibly the same records | certainty lost |  | all: LicensedPharmacist and LicenceExpiringSoon together, now not settled: no clash found, but the tableau did not reason about: (a LicenceRenewal of this.actor).email != this.email; (a LicenceRenewal of this.actor).identityId != this.identityId; this.email != (a LicenceRenewal of this.actor).email; this.identityId != (a LicenceRenewal of this....<br>all: LicensedPharmacist outside LicenceExpiringSoon, now not settled: no clash found, but the tableau did not reason about: (a LicenceRenewal of this.actor).email != this.email; (a LicenceRenewal of this.actor).identityId != this.identityId; this.email != (a LicenceRenewal of this.actor).email; this.identityId != (a LicenceRenewal of this.... |
 | Prescription | Exhausted | FilledPrescription | partly overlap | A is always a B, strictly | A is always a B, strictly | proof gained | 14 | between: Exhausted outside FilledPrescription, now proven impossible: this.refillsAuthorized >= 0 (from the prohibition 14: never (Prescription where refillsAuthorized < 0)), this.refillsRemaining <= 0 (from part 1, through the definition of Exhausted), and at most 0 of #1 Fill related... |
 | Prescription | Exhausted | InteractionConflict | partly overlap | not settled | not settled | certainty lost |  | between: Exhausted and InteractionConflict together, now not settled: no clash found, but the tableau did not reason about: this.refillsRemaining |
 | Prescription | Exhausted | Cleared | partly overlap | not settled | not settled | certainty lost |  | between: Exhausted outside Cleared, now not settled: no clash found, but the tableau did not reason about: this.refillsRemaining |

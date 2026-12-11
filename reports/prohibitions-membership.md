@@ -12,7 +12,7 @@ The refinement map of the spec was built three times: with prohibitions off, wit
 | questions | 186 | 187 | 187 |
 | questions that hit the node limit | 0 | 0 | 0 |
 | questions the tableau could not tell | 0 | 0 | 0 |
-| time in ms | 32 | 25 | 28 |
+| time in ms | 34 | 29 | 30 |
 
 Of the pairs that change, 6 gain a proof and 0 lose certainty: a pair "loses certainty" when a prohibition adds a fact that the tableau does not reason about exactly, so that an answer that was shown possible is now only "no clash found".
 
@@ -31,7 +31,7 @@ Pairs that change classification: 6 pairs from off to between, 0 pairs from betw
 | Member | SelfReferral | Delinquent | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | between: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
 | Member | SelfReferral | DeepDelinquent | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | between: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
 | Member | SelfReferral | ChronicDelinquent | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | between: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
-| Member | SelfReferral | MemberWithDisputedCharge | not settled | involves an empty refinement | involves an empty refinement | proof gained | 1 | between: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
+| Member | SelfReferral | MemberWithDisputedCharge | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | between: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
 | Member | SelfReferral | LateEscalatedMember | partly overlap | involves an empty refinement | involves an empty refinement | proof gained | 1 | between: SelfReferral is empty, because this must be a SelfReferral (from part 1), and must not be one (from the prohibition 1: never SelfReferral). |
 
 ## Prohibitions not used

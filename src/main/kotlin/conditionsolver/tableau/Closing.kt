@@ -167,13 +167,7 @@ internal class Closer(
      */
     fun nextStep(b: Branch): ClosingStep? {
         if (b.hasUnmaterializedPresence()) return ClosingStep.Materialize
-        for ((_, e) in b.entries()) {
-            val c = e.cond as? Compare ?: continue
-            if (c.op != CompareOp.EQ) continue
-            val x = ((c.left as? RecordValue)?.record as? Placeholder) ?: continue
-            val y = ((c.right as? RecordValue)?.record as? Placeholder) ?: continue
-            if (x.id != y.id) return ClosingStep.Merge(x.id, y.id)
-        }
+        for ((_, e) in b.entries()) sameRecordNodes(e.cond)?.let { (x, y) -> return ClosingStep.Merge(x.id, y.id) }
         if (b.hasLooseOrder()) return ClosingStep.Order
         for (coll in readCollections(b)) {
             val resolved = b.resolveSource(coll, create = false) ?: continue

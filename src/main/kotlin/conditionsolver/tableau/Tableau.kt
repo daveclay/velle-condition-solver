@@ -384,12 +384,7 @@ private class Search(
                 }
             }
             // Two records that an equality says are one record are made one node, which lets every fact about either record meet the other.
-            val same = b.entries().firstNotNullOfOrNull { (_, e) ->
-                val c = e.cond as? Compare
-                val x = ((c?.left as? RecordValue)?.record as? Placeholder)
-                val y = ((c?.right as? RecordValue)?.record as? Placeholder)
-                if (c != null && c.op == CompareOp.EQ && x != null && y != null && x.id != y.id) x to y else null
-            }
+            val same = b.entries().firstNotNullOfOrNull { (_, e) -> sameRecordNodes(e.cond) }
             if (same != null) {
                 when (val step = tryStep(b) { c -> c.merge(same.first.id, same.second.id) }) {
                     is Done -> { b = step.branch; continue }
@@ -766,6 +761,8 @@ private class Search(
         c is Compare && c.op == CompareOp.EQ && c.left == c.right -> false
         // A part whose meaning the resolver could not read says nothing exact, however the part looks (a bare refinement name, or a test of a boolean).
         unresolved.reasonIn(c) != null -> true
+        // Two records compared by identity are a node or an absent record each, which the equality reasoning reads exactly.
+        values.equalities.readsIdentity(c) -> false
         mentionsRecordField(c) -> true
         else -> {
             val atom = if (c is Not) c.inner else c

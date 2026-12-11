@@ -1,10 +1,10 @@
 # Refinement map: loyalty
 
-The map took 3 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 7 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
 ## Purchase
 
-Purchase has 2 refinements. 1 pair is not settled.
+Purchase has 2 refinements. 1 pair partly overlaps.
 
 ### Hierarchy
 
@@ -15,7 +15,7 @@ Purchase has 2 refinements. 1 pair is not settled.
 
 | A | B | relationship | evidence |
 |---|---|---|---|
-| QualifiedPurchase | VipPurchase | Not settled: whether QualifiedPurchase and VipPurchase can overlap is not settled; whether QualifiedPurchase is always a VipPurchase is not settled; whether VipPurchase is always a QualifiedPurchase is not settled; whether a record can be in neither is not settled. | Not settled, QualifiedPurchase and VipPurchase together: no clash found, but the tableau did not reason about: not this.member.referrer == this.member<br>Not settled, QualifiedPurchase outside VipPurchase: no clash found, but the tableau did not reason about: not this.member.referrer == this.member<br>Not settled, VipPurchase outside QualifiedPurchase: no clash found, but the tableau did not reason about: not this.member.referrer == this.member<br>Not settled, outside both: no clash found, but the tableau did not reason about: not this.member.referrer == this.member |
+| QualifiedPurchase | VipPurchase | QualifiedPurchase and VipPurchase partly overlap. | Shown possible, QualifiedPurchase and VipPurchase together: a checked example of 2 records (Purchase, Member)<br>Shown possible, QualifiedPurchase outside VipPurchase: a checked example of 2 records (Purchase, Member)<br>Shown possible, VipPurchase outside QualifiedPurchase: a checked example of 2 records (Purchase, Member)<br>Shown possible, outside both: a checked example of 2 records (Purchase, Member)<br>Example, QualifiedPurchase and VipPurchase together: #0 Purchase (this): amount=100, member=#1; #1 Member (this.member): name="text 1", tier="gold", referrer=none |
 
 ### Diagram
 
