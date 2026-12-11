@@ -195,6 +195,9 @@ class Refusals(private val conditions: Conditions) {
     private val movement = ProhibitionMovement(model, writes)
     private val checker = RefusalChecker(conditions)
     private val settled = Tableau(conditions, prohibitionUse = ProhibitionUse.ALL)
+    private val arriving by lazy {
+        ArrivingRecord(conditions, writes, movement, ::firesOnCommit) { rule -> conditions.rules.map { it.name }.filter { it != rule && rule in cascadeOf(it) }.toSet() }
+    }
     private val betweenCommits = Tableau(conditions, prohibitionUse = ProhibitionUse.BETWEEN_COMMITS)
 
     /** A constraint that the tableau can read: [expanded] is the forbidden configuration, written about a record of [base]. */
@@ -850,8 +853,9 @@ class Refusals(private val conditions: Conditions) {
         checking: Checking? = null,
     ): RefusalFinding {
         val reach = checking?.reach.orEmpty()
+        val arrival = arriving.facts(ctx.name, ctx.triggerParts + post + reach)
         val verdict = try {
-            ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + post + reach)
+            askArriving(ctx, ctx.triggerParts + post + reach, arrival, trusted = false)
         } catch (e: RuntimeException) {
             return RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL, "The tableau stopped with an error: ${e.message}.", readState = ctx.readState)
         }
@@ -868,7 +872,7 @@ class Refusals(private val conditions: Conditions) {
                     return RefusalFinding(ctx.name, label, write, RefusalKind.REFUSED_AT_END, "The rule can leave a state that the constraint refuses.", witness = verdict.sketch.toString(), readState = ctx.readState)
                 }
                 val complement = try {
-                    ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + normalize(Not(and(post))) + reach)
+                    askArriving(ctx, ctx.triggerParts + normalize(Not(and(post))) + reach, arrival, trusted = true)
                 } catch (e: RuntimeException) {
                     Verdict.CouldNotTell("the tableau stopped with an error: ${e.message}")
                 }
@@ -903,8 +907,8 @@ class Refusals(private val conditions: Conditions) {
                     } ?: (null to null)
                     withWaiting(ctx, finding.copy(
                         witnessExample = example,
-                        witnessCheck = checkExample(ctx, verdict.sketch, checking, succeeds = false, input = input),
-                        complementCheck = (complement as? Verdict.Possible)?.let { checkExample(ctx, it.sketch, checking, succeeds = true, input = null) },
+                        witnessCheck = checkExample(ctx, verdict.sketch, checking, succeeds = false, input = input, arrival = arrival),
+                        complementCheck = (complement as? Verdict.Possible)?.let { checkExample(ctx, it.sketch, checking, succeeds = true, input = null, arrival = arrival) },
                         runReport = runReport, runCheck = runCheck, complementRunReport = complementReport, complementRunCheck = complementRun,
                     ), movers())
                 }
@@ -912,11 +916,23 @@ class Refusals(private val conditions: Conditions) {
         }
     }
 
+    /**
+     * Asks the tableau whether one record of the subject of the rule can meet [parts], together with the fact that an arriving record is new ([arrival], see
+     * [ArrivingRecord]). The fact is a true statement about the state that the rule reads, so a question that asks "can the end state be allowed" may rely on the fact
+     * ([trusted]). A question that asks "can the end state be forbidden" may not rely on the fact when the fact makes the question impossible: a record that an earlier
+     * sibling created is not modelled by the fact, and could make the forbidden state possible. Such a question falls back to the question without the fact.
+     */
+    private fun askArriving(ctx: RuleContext, parts: List<Condition>, arrival: ArrivalFacts, trusted: Boolean): Verdict {
+        if (arrival.isEmpty) return ctx.tableau.canAllHold(ctx.subject!!, parts)
+        val verdict = ctx.tableau.canAllHold(ctx.subject!!, parts + arrival.conditions)
+        return if (!trusted && verdict is Verdict.Contradictory) ctx.tableau.canAllHold(ctx.subject!!, parts) else verdict
+    }
+
     /** Runs the independent check of [sketch], the example of a question that the tableau called possible. */
-    private fun checkExample(ctx: RuleContext, sketch: Sketch, checking: Checking, succeeds: Boolean, input: Condition?): CheckOutcome {
+    private fun checkExample(ctx: RuleContext, sketch: Sketch, checking: Checking, succeeds: Boolean, input: Condition?, arrival: ArrivalFacts): CheckOutcome {
         val example = sketch.example ?: sketch.unchecked?.example
             ?: return CheckOutcome.unchecked(sketch.unchecked?.why ?: "the tableau built no example for this answer")
-        val plan = CheckPlan(ctx.tableau.prohibitionSet, ctx.triggerParts, checking.writes, checking.goal, input)
+        val plan = CheckPlan(ctx.tableau.prohibitionSet, ctx.triggerParts, checking.writes, checking.goal, input, arrival.links)
         val outcome = try {
             checker.check(example, plan, succeeds)
         } catch (e: RuntimeException) {
@@ -1193,15 +1209,16 @@ class Refusals(private val conditions: Conditions) {
         val endWith = normalize(ChangedFields(t, v0).condition(ChangedFields(t, vq).condition(forbidden)))
         val planned = assigns0.map { PlannedWrite.Assign(ctx.value(splitTarget(it.item).first), splitTarget(it.item).second, ctx.value(it.item.value)) }
         val reach = Checking(Goal.Forbidden(c.base, c.expanded), planned).reach
-        fun ask(parts: List<Condition>): Verdict = try {
-            ctx.tableau.canAllHold(ctx.subject!!, ctx.triggerParts + parts + reach)
+        fun ask(parts: List<Condition>, trusted: Boolean): Verdict = try {
+            val all = ctx.triggerParts + parts + reach
+            askArriving(ctx, all, arriving.facts(ctx.name, all), trusted)
         } catch (e: RuntimeException) {
             Verdict.CouldNotTell("the tableau stopped with an error: ${e.message}")
         }
         val text0 = assigns0.joinToString("; ") { "${Printer.expr(it.item.target)} = ${Printer.expr(it.item.value)}" }
         val write = "the assignment $text0, and the consequence $q"
         fun path(words: String, on: Condition, endsForbidden: Condition) =
-            PathAnswer(words, ask(listOf(on, endsForbidden))) { ask(listOf(on, normalize(Not(endsForbidden)))) }
+            PathAnswer(words, ask(listOf(on, endsForbidden), trusted = false)) { ask(listOf(on, normalize(Not(endsForbidden))), trusted = true) }
         val paths = listOf(
             path("$q does not fire for the written record", normalize(Not(fires)), endWithout),
             path("$q fires for the written record", fires, endWith),

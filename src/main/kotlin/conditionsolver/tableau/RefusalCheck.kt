@@ -20,6 +20,7 @@ import velle.VType
  *    record that it did not already hold for (for a witness that some firing succeeds). For a deletion, some record still points at the
  *    deleted record, or no record does.
  * 5. For a case that the report sorts by what the author expected, the example meets the input condition that the report prints.
+ * 6. When the subject is the arriving record, no stored record points at the subject through a link that only an inline part or a later rule can fill.
  */
 
 /** A write of a rule body, with the values still written about the subject of the rule. The values are worked out in the state before the write. */
@@ -53,6 +54,8 @@ internal class CheckPlan(
     val goal: Goal,
     /** The condition that the report prints for the refused inputs, or null when the report prints none. */
     val inputCondition: Condition?,
+    /** The links that no stored record may use to point at the subject, because the subject is the arriving record (see [ArrivingRecord]). */
+    val arrival: List<ArrivalLink> = emptyList(),
 )
 
 /** One place where the evaluator said no, or could not say. [step] is 0 when the example itself is missing. */
@@ -99,6 +102,7 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
         }
         run(1) { facts(example, plan.facts) }
         run(2) { trigger(example, plan.trigger) }
+        run(6) { arrival(example, plan.arrival) }
         var after: Example? = null
         var deleted: Int? = null
         try {
@@ -143,6 +147,14 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
             }
         }
         unknown?.let { throw it }
+        return null
+    }
+
+    private fun arrival(example: Example, links: List<ArrivalLink>): String? {
+        for (link in links) {
+            val holder = example.records.firstOrNull { it.id != 0 && sameShape(it.shape, link.shape) && it.links[link.field] == 0 } ?: continue
+            return "record #${holder.id} (${holder.shape}) points through ${link.field} at the subject, record #0, which is the arriving record and so is new"
+        }
         return null
     }
 
