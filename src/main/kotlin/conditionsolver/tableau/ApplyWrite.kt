@@ -19,13 +19,16 @@ sealed interface Write {
 }
 
 object ApplyWrite {
-    /** The id that the first created record gets is one more than the highest id of [example]. */
-    fun apply(example: Example, writes: List<Write>): Example {
+    /**
+     * The id that the first created record gets is one more than the highest id of [example], or [firstFreshId] when that is higher. A caller
+     * that removes records between two calls passes [firstFreshId], so that a new record never takes the id of a record that was removed.
+     */
+    fun apply(example: Example, writes: List<Write>, firstFreshId: Int = 0): Example {
         var records = example.records
         for (write in writes) {
             records = when (write) {
                 is Write.Assign -> records.map { if (it.id == write.record) assigned(it, write) else it }
-                is Write.Create -> records + created(records.maxOfOrNull { it.id }?.plus(1) ?: 0, write)
+                is Write.Create -> records + created(maxOf(records.maxOfOrNull { it.id }?.plus(1) ?: 0, firstFreshId), write)
                 is Write.Delete -> records.filter { it.id != write.record }
             }
         }

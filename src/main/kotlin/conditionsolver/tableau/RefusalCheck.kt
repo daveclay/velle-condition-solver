@@ -81,7 +81,7 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
     private val evaluator = Evaluator(conditions, reading)
 
     /** Raised when a step cannot be decided, with the sentence that says why. */
-    private class Undecided(why: String) : RuntimeException(why, null, false, false)
+    internal class Undecided(why: String) : RuntimeException(why, null, false, false)
 
     /**
      * Runs the five steps on [example], the state before the write. With [succeeds] false, the example claims that the rule leaves a refused
@@ -151,20 +151,24 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
 
     // ── Step 3: the writes, worked out in the state before the write ────────
 
-    private fun valueOf(example: Example, value: Value, what: String): ExValue? {
-        val v = evaluator.valueOf(example, 0, value)
+    private fun valueOf(example: Example, value: Value, what: String, subject: Int = 0): ExValue? {
+        val v = evaluator.valueOf(example, subject, value)
         if (v == null && evaluator.why != null) throw Undecided("$what: ${evaluator.why}")
         return v
     }
 
-    private fun recordOf(example: Example, value: Value, what: String): Int =
-        (valueOf(example, value, what) as? ExRecordRef)?.id ?: throw Undecided("$what is absent or is not a record in the example")
+    private fun recordOf(example: Example, value: Value, what: String, subject: Int = 0): Int =
+        (valueOf(example, value, what, subject) as? ExRecordRef)?.id ?: throw Undecided("$what is absent or is not a record in the example")
 
-    private fun resolve(example: Example, planned: List<PlannedWrite>): List<Write> = planned.map { w ->
+    /**
+     * Works out every planned write in [example], the state before the write. The values are read about the record [subject], which is the record
+     * that the rule fires for (the checks of a refusal use the record with the id 0). Raises [Undecided] when a value cannot be worked out.
+     */
+    internal fun resolve(example: Example, planned: List<PlannedWrite>, subject: Int = 0): List<Write> = planned.map { w ->
         when (w) {
-            is PlannedWrite.Assign -> Write.Assign(recordOf(example, w.target, "the record that the rule writes"), w.field, valueOf(example, w.value, "the value written to ${w.field}"))
-            is PlannedWrite.Delete -> Write.Delete(recordOf(example, w.target, "the record that the rule deletes"))
-            is PlannedWrite.Create -> Write.Create(w.shape, createdValues(example, w))
+            is PlannedWrite.Assign -> Write.Assign(recordOf(example, w.target, "the record that the rule writes", subject), w.field, valueOf(example, w.value, "the value written to ${w.field}", subject))
+            is PlannedWrite.Delete -> Write.Delete(recordOf(example, w.target, "the record that the rule deletes", subject))
+            is PlannedWrite.Create -> Write.Create(w.shape, createdValues(example, w, subject))
         }
     }
 
@@ -173,7 +177,7 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
      * set at creation as `now`, the default of a field that has one, and an absent optional field. A field with none of these stays unset, and the evaluator
      * then refuses to read the field.
      */
-    private fun createdValues(example: Example, w: PlannedWrite.Create): Map<String, ExValue?> {
+    private fun createdValues(example: Example, w: PlannedWrite.Create, subject: Int): Map<String, ExValue?> {
         val out = linkedMapOf<String, ExValue?>()
         val members = runCatching { model.membersOf(w.shape) }.getOrNull() ?: throw Undecided("the shape ${w.shape} has no members to fill")
         for (info in members.values) {
@@ -182,11 +186,11 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
             val given = w.values[info.name]
             val declared = model.shapes[info.owner]?.members?.filterIsInstance<StoredProp>()?.firstOrNull { it.name == info.name }
             when {
-                info.name in w.values -> out[info.name] = valueOf(example, given!!, "the value of ${info.name} in the creation")
+                info.name in w.values -> out[info.name] = valueOf(example, given!!, "the value of ${info.name} in the creation", subject)
                 info.timestamp -> out[info.name] = example.now ?: throw Undecided("the example holds no reading of now for the timestamp ${info.name}")
                 declared?.initially != null -> {
                     val v = conditions.writtenValue(declared.initially!!, w.shape)
-                    val computed = runCatching { valueOf(example, v, "the default of ${info.name}") }.getOrNull()
+                    val computed = runCatching { valueOf(example, v, "the default of ${info.name}", subject) }.getOrNull()
                     if (computed != null) out[info.name] = computed
                 }
                 info.type is VType.Optional -> out[info.name] = null

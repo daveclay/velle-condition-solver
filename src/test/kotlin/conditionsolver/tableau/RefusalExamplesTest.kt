@@ -62,7 +62,7 @@ class RefusalExamplesTest {
     @Test
     fun `every example in the folder loads and is covered by a test above`() {
         val names = File("examples").listFiles { f -> f.extension == "velle" }!!.map { it.nameWithoutExtension }.sorted()
-        assertEquals(listOf("loan-request", "parts-order", "seat-claim", "studio-reservation"), names)
+        assertEquals(listOf("deposit-restores-service", "invoice-settle", "invoice-settle-narrowed", "loan-request", "parts-order", "seat-claim", "studio-reservation"), names)
     }
 
     @Test
