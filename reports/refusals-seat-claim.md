@@ -7,7 +7,6 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | answer | questions |
 |---|---|
 | error | 0 |
-| every firing rolls back unless repaired | 0 |
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 1 |
@@ -22,10 +21,6 @@ The tableau took 1 ms.
 None.
 
 ## Scheduled rules: a firing can end in a forbidden state
-
-None.
-
-## Every firing rolls back unless repaired
 
 None.
 

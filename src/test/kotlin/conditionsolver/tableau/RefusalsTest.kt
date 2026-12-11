@@ -12,7 +12,7 @@ class RefusalsTest {
     /** Every spec in this file also serves as a check of the examples: the evaluator must never disagree with an example that a finding keeps. */
     private fun findings(spec: String, readHeld: Boolean = true): List<RefusalFinding> {
         val found = Refusals(Conditions(Model(Parser.parse(spec.trimIndent())), readHeld)).run("test").findings
-        for (f in found) for (check in listOfNotNull(f.witnessCheck, f.complementCheck)) {
+        for (f in found) for (check in listOfNotNull(f.witnessCheck, f.complementCheck, f.runCheck, f.complementRunCheck)) {
             assertTrue(check.disagreements.isEmpty(), "${f.rule} against ${f.constraint}: ${check.disagreements}")
         }
         return found
@@ -100,10 +100,10 @@ class RefusalsTest {
         )
     }
 
-    // ── (d) A rule that the first rule sets off repairs the state ───────────────────────────────────────
+    // ── (d) A rule that the first rule sets off changes the state back ──────────────────────────────────
 
     @Test
-    fun `a rule whose every firing is refused and that a later rule can repair is listed apart from errors`() {
+    fun `a rule whose every firing is refused is safe when a consequence always changes the state back`() {
         val f = only(
             """
             transient act Reserve { slot: integer }
@@ -113,14 +113,15 @@ class RefusalsTest {
             shape Negative = Hold where slot < 0
             rule Clamp when Negative { slot = 0 }
             """,
-            "MakeHold", RefusalKind.UNLESS_REPAIRED,
+            "MakeHold", RefusalKind.COULD_NOT_TELL,
         )
-        assertEquals(listOf("Clamp"), f.repairedBy)
+        // The first version follows a consequence only for the record that the rule writes, and Clamp fires for a record that MakeHold creates.
+        assertTrue("Clamp" in f.reason && "cut" in f.reason, f.reason)
     }
 
     @Test
-    fun `a rule that a later rule can repair but that can also succeed is only refused at the end for some inputs`() {
-        val f = only(
+    fun `a rule that a later rule can change back but that can also succeed is only refused at the end for some inputs, or could not be told`() {
+        val all = findings(
             """
             transient act Reserve { slot: integer }
             shape Hold { slot: integer }
@@ -129,9 +130,9 @@ class RefusalsTest {
             shape Negative = Hold where slot < 0
             rule Clamp when Negative { slot = 0 }
             """,
-            "MakeHold", RefusalKind.REFUSED_AT_END,
-        )
-        assertTrue(f.repairedBy.isEmpty())
+        ).filter { it.rule == "MakeHold" }
+        assertEquals(1, all.size)
+        assertTrue(all.single().kind in setOf(RefusalKind.COULD_NOT_TELL, RefusalKind.REFUSED_AT_END), all.single().toString())
     }
 
     // ── Every firing is refused: the spec contradicts itself ────────────────────────────────────────────

@@ -43,6 +43,13 @@ sealed interface TransactionStart {
     data class Scheduled(val rule: String, val record: Int) : TransactionStart
 
     /**
+     * A firing in the middle of a transaction: the rule [rule] fires for the record [record] of the state, in which the condition of the rule holds, and
+     * the run follows the firing and its consequences. The state is the state that the rule reads, which need not be a settled state, so the run checks
+     * only that the condition of the rule holds for the record. Siblings that other firings of the same transaction would run later are not part of the run.
+     */
+    data class Direct(val rule: String, val record: Int) : TransactionStart
+
+    /**
      * An arriving act: [records] holds the act and the parts that arrive with the act, all with ids that the books do not use. The records land together
      * in the commit of the arrival. The door (the refusals over the act, and the constraints that no rule moves) is not part of the run.
      */
@@ -156,7 +163,8 @@ class TransactionRun(
 
         fun go(start: TransactionStart): TransactionResult = try {
             when (start) {
-                is TransactionStart.Scheduled -> scheduled(start)
+                is TransactionStart.Scheduled -> startWith(start.rule, start.record, "a tick re-checks only entry rules, so a firing of")
+                is TransactionStart.Direct -> startWith(start.rule, start.record, "a firing of")
                 is TransactionStart.Arrival -> arrival(start)
             }
             settle()
@@ -170,16 +178,16 @@ class TransactionRun(
 
         // ── The two ways to start ───────────────────────────────────────────
 
-        private fun scheduled(start: TransactionStart.Scheduled) {
-            val rule = conditions.rules.firstOrNull { it.name == start.rule } ?: throw Cannot("the spec has no rule named ${start.rule}")
+        private fun startWith(ruleName: String, record: Int, why: String) {
+            val rule = conditions.rules.firstOrNull { it.name == ruleName } ?: throw Cannot("the spec has no rule named $ruleName")
             if (rule.decl.trigger.exit) {
-                throw Cannot("the rule ${rule.name} fires for records that leave a state, and a tick re-checks only entry rules, so a firing of ${rule.name} cannot start from the books alone")
+                throw Cannot("the rule ${rule.name} fires for records that leave a state, and $why ${rule.name} cannot start from one state alone")
             }
-            if (state.record(start.record) == null) throw Cannot("the books have no record #${start.record}")
-            if (!member(state, start.record, rule)) {
-                throw Cannot("the rule ${rule.name} does not fire for record #${start.record}, because the condition of the rule does not hold for the record on the books")
+            if (state.record(record) == null) throw Cannot("the books have no record #$record")
+            if (!member(state, record, rule)) {
+                throw Cannot("the rule ${rule.name} does not fire for record #$record, because the condition of the rule does not hold for the record in the state")
             }
-            fire(rule, start.record, depth = 1, inherited = emptySet())
+            fire(rule, record, depth = 1, inherited = emptySet())
         }
 
         private fun arrival(start: TransactionStart.Arrival) {

@@ -7,7 +7,6 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | answer | questions |
 |---|---|
 | error | 0 |
-| every firing rolls back unless repaired | 0 |
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 1 |
 | inputs refused at transaction end: depend on the books | 0 |
@@ -22,10 +21,6 @@ The tableau took 0 ms.
 None.
 
 ## Scheduled rules: a firing can end in a forbidden state
-
-None.
-
-## Every firing rolls back unless repaired
 
 None.
 
@@ -54,6 +49,8 @@ For each case below, no refusal of the act reads the values that the refused con
 
   Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
 
+  Confirmed by the concrete run: the transaction settles with the constraint broken.
+
   An example of an input that sets off the rule and is not refused at the end (the state before the write, with the act and the records that the rule reads):
 
   ```
@@ -61,6 +58,8 @@ For each case below, no refusal of the act reads the values that the refused con
   ```
 
   Checked by the evaluator: the example meets every prohibition that the question used as a fact and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
+
+  Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
 ## Inputs refused when the transaction ends because of the books
 

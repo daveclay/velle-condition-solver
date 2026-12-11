@@ -7,13 +7,12 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | answer | questions |
 |---|---|
 | error | 0 |
-| every firing rolls back unless repaired | 0 |
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
-| inputs refused at transaction end: depend on the books | 1 |
+| inputs refused at transaction end: depend on the books | 0 |
 | rule can never fire | 0 |
 | could not tell | 0 |
-| safe | 1 |
+| safe | 2 |
 
 The tableau took 0 ms.
 
@@ -22,10 +21,6 @@ The tableau took 0 ms.
 None.
 
 ## Scheduled rules: a firing can end in a forbidden state
-
-None.
-
-## Every firing rolls back unless repaired
 
 None.
 
@@ -39,7 +34,7 @@ None.
 
 ## Inputs refused when the transaction ends because of the books
 
-1 case is not listed, because the refusal depends on the books and the door cannot decide the answer from the input alone. Run the command with `--all-inputs` to list the case.
+None.
 
 ## Could not tell
 
@@ -55,6 +50,7 @@ For each pair below, the tableau showed that the written state never meets the f
 
 | rule | constraint | write | state read |
 |---|---|---|---|
+| ApplyPayment | 1: never (Invoice where (paid >= total) and (not settled)) | the assignment invoice.paid = invoice.paid + amount, and the consequence Settle | all |
 | Settle | 1: never (Invoice where (paid >= total) and (not settled)) | the assignment settled = true | between |
 
 ## Advisory: constraints that the rules already guarantee

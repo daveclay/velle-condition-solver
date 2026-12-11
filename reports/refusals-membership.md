@@ -7,25 +7,20 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | answer | questions |
 |---|---|
 | error | 0 |
-| every firing rolls back unless repaired | 0 |
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 0 |
 | rule can never fire | 0 |
-| could not tell | 2 |
-| safe | 4 |
+| could not tell | 4 |
+| safe | 2 |
 
-The tableau took 31 ms.
+The tableau took 14 ms.
 
 ## Errors
 
 None.
 
 ## Scheduled rules: a firing can end in a forbidden state
-
-None.
-
-## Every firing rolls back unless repaired
 
 None.
 
@@ -45,10 +40,14 @@ None.
 
 For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
 
+- **AdmitMember**, through the writes of the rule and of its consequences, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
+  The rule sets off OpenDelinquencyEpisode, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: the rule CloseDelinquencyEpisode, which the cascade of AdmitMember also holds, can set off OpenDelinquencyEpisode at a later commit.
 - **ApplyDeposit**, through the writes of the rule and of its consequences, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
   The rule sets off OpenDelinquencyEpisode, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: the rule CloseDelinquencyEpisode, which the cascade of ApplyDeposit also holds, can set off OpenDelinquencyEpisode at a later commit.
 - **ApplyCharge**, through the writes of the rule and of its consequences, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
   The rule sets off OpenDelinquencyEpisode, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: the rule CloseDelinquencyEpisode, which the cascade of ApplyCharge also holds, can set off OpenDelinquencyEpisode at a later commit.
+- **CloseDelinquencyEpisode**, through the writes of the rule and of its consequences, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
+  The rule sets off OpenDelinquencyEpisode, which moves what the constraint reads, so the end state depends on the consequences. The path is cut here, because the first version follows only one consequence that fires for the record that the rule writes: the rule OpenDelinquencyEpisode can set itself off again.
 
 ## Rules that can never fire
 
@@ -61,9 +60,7 @@ For each pair below, the tableau showed that the written state never meets the f
 | rule | constraint | write | state read |
 |---|---|---|---|
 | AdmitMember | 1: never SelfReferral | the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy } | all |
-| AdmitMember | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy } | all |
 | OpenDelinquencyEpisode | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a DelinquencyFlag record from { member: this, flaggedOn: today } | between |
-| CloseDelinquencyEpisode | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | creating DelinquencyResolution records | between |
 
 ## Advisory: constraints that the rules already guarantee
 
