@@ -2,6 +2,10 @@
 
 A place to investigate ideas on Velle's Model, kept apart from the Velle repository.
 
+The project is meant to become part of Velle. If this way of checking specs works better than Velle's
+current validation, and tells spec authors more, the checks here will be integrated into Velle. Until
+that decision, the project stays apart from Velle's current validation code and does not borrow from it.
+
 The project reuses Velle's own parser and Model. The Gradle build includes the Velle checkout at
 `../velle` as a build of its own, so Gradle compiles Velle's `:compiler` module from that checkout
 and puts the module on this project's classpath. A change on Velle's `main` is picked up at the next
