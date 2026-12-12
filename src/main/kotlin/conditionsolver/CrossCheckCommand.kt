@@ -71,7 +71,8 @@ fun crossCheckRefusals(specPath: String?) {
     val runReasons = java.util.TreeMap<String, Int>()
     for (spec in refusalSpecs(specPath)) {
         val result = try {
-            Refusals(Conditions(loadModel(spec), readHeld = true)).run(spec.nameWithoutExtension)
+            // The cross-check compares the tableau with the evaluator, so the witness rule stays off and every finding keeps the kind that the tableau gave.
+            Refusals(Conditions(loadModel(spec), readHeld = true), witness = null).run(spec.nameWithoutExtension)
         } catch (e: Exception) {
             println("${spec.nameWithoutExtension}: did not load")
             continue

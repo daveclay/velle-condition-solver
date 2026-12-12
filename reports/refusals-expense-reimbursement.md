@@ -14,14 +14,24 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 7 ms.
+The tableau took 4 ms. The witness searches added 8 ms (at most 8 steps and 10 seconds for each search).
+
+The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
 ## Errors
 
-For each rule below, every firing ends its transaction in a state that a constraint refuses, on every path through the consequences that the tableau followed, and no rule that may still be waiting to run in the same transaction moves what the constraint reads, so the rule can never succeed.
+For each rule below, every firing ends its transaction in a state that a constraint refuses, on every path through the consequences that the tableau followed, and no rule that may still be waiting to run in the same transaction moves what the constraint reads, so the rule can never succeed. Each error also has a witness: a sequence of transactions from empty books that reaches a firing of the rule, so the error is not a state that no act can produce.
 
 - **Approve**, through the creation of a Approval record from { claim: this }, and the consequence Reimburse, against 1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))).
   On every one of the 2 paths through the consequences, the transaction ends in a state that the constraint refuses, so the rule can never succeed and the spec contradicts itself whatever the input. The path that the example takes: Approve fires for the record that the rule is about; Reimburse fires for the record that the rule is about; Reimburse does not fire for the record that the rule is about. The rules that the tree followed are Reimburse.
+
+  Witness: a sequence of 1 transaction from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (8 ms):
+
+  ```
+  1. act Claim #0 {employee="text 1", amount=0}
+  The last step settles with the constraint broken:
+    1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))): broken by #0
+  ```
 
   A state that the tableau found (the state before the write, with the act and the records that the rule reads):
 
@@ -47,6 +57,14 @@ For each rule below, every firing ends its transaction in a state that a constra
   ```
 - **Reimburse**, through the creation of a Reimbursement record from { claim: this }, against 1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))).
   Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
+
+  Witness: a sequence of 1 transaction from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (0 ms):
+
+  ```
+  1. act Claim #0 {employee="text 1", amount=0}
+  The last step settles with the constraint broken:
+    1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))): broken by #0
+  ```
 
   A state that the tableau found (the state before the write, with the act and the records that the rule reads):
 

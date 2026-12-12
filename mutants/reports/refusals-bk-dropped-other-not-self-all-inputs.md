@@ -6,22 +6,32 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 
 | answer | questions |
 |---|---|
-| error | 2 |
+| error | 1 |
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 0 |
 | rule can never fire | 0 |
-| could not tell | 0 |
+| could not tell | 1 |
 | safe | 1 |
 
-The tableau took 99 ms.
+The tableau took 83 ms. The witness searches added 3545 ms (at most 8 steps and 10 seconds for each search).
+
+The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. 1 finding was turned into "could not tell" in this way, and is listed under "Could not tell".
 
 ## Errors
 
-For each rule below, every firing ends its transaction in a state that a constraint refuses, on every path through the consequences that the tableau followed, and no rule that may still be waiting to run in the same transaction moves what the constraint reads, so the rule can never succeed.
+For each rule below, every firing ends its transaction in a state that a constraint refuses, on every path through the consequences that the tableau followed, and no rule that may still be waiting to run in the same transaction moves what the constraint reads, so the rule can never succeed. Each error also has a witness: a sequence of transactions from empty books that reaches a firing of the rule, so the error is not a state that no act can produce.
 
 - **Book**, through the creation of a Booking record from { slot: slot, bookedFor: bookedFor }, against 1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot)).
   Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
+
+  Witness: a sequence of 1 transaction from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (7 ms):
+
+  ```
+  1. act BookNow #0 {slot=2024-10-04T00:00, bookedFor="text 1"}
+  The last step settles with the constraint broken:
+    1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot)): broken by #1
+  ```
 
   A state that the tableau found (the state before the write, with the act and the records that the rule reads):
 
@@ -45,35 +55,6 @@ For each rule below, every firing ends its transaction in a state that a constra
   broken constraints:
     1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot)): broken by #1
   ```
-- **ApplyCancel**, through the creation of a Cancellation record from { booking: booking }, against 3: booking: one Booking unique.
-  Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
-
-  A state that the tableau found (the state before the write, with the act and the records that the rule reads):
-
-  ```
-  #0 Cancel (this): booking=#1
-  #1 Booking (this.booking): slot=2024-10-04T00:00, bookedFor="text 1", bookedOn=2024-10-04T00:00
-  #2 Cancellation (a Cancellation of this.booking): cancelledOn=2024-10-04T00:00, booking=#1
-  ```
-
-  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds.
-
-  Confirmed by the concrete run: the transaction settles with the constraint broken.
-
-  The concrete run of the whole transaction on this example:
-
-  ```
-  settled
-  firings:
-    ApplyCancel for #0 (Cancel)
-  settled state:
-    #0 Cancel (this): booking=#1
-    #1 Booking (this.booking): slot=2024-10-04T00:00, bookedFor="text 1", bookedOn=2024-10-04T00:00
-    #2 Cancellation (a Cancellation of this.booking): cancelledOn=2024-10-04T00:00, booking=#1
-    #3 Cancellation (created by the rule): cancelledOn=2024-10-04T12:00, booking=#1
-  broken constraints:
-    3: booking: one Booking unique: broken by #2, #3
-  ```
 
 ## Scheduled rules: a firing can end in a forbidden state
 
@@ -93,7 +74,24 @@ None.
 
 ## Could not tell
 
-None.
+For each rule below, the checker could not decide, and the reason says what stopped the checker. A rule that the tableau suspected of an error, and for which the witness search found no witness, is listed here with the reason that stopped the search.
+
+- **ApplyCancel**, through the creation of a Cancellation record from { booking: booking }, against 3: booking: one Booking unique. The tableau suspected an error, and the witness search found no witness.
+  The tableau suspects an error: every firing of the rule ends its transaction in a state that the constraint forbids. The checker reports an error only when the witness search finds a witness, which is a sequence of transactions from empty books that reaches such a firing, and the search found none (the search stopped at the limit of 20000 states, having expanded 20000 states). The books of the example may be a state that no act and no rule can produce, so the spec is allowed. The tableau's own account follows. Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
+
+  A state that the tableau found (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 Cancel (this): booking=#1
+  #1 Booking (this.booking): slot=2024-10-04T00:00, bookedFor="text 1", bookedOn=2024-10-04T00:00
+  #2 Cancellation (a Cancellation of this.booking): cancelledOn=2024-10-04T00:00, booking=#1
+  ```
+
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds.
+
+  Confirmed by the concrete run: the transaction settles with the constraint broken.
+
+  The witness search ran for 3538 ms and expanded 20000 states. It stopped at the limit of 20000 states.
 
 ## Rules that can never fire
 

@@ -16,9 +16,10 @@ import velle.VType
  * which the start of the finding ends forbidden, with every step run by `TransactionRun` and the independent `Evaluator`, and never by the tableau.
  *
  * A step is one of three kinds:
- * - an act that arrives, with its fields and the parts that arrive with it;
+ * - an act that arrives, with its fields and the parts that arrive with it, and the actor when the act names one (a record of the books, see `isMemberOfRefinement` and `Bootstrap`);
  * - a tick of a schedule, in which every rule that names the schedule fires for every current member of its condition, each firing as a transaction of its own;
- * - a seed, which puts a record of a shape that no act and no rule creates into the books (a record from outside Velle).
+ * - a seed, which puts a record of a shape that no act and no rule creates into the books (a record from outside Velle), or the first actor of a shape that only
+ *   actors of the same shape can create.
  *
  * The rules of the world that the search follows:
  * - At the door, an act that a prohibition over requests refuses is turned away and changes nothing. `TransactionRun` does not check the door, so the search does.
@@ -85,6 +86,23 @@ sealed interface WitnessResult {
     ) : WitnessResult {
         /** The number of transactions-as-steps, counting the final one. */
         val length get() = steps.size + 1
+
+        /**
+         * The witness as a short, numbered list for a report: every step with the rules that the step set off, then the last step that starts the finding, and the
+         * constraints that the settled end of the last step breaks.
+         */
+        fun proofLines(): List<String> {
+            val lines = mutableListOf<String>()
+            steps.forEachIndexed { i, s -> lines += "${i + 1}. ${s.text}" }
+            lines += "${steps.size + 1}. ${finalStep}"
+            val run = finalRun.lines()
+            val broken = run.indexOfFirst { it.trim() == "broken constraints:" }
+            if (broken >= 0) {
+                lines += "The last step settles with the constraint broken:"
+                run.drop(broken + 1).forEach { lines += "  ${it.trim()}" }
+            }
+            return lines
+        }
     }
 
     /** No witness was found. [bound] names what stopped the search, and [unknown] counts the branches that ended as unknown, by reason. */
@@ -210,6 +228,76 @@ class WitnessSearch(private val conditions: Conditions, private val bounds: Witn
         Reach(shapes, fields)
     }
 
+
+    // ── Actors ──────────────────────────────────────────────────────────────
+
+    /**
+     * Whether the record [record] belongs to the refinement [name], which is the shape after `by` in the header of an act. The answer is null when [name] is not a
+     * refinement (a plain shape or a static union gates nothing beyond its type) or the evaluator cannot decide.
+     *
+     * The Reference (section 22, "The actor"): "a missing actor, or one of the wrong base shape, is a type-level refusal, and one outside the named refinement is
+     * the requirement's refusal". The search therefore offers only records of the right base shape, and prefers records inside the named refinement. The
+     * requirement itself (`Act requires actor to be Role`) is a prohibition over requests that the door check of the search reads like any other.
+     */
+    private fun isMemberOfRefinement(books: Example, record: ExampleRecord, name: String): Boolean? {
+        if (name !in model.refinements || model.isStaticUnion(name)) return null
+        val refinement = conditions.refinements.firstOrNull { it.name == name } ?: return null
+        return evaluator.holds(books, record.id, conditions.expanded(refinement.condition))
+    }
+
+    /**
+     * A shape of actors that no act can create without an actor of the same shape. In pharmacy, the act HireStaff creates the Staff records and is gated by `by
+     * Administrator`, so the first Administrator cannot come from the spec. [gates] names the shapes and refinements after `by` of the gated acts that create
+     * the shape.
+     *
+     * The Reference (section 22, "The actor") settles where such a record comes from: "Bootstrapping is not the language's problem: the first administrator of a
+     * system whose hiring act is gated on an administrator is seeded by the engineer outside the trust boundary, as a migration or fixture row is --
+     * `VelleSystem.seed` is the in-memory form, no door, no rule, no prohibition". The search seeds a record of such a shape only when the books hold no record
+     * inside any of the gates yet, and only a record inside a gate, so that every later actor is hired by the acts of the spec. A shape that some tick, or some
+     * act without a gate on the actor, can create is not a bootstrap shape, because the spec reaches such a record without help.
+     */
+    private class Bootstrap(val shape: String, val gates: Set<String>)
+
+    private val bootstraps: List<Bootstrap> by lazy {
+        val candidates = linkedSetOf<String>()
+        for (act in acts) model.actorOf(act)?.let { a -> candidates += model.basesOf(a.shape).filter { it in model.shapes && it !in model.exposed } }
+        // The shapes that a tick reaches without any act: rules that name a schedule, and the rules that the created shapes set off.
+        val free = linkedSetOf<String>()
+        run {
+            var grew = true
+            var rounds = 0
+            val fired = mutableSetOf<String>()
+            while (grew && rounds++ < 8) {
+                grew = false
+                for (rule in conditions.rules) {
+                    if (rule.name in fired) continue
+                    val byTick = rule.decl.triggers.any { it != "commit" }
+                    val byFree = rule.bases.any { b -> free.any { sameShape(it, b) } }
+                    if (!byTick && !byFree) continue
+                    fired += rule.name
+                    grew = true
+                    for (c in ruleCreates[rule.name].orEmpty()) { free += c; free += model.basesOf(c) }
+                }
+            }
+        }
+        candidates.mapNotNull { shape ->
+            if (shape !in createdByRules || free.any { sameShape(it, shape) }) return@mapNotNull null
+            val gates = linkedSetOf<String>()
+            for (act in acts) {
+                val reached = reachOf(act).shapes + model.closureShapes(act)
+                if (reached.none { sameShape(it, shape) }) continue
+                val actor = model.actorOf(act)
+                if (actor == null || model.basesOf(actor.shape).none { sameShape(it, shape) }) return@mapNotNull null
+                gates += actor.shape
+            }
+            if (gates.isEmpty()) null else Bootstrap(shape, gates)
+        }
+    }
+
+    /** Whether [record] is inside one of the gates of [bootstrap]: a record of a gate that is a plain shape or a union counts as inside. */
+    private fun insideGate(books: Example, record: ExampleRecord, bootstrap: Bootstrap): Boolean =
+        bootstrap.gates.any { g -> isMemberOfRefinement(books, record, g) != false && (sameShape(record.shape, g) || model.typeAccepts(g, record.shape)) }
+
     // ── The guide ───────────────────────────────────────────────────────────
 
     /** The records of the example that the books should come to hold, and the record that the finding starts from (excluded when the start is an act that arrives). */
@@ -314,7 +402,6 @@ class WitnessSearch(private val conditions: Conditions, private val bounds: Witn
             if (info.inverse != null || info.type is VType.Coll || info.type is VType.CollS || info.type == VType.Id) continue
             if (info.derived != null && !info.captured) continue
             if (info.timestamp) continue
-            if (info.actor) { why += "the act $shape has an actor, which the search cannot supply"; unbuildable.putIfAbsent(shape, "the act $shape has an actor, which the search cannot supply"); return null }
             if (!info.stored && info.derived == null) continue
             if (info.name in pending) continue
             val optional = info.type is VType.Optional
@@ -323,11 +410,16 @@ class WitnessSearch(private val conditions: Conditions, private val bounds: Witn
             val linkShape = inner.instanceShape()
             if (linkShape != null) {
                 val guideTarget = guide?.records?.firstOrNull { sameShape(it.shape, shape) && it.links.containsKey(info.name) }?.links?.get(info.name)?.let { id -> guide.records.firstOrNull { it.id == id } }
-                val targets = books.records.filter { sameShape(it.shape, linkShape) || model.typeAccepts(linkShape, it.shape) }
+                var targets = books.records.filter { sameShape(it.shape, linkShape) || model.typeAccepts(linkShape, it.shape) }
+                // The actor of an act: the books hold the people who may commit the act, and the act names one of them (see `actorCandidates`).
+                if (info.actor) targets = targets.filter { isMemberOfRefinement(books, it, linkShape) != false }
                     .sortedWith(compareByDescending<ExampleRecord> { t -> if (guideTarget != null && sameShape(t.shape, guideTarget.shape)) guideTarget.values.count { (k, v) -> t.values[k] == v } else 0 }.thenByDescending { it.id })
-                for (t in targets.take(3)) choices += Choice(link = t.id, isLink = true)
+                for (t in targets.take(if (info.actor) 4 else 3)) choices += Choice(link = t.id, isLink = true)
                 if (optional) choices += Choice(link = null, isLink = true)
-                if (choices.isEmpty()) { why += "no record of $linkShape exists for the field ${info.name} of $shape"; return null }
+                if (choices.isEmpty()) {
+                    why += if (info.actor) "no record in the books can commit the act $shape as ${info.name} (a $linkShape)" else "no record of $linkShape exists for the field ${info.name} of $shape"
+                    return null
+                }
             } else {
                 val initial = declared[info.name]?.initially?.let { init ->
                     runCatching {
@@ -440,13 +532,17 @@ class WitnessSearch(private val conditions: Conditions, private val bounds: Witn
 
     private fun capFor(limit: Int) = if (limit >= 16) 5 else 3
 
-    private fun seedMoves(shape: String, books: Example, guide: Guide?, limit: Int, why: MutableList<String>): List<SeedMove> {
+    private fun seedMoves(shape: String, books: Example, guide: Guide?, limit: Int, why: MutableList<String>, keep: (ExampleRecord) -> Boolean = ANY): List<SeedMove> {
         val fields = fieldChoices(shape, books, guide, capFor(limit), why) ?: return emptyList()
-        return combinations(fields, limit).map { picked ->
+        // A bootstrap seed is filtered after the fields are chosen, so the search looks at more combinations than it keeps.
+        val pool = if (keep === ANY) limit else limit * 12
+        return combinations(fields, pool).map { picked ->
             val rec = recordOf(freshId(books), shape, "a seeded $shape", fields, picked, books)
             SeedMove(rec, "seed ${describe(rec)}")
-        }
+        }.filter { keep(it.record) }.take(limit)
     }
+
+    private val ANY: (ExampleRecord) -> Boolean = { true }
 
     private fun tickMoves(schedule: String, books: Example, guide: Guide?): List<TickMove> {
         val (now, today) = clockOf(books)
@@ -696,6 +792,11 @@ class WitnessSearch(private val conditions: Conditions, private val bounds: Witn
         for (shape in seedShapes.sortedByDescending { s -> missing.count { sameShape(it.shape, s) } }) {
             val wanted = missing.any { sameShape(it.shape, shape) }
             moves += seedMoves(shape, books, guide, if (wanted || guide == null) 8 else 2, why)
+        }
+        // The first actor of a shape that only actors of the same shape can create comes from outside the spec (see `Bootstrap`).
+        for (b in bootstraps) {
+            if (books.records.any { insideGate(books, it, b) }) continue
+            moves += seedMoves(b.shape, books, guide, 4, why) { r -> insideGate(Example(books.records + r, books.now, books.today, books.showClock), r, b) }
         }
         for (schedule in schedules) moves += tickMoves(schedule, books, guide)
         return moves

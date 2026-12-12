@@ -179,7 +179,9 @@ class ScheduledRulesTest {
     }
 
     @Test
-    fun `an error whose concrete run reaches the depth bound is marked as not confirmed, and is not hidden`() {
+    fun `an error whose concrete run reaches the depth bound is not confirmed, so the witness rule makes it could not tell, and the finding is not hidden`() {
+        // The tableau suspects a scheduled error, but every run of the firing is cut short at the depth bound (TurnOn and TurnOff set each other off), so the witness
+        // search cannot reach a settled end either. Without a witness the finding is "could not tell", and the finding still names the suspicion and keeps the example.
         val f = only(
             """
             shape Account { balance: integer
@@ -196,9 +198,11 @@ class ScheduledRulesTest {
             rule TurnOff when IsOn { lit = false }
             rule TurnOn when IsOff { lit = true }
             """,
-            "Fee", RefusalKind.SCHEDULED_ERROR,
+            "Fee", RefusalKind.COULD_NOT_TELL,
         )
+        assertEquals(RefusalKind.SCHEDULED_ERROR, f.suspected)
         assertEquals(CheckOutcome.Status.UNCHECKED, f.runCheck?.status, f.runCheck?.let { "${it.disagreements} ${it.unchecked}" })
         assertTrue("cut short" in f.runReport!!, f.runReport)
+        assertTrue("witness" in f.reason, f.reason)
     }
 }

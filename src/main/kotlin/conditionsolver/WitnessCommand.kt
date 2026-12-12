@@ -39,7 +39,7 @@ fun findWitnesses(path: String?, seconds: Long, maxSteps: Int) {
     for (spec in witnessSpecs(path)) {
         val conditions = try { Conditions(loadModel(spec), readHeld = true) } catch (e: Exception) { println("${spec.path}: did not load"); continue }
         val name = spec.nameWithoutExtension
-        val result = try { Refusals(conditions).run(name) } catch (e: Exception) { println("$name: the checker stopped: ${e.message}"); continue }
+        val result = try { Refusals(conditions, witness = null).run(name) } catch (e: Exception) { println("$name: the checker stopped: ${e.message}"); continue }
         val search = WitnessSearch(conditions, WitnessBounds(maxSteps = maxSteps, millis = seconds * 1000))
         for (f in result.findings) {
             if (f.kind != RefusalKind.ERROR && f.kind != RefusalKind.SCHEDULED_ERROR && f.kind != RefusalKind.REFUSED_AT_END) continue

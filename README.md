@@ -512,6 +512,18 @@ the report sorts such inputs by what the author probably expected (see "Which re
 `reports/refusals-index.md`. The run over every example reads the Velle examples and the `examples/` folder of this project. With the flag `--all-inputs`, the files get the suffix
 `-all-inputs`, so that the default reports stay as they are.
 
+**The witness rule.** A false alarm is worse than "not checked", so an error must be certain. The tableau reasons about books that meet the shapes and the prohibitions and nothing more, and
+such books may be a state that no act and no rule can produce. After the tableau has answered, the checker therefore runs the witness search (`tableau/WitnessSearch.kt`) for every finding of the kind error or scheduled error.
+The search looks for a witness: a sequence of transactions that starts from empty books and that concrete runs (`TransactionRun` and the independent evaluator, never the tableau) carry to a state from which the start of the finding
+ends forbidden. A finding that has a witness stays an error, and the report shows the witness as the proof. A finding without a witness becomes "could not tell", and the reason names what stopped the search (the limit on steps, time, or states, or the reason that the
+search could not run), so an author sees that the checker suspected an error and could not confirm it. For an error, the proof of the tableau that every firing ends forbidden stays the basis, and the witness adds the certainty that a firing can happen. Inputs that are refused
+at the end keep their kind, and when the search finds a witness for one, the report shows the witness (for the inputs that the report lists). The search spends at most 8 steps and 10 seconds on each finding, and the flags `--witness-steps N` and `--witness-seconds N` change the limits. The report
+names the total time that the searches added for the spec, and `--no-witness` turns the rule off and gives the answers of the tableau alone. `--refusals --witness [path]` prints the raw search result for every finding, with no report. `--refusals --cross-check` runs without the witness rule, because the cross-check compares the tableau with the evaluator.
+
+An act that names an actor (`act HireStaff by Administrator`, `by Staff as filledBy`) carries the actor as a field that holds a record of the named shape. The search picks the record from the books, offers only records inside the named refinement, and checks the requirement of the
+header at the door like any other refusal. The actors must be reachable: the acts and rules of the spec create them. A record is seeded from outside the spec only where the Reference allows it: a shape that no act and no rule creates, and the first actor of a shape that only an actor of the same shape can create (the first administrator of a system whose hiring act is gated on an administrator,
+"seeded by the engineer outside the trust boundary", Reference section 22, "The actor"). The measurements are in `notes/witness-measurement.md`.
+
 The code is `tableau/Refusals.kt`. Each question has two parts, both written about the record that the rule is about: the trigger of the rule
 holds, and the state that the rule writes meets the forbidden configuration of the constraint. When that question is possible, a second question
 asks the complement: the trigger holds, with the same facts, and the written state is outside the forbidden configuration (for a deletion, no record still points

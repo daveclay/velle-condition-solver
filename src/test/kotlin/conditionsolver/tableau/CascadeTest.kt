@@ -118,7 +118,16 @@ class CascadeTest {
 
     @Test
     fun `a rule behind after commit with no schedule is an error even when another rule could change the state back`() {
-        val f = only(active + "rule Fee when Active after commit { balance = -1 }", "Fee", RefusalKind.ERROR)
+        // The witness rule needs a firing that some act can bring about, so the spec has an act that makes an account active. The act sets Reset off inside its
+        // transaction, and Fee runs afterwards in a transaction of its own, which Reset cannot repair.
+        val f = only(
+            active + """
+            transient act Open { account: one Account }
+            rule Activate when Open { account.active = true }
+            rule Fee when Active after commit { balance = -1 }
+            """,
+            "Fee", RefusalKind.ERROR,
+        )
         assertEquals(CheckOutcome.Status.AGREED, f.runCheck?.status, f.runCheck?.let { "${it.disagreements} ${it.unchecked}" })
     }
 

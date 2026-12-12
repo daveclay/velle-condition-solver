@@ -14,7 +14,9 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 3 |
 | safe | 3 |
 
-The tableau took 596 ms.
+The tableau took 547 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
+
+The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
 ## Errors
 
@@ -38,7 +40,7 @@ None.
 
 ## Could not tell
 
-For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
+For each rule below, the checker could not decide, and the reason says what stopped the checker. A rule that the tableau suspected of an error, and for which the witness search found no witness, is listed here with the reason that stopped the search.
 
 - **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequences that the tree follows, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
   On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at. On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member, the tableau stopped: more than 300 branches were tried.

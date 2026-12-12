@@ -14,7 +14,9 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 1 |
 
-The tableau took 34 ms.
+The tableau took 94 ms. The witness searches added 23 ms (at most 8 steps and 10 seconds for each search).
+
+The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
 ## Errors
 
@@ -59,6 +61,15 @@ Each input described below is refused when the transaction ends, by the named co
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
+
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (14 ms):
+
+  ```
+  1. act BookNow #0 {slot=1970-01-01T00:00, bookedFor="text 1"} (Book for #0)
+  2. act BookNow #2 {slot=1970-01-01T00:00, bookedFor="text 1"}
+  The last step settles with the constraint broken:
+    1: never (StandingBooking where exists (StandingBooking as other where (other.slot == this.slot) and (not (other == this)))): broken by #1, #3
+  ```
 - **ApplyCancel**, through the creation of a Cancellation record from { booking: booking }, against 3: booking: one Booking unique.
   An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
 
@@ -84,6 +95,16 @@ Each input described below is refused when the transaction ends, by the named co
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
+
+  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (9 ms):
+
+  ```
+  1. act BookNow #0 {slot=2024-08-25T12:00, bookedFor="a"} (Book for #0)
+  2. act Cancel #2 {booking=#1} (ApplyCancel for #2)
+  3. act Cancel #4 {booking=#1}
+  The last step settles with the constraint broken:
+    3: booking: one Booking unique: broken by #3, #5
+  ```
 
 ## Could not tell
 

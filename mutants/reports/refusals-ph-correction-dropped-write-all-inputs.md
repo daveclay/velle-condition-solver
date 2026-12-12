@@ -14,7 +14,9 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 2 |
 | safe | 5 |
 
-The tableau took 1343 ms.
+The tableau took 1343 ms. The witness searches added 20678 ms (at most 8 steps and 10 seconds for each search).
+
+The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
 ## Errors
 
@@ -60,6 +62,15 @@ Each input described below is refused when the transaction ends, by the named co
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
+
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (23 ms):
+
+  ```
+  1. seed Staff #0 {name="text 4", email="text 2", identityId="text 5", role="admin"} (the seed breaks no constraint)
+  2. act HireStaff #1 {name="text 1", email="text 2", identityId="text 3", role="pharmacist", actor=#0}
+  The last step settles with the constraint broken:
+    39: email: text unique: broken by #0, #2
+  ```
 - **RecordHire**, through the creation of a Staff record from { name: name, email: email, identityId: identityId, role: role }, against 40: identityId: text unique.
   An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
 
@@ -84,6 +95,15 @@ Each input described below is refused when the transaction ends, by the named co
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
+
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (9 ms):
+
+  ```
+  1. seed Staff #0 {name="text 4", email="text 5", identityId="text 3", role="admin"} (the seed breaks no constraint)
+  2. act HireStaff #1 {name="text 1", email="text 2", identityId="text 3", role="pharmacist", actor=#0}
+  The last step settles with the constraint broken:
+    40: identityId: text unique: broken by #0, #2
+  ```
 - **RecordFill**, through the creation of a Fill record from { prescription: prescription, lot: lot, quantity: quantity, fillNumber: fillNumber, filledBy: filledBy, unitPrice: lot.drug.unitPrice }, against 23: Fill requires fillNumber == count(prescription.fills where fillNumber <= this.fillNumber).
   An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
 
@@ -122,6 +142,21 @@ Each input described below is refused when the transaction ends, by the named co
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Not confirmed by the concrete run: the run cannot go on: the rule RefuseFill reads if prescription is Expired then "prescription expired" else if prescription is Discontinued then "prescription discontinued" else if prescription is Exhausted then "no refills remaining" else if prescription is not Cleared then "unresolved allergy or interaction conflict" else "lot ${lot.lotNumber} holds ${lot.onHand}, fewer than the ${quantity} asked for", which is not resolved: expression form not handled as a value.
+
+  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (644 ms):
+
+  ```
+  1. act Drug #0 {name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
+  2. act Patient #1 {name="text 10", birthDate=2024-10-04, phone="text 11", plan=none} (no rule fires)
+  3. act StockLot #2 {lotNumber="text 3", expiresOn=1970-01-01, received=1, drug=#0, purchaseOrder=none} (no rule fires)
+  4. seed Staff #3 {name="text 4", email="text 5", identityId="text 6", role="admin"} (the seed breaks no constraint)
+  5. act Prescriber #4 {name="pharmacist", deaNumber="pharmacist", fax="pharmacist"} (no rule fires)
+  6. act PrescriberOrder #5 {writtenOn=1970-01-01, enteredBy=#3, prescriber=#4, patient=#1} with Prescription #6 {quantity=1, daysSupply=1, refillsAuthorized=0, directions="text 2", drug=#0, order=#5} (no rule fires)
+  7. act HireStaff #7 {name="pharmacist", email="pharmacist", identityId="pharmacist", role="pharmacist", actor=#3} (RecordHire for #7)
+  8. act FillPrescription #9 {requestKey="text 1", quantity=1, fillNumber=0, filledBy=#8, prescription=#6, lot=#2}
+  The last step settles with the constraint broken:
+    23: Fill requires fillNumber == count(prescription.fills where fillNumber <= this.fillNumber): broken by #10
+  ```
 - **RecordVerification**, through the creation of a Verification record from { fill: fill, pharmacist: actor, outcome: outcome, note: note }, against 42: fill: one Fill unique.
   An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
 
@@ -203,7 +238,7 @@ Each input described below is refused when the transaction ends, by the named co
 
 ## Could not tell
 
-For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
+For each rule below, the checker could not decide, and the reason says what stopped the checker. A rule that the tableau suspected of an error, and for which the witness search found no witness, is listed here with the reason that stopped the search.
 
 - **AdjustCount**, through a write of the rule, against 9: never (StockLot where onHand < 0).
   The constraint sums a collection of StockAdjustment records that the rule adds to.

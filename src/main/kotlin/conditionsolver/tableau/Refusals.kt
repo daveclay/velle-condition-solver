@@ -125,6 +125,13 @@ data class RefusalFinding(
     val complementRunReport: String? = null,
     /** What the concrete run made of the example of [complementWitness]: the run must settle without the constraint newly broken. */
     val complementRunCheck: CheckOutcome? = null,
+    /**
+     * What the witness search made of the finding: for an error or a scheduled error, the sequence of transactions from empty books that proves the error, or the
+     * reason that the search found none; for an input refused at the end, the sequence when one was found. Null when no search ran.
+     */
+    val witnessSearch: WitnessResult? = null,
+    /** For a finding that the witness rule turned into [RefusalKind.COULD_NOT_TELL]: the kind that the tableau gave the finding (an error or a scheduled error). */
+    val suspected: RefusalKind? = null,
 )
 
 /**
@@ -152,6 +159,10 @@ data class SpecRefusals(
     val duplicated: List<DuplicatedRefusal> = emptyList(),
     val notes: List<AdvisoryNote> = emptyList(),
     val bounds: ProvenBounds = ProvenBounds.NONE,
+    /** The time that the witness searches of this spec took, in milliseconds (not part of [millis]). Zero when no search ran. */
+    val witnessMillis: Long = 0,
+    /** The limits of the witness searches, or null when no search ran. */
+    val witnessBounds: WitnessBounds? = null,
 ) {
     fun count(kind: RefusalKind) = findings.count { it.kind == kind }
     fun count(attention: Attention) = findings.count { it.kind == RefusalKind.REFUSED_AT_END && it.attention == attention }
@@ -191,7 +202,16 @@ private class Unsupported(why: String) : RuntimeException(why, null, false, fals
  * Anything else, such as a constraint that reads the written record through a link of another record, a sum over changed members,
  * or a write inside a `for each` block, gives "could not tell" with the reason.
  */
-class Refusals(private val conditions: Conditions) {
+class Refusals(
+    private val conditions: Conditions,
+    /**
+     * The limits of the witness search, or null for a checker that does not search. With the search on, a finding of the kind ERROR or SCHEDULED_ERROR stays an error
+     * only when the search finds a witness, and becomes COULD_NOT_TELL otherwise (see [confirmByWitness]).
+     */
+    private val witness: WitnessBounds? = WitnessBounds(),
+    /** Which findings of the kind REFUSED_AT_END get a search, for the report only. The default is the findings that the default report lists. */
+    private val searchRefused: (RefusalFinding) -> Boolean = { it.attention == Attention.DOOR_GAP || it.attention == Attention.MISSING_DOOR_CHECK },
+) {
     private val model = conditions.model
     private val writes = RuleWrites(model)
     private val movement = ProhibitionMovement(model, writes)
@@ -246,7 +266,58 @@ class Refusals(private val conditions: Conditions) {
         val notes = mutableListOf<AdvisoryNote>()
         findGuaranteed(guaranteed, notes)
         findDuplicated(duplicated, notes)
-        return SpecRefusals(spec, findings, unreadable, (System.nanoTime() - started) / 1_000_000, guaranteed, duplicated, notes, bounds)
+        val tableauMillis = (System.nanoTime() - started) / 1_000_000
+        val confirmed = if (witness == null) Confirmed(findings, 0) else confirmByWitness(findings)
+        return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis, guaranteed, duplicated, notes, bounds, confirmed.millis, witness)
+    }
+
+    private class Confirmed(val list: List<RefusalFinding>, val millis: Long)
+
+    /**
+     * The witness rule. A finding of the kind ERROR or SCHEDULED_ERROR stays an error only when the witness search finds a witness: a sequence of transactions
+     * from empty books, run by [TransactionRun] and the independent evaluator, that reaches a state from which the start of the finding ends forbidden. For an
+     * error, the proof of the tableau (every firing ends forbidden) stays the basis, and the witness adds the certainty that a firing can happen at all. A finding
+     * without a witness becomes COULD_NOT_TELL, and the reason names what stopped the search. A finding of the kind REFUSED_AT_END keeps the kind, and the
+     * search only adds the witness to the report when the search finds one.
+     */
+    private fun confirmByWitness(findings: List<RefusalFinding>): Confirmed {
+        val search = WitnessSearch(conditions, witness!!)
+        var millis = 0L
+        val out = findings.map { f ->
+            val isError = f.kind == RefusalKind.ERROR || f.kind == RefusalKind.SCHEDULED_ERROR
+            if (!isError && !(f.kind == RefusalKind.REFUSED_AT_END && searchRefused(f))) return@map f
+            val scheduled = conditions.model.rules[f.rule]?.triggers?.any { it != "commit" } == true
+            val target = WitnessTarget.forFinding(f.rule, f.constraint, scheduled)
+            val result = try {
+                search.search(target, f.witnessExample, scheduled, f.rule)
+            } catch (e: RuntimeException) {
+                WitnessResult.CannotSearch("the search stopped: ${e.message ?: e.javaClass.simpleName}", 0)
+            }
+            millis += result.millis
+            when {
+                result is WitnessResult.Found -> f.copy(witnessSearch = result)
+                !isError -> f
+                else -> f.copy(
+                    kind = RefusalKind.COULD_NOT_TELL,
+                    suspected = f.kind,
+                    witnessSearch = result,
+                    reason = demotedReason(f, result),
+                )
+            }
+        }
+        return Confirmed(out, millis)
+    }
+
+    private fun demotedReason(f: RefusalFinding, result: WitnessResult): String {
+        val suspicion = if (f.kind == RefusalKind.SCHEDULED_ERROR) "one firing of the rule can end its transaction in a state that the constraint forbids"
+        else "every firing of the rule ends its transaction in a state that the constraint forbids"
+        val stop = when (result) {
+            is WitnessResult.NoWitness -> "the search found none (the search stopped at ${result.bound}, having expanded ${result.states} states)"
+            is WitnessResult.CannotSearch -> "the search could not run (${result.reason})"
+            is WitnessResult.Found -> "a witness was found"
+        }
+        return "The tableau suspects an error: $suspicion. The checker reports an error only when the witness search finds a witness, which is a sequence of transactions from empty books " +
+            "that reaches such a firing, and $stop. The books of the example may be a state that no act and no rule can produce, so the spec is allowed. The tableau's own account follows. ${f.reason}"
     }
 
     // ── The rules ───────────────────────────────────────────────────────────

@@ -4,6 +4,7 @@ import conditionsolver.conditions.Conditions
 import conditionsolver.loadModel
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import velle.Model
@@ -17,7 +18,12 @@ class WitnessSearchTest {
     private fun file(path: String) = Conditions(loadModel(File(path)), readHeld = true)
     private fun inline(spec: String) = Conditions(Model(Parser.parse(spec.trimIndent())))
 
-    private fun findingsOf(conditions: Conditions, name: String) = Refusals(conditions).run(name).findings
+    /** The findings of the tableau alone, as the tableau gave them: the witness rule is off, so that a test can read the example of an error and search for it. */
+    private fun findingsOf(conditions: Conditions, name: String) = Refusals(conditions, witness = null).run(name).findings
+
+    /** The findings with the witness rule on, under limits that keep the tests short. */
+    private fun ruledFindingsOf(conditions: Conditions, name: String) =
+        Refusals(conditions, WitnessBounds(millis = 4_000)).run(name).findings
 
     private fun search(conditions: Conditions, target: WitnessTarget, example: Example?, scheduled: Boolean, millis: Long = 8_000, rule: String? = null) =
         WitnessSearch(conditions, WitnessBounds(maxSteps = 8, millis = millis)).search(target, example, scheduled, rule)
@@ -138,5 +144,112 @@ class WitnessSearchTest {
         val target = WitnessTarget("a gadget goes below zero in a saved state") { _, _, result -> result.broken.isEmpty() && result.state.records.any { it.shape == "Gadget" && (it.values["weight"] as? ExNumber)?.value?.signum() == -1 } }
         val result = search(spec, target, null, scheduled = false, millis = 3_000)
         assertTrue(result !is WitnessResult.Found, result.report())
+    }
+
+    // ── The witness rule ──
+
+    @Test
+    fun `the witness rule - an error with a witness stays an error and carries the witness`() {
+        val findings = ruledFindingsOf(file("mutants/bookings/bk-dropped-other-not-self.velle"), "bk-dropped-other-not-self")
+        val book = findings.single { it.rule == "Book" && it.kind == RefusalKind.ERROR }
+        val found = assertIs<WitnessResult.Found>(book.witnessSearch)
+        assertTrue(found.proofLines().first().contains("act BookNow"), found.proofLines().toString())
+        assertTrue(found.proofLines().any { "broken" in it }, found.proofLines().toString())
+    }
+
+    @Test
+    fun `the witness rule - bk-dropped-other-not-self ApplyCancel is true only vacuously and becomes could not tell`() {
+        // Every booking breaks constraint 1, so Book always rolls back, no booking is ever saved, and no Cancel can name one. The tableau's example (a booking that is
+        // already cancelled) is forbidden, but no sequence of transactions reaches a state like it.
+        val findings = ruledFindingsOf(file("mutants/bookings/bk-dropped-other-not-self.velle"), "bk-dropped-other-not-self")
+        val cancel = findings.single { it.rule == "ApplyCancel" && it.suspected != null }
+        assertEquals(RefusalKind.COULD_NOT_TELL, cancel.kind)
+        assertEquals(RefusalKind.ERROR, cancel.suspected)
+        assertIs<WitnessResult.NoWitness>(cancel.witnessSearch)
+        assertTrue("witness" in cancel.reason && "empty books" in cancel.reason, cancel.reason)
+    }
+
+    @Test
+    fun `the witness rule - mem-open-guard-dropped ApplyCharge, the known false alarm, becomes could not tell`() {
+        val findings = ruledFindingsOf(file("mutants/membership/mem-open-guard-dropped.velle"), "mem-open-guard-dropped")
+        val charge = findings.single { it.rule == "ApplyCharge" && it.suspected != null }
+        assertEquals(RefusalKind.COULD_NOT_TELL, charge.kind)
+        assertEquals(RefusalKind.SCHEDULED_ERROR, charge.suspected)
+        assertTrue(findings.none { it.kind == RefusalKind.SCHEDULED_ERROR || it.kind == RefusalKind.ERROR }, findings.map { "${it.rule} ${it.kind}" }.toString())
+    }
+
+    @Test
+    fun `the witness rule - a real scheduled error keeps the kind`() {
+        val findings = ruledFindingsOf(file("mutants/membership/mem-flag-offbyone.velle"), "mem-flag-offbyone")
+        val charge = findings.single { it.rule == "ApplyCharge" && it.kind == RefusalKind.SCHEDULED_ERROR }
+        assertIs<WitnessResult.Found>(charge.witnessSearch)
+    }
+
+    // ── Actors ──
+
+    private val staffed = """
+        Role is one of "staff", "admin"
+        shape Person { name: text
+                       role: Role }
+        shape Admin = Person where role == "admin"
+        shape Gadget { weight: integer }
+        never (Gadget where weight < 0)
+        transient act Hire by Admin { name: text
+                                      role: Role }
+        rule Record when Hire { Person from { name: name, role: role } }
+        transient act Use by Person { gadget: one Gadget }
+        rule Apply when Use { gadget.weight = gadget.weight - 1 }
+    """
+
+    @Test
+    fun `an actor is a record of the books, the first administrator is seeded, and the others are hired`() {
+        val spec = inline(staffed)
+        val target = WitnessTarget.forFinding("Apply", "1: never (Gadget where weight < 0)", scheduled = false)
+        val found = assertIs<WitnessResult.Found>(search(spec, target, null, scheduled = false))
+        val steps = (found.steps.map { it.text } + found.finalStep)
+        // The only Person that the books can start with is a seeded administrator, and the final act names a person as its actor.
+        assertTrue(steps.any { it.startsWith("seed Person") && "role=\"admin\"" in it }, steps.toString())
+        assertTrue("actor=#" in found.finalStep, found.finalStep)
+    }
+
+    @Test
+    fun `an act that a role gate guards is committed only by a person inside the role`() {
+        // Person has no creator, so the books may seed people of either role, and the gate of Use allows only an administrator to commit the act.
+        val spec = inline(
+            """
+            Role is one of "staff", "admin"
+            shape Person { name: text
+                           role: Role }
+            shape Admin = Person where role == "admin"
+            shape Gadget { weight: integer }
+            never (Gadget where weight < 0)
+            transient act Use by Admin { gadget: one Gadget }
+            rule Apply when Use { gadget.weight = gadget.weight - 1 }
+            """,
+        )
+        val target = WitnessTarget.forFinding("Apply", "1: never (Gadget where weight < 0)", scheduled = false)
+        val found = assertIs<WitnessResult.Found>(search(spec, target, null, scheduled = false))
+        val actor = Regex("actor=#(\\d+)").find(found.finalStep)!!.groupValues[1].toInt()
+        assertEquals(ExText("admin"), found.before.record(actor)!!.values["role"], found.report())
+    }
+
+    @Test
+    fun `a shape that a tick creates is not seeded as an actor`() {
+        // Person records come from a tick, so no seed is allowed: the search must wait for the tick to create the person.
+        val spec = inline(
+            """
+            Role is one of "staff", "admin"
+            shape Person { name: text }
+            shape Gadget { weight: integer }
+            never (Gadget where weight < 0)
+            shape Seed { n: integer }
+            transient act Use by Person { gadget: one Gadget }
+            rule Apply when Use { gadget.weight = gadget.weight - 1 }
+            rule Grow when Seed on Daily { Person from { name: "p" } }
+            """,
+        )
+        val target = WitnessTarget("a person exists") { _, _, result -> result.state.records.any { it.shape == "Person" } }
+        val found = assertIs<WitnessResult.Found>(search(spec, target, null, scheduled = false, millis = 3_000))
+        assertTrue(found.steps.none { it.text.startsWith("seed Person") } && !found.finalStep.startsWith("seed Person"), found.report())
     }
 }

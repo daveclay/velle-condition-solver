@@ -15,7 +15,9 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 4 ms.
+The tableau took 4 ms. The witness searches added 6 ms (at most 8 steps and 10 seconds for each search).
+
+The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
 ## Errors
 
@@ -54,6 +56,16 @@ A rule that names a schedule is fired by a tick with nobody waiting for the answ
   ```
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
+
+  Witness: a sequence of 3 transactions from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (6 ms):
+
+  ```
+  1. act Account #0 {owner="text 1", balance=0, creditLimit=0, autoTopUp=true, topUpAmount=0} (no rule fires)
+  2. act Subscription #1 {price=1, paidThrough=1970-01-01, account=#0} (no rule fires)
+  3. move the clock to 1970-01-01, then tick Nightly: the firing of Renew for #1
+  The last step settles with the constraint broken:
+    1: never (Account where (balance + creditLimit) < 0): broken by #0
+  ```
 
 ## Inputs that the door check leaves to the end of the transaction: a refusal with a gap
 

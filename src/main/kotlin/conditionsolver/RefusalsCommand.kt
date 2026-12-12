@@ -2,7 +2,9 @@ package conditionsolver
 
 import conditionsolver.conditions.Conditions
 import conditionsolver.map.RefusalReport
+import conditionsolver.tableau.Attention
 import conditionsolver.tableau.Refusals
+import conditionsolver.tableau.WitnessBounds
 import conditionsolver.tableau.SpecRefusals
 import java.io.File
 
@@ -23,7 +25,7 @@ internal fun refusalSpecs(specPath: String?): List<File> =
  * By default the report lists only the inputs that the author probably did not see coming. With [allInputs], the report also lists the inputs that are refused at the end
  * because of the books, and the files get the suffix `-all-inputs`, so that the default reports stay as they are.
  */
-fun findRefusals(specPath: String?, allInputs: Boolean = false) {
+fun findRefusals(specPath: String?, allInputs: Boolean = false, witness: WitnessBounds? = WitnessBounds()) {
     val suffix = if (allInputs) "-all-inputs" else ""
     val specs = refusalSpecs(specPath)
     val results = mutableListOf<SpecRefusals>()
@@ -32,7 +34,9 @@ fun findRefusals(specPath: String?, allInputs: Boolean = false) {
     for (spec in specs) {
         val result = try {
             // The condition layer reads `is held` here, because a deletion is refused while a required reference holds the record.
-            Refusals(Conditions(loadModel(spec), readHeld = true)).run(spec.nameWithoutExtension)
+            // Without `--all-inputs` the report lists only the inputs that the door could catch, so only those get a search for the report.
+            Refusals(Conditions(loadModel(spec), readHeld = true), witness) { f -> allInputs || f.attention == Attention.DOOR_GAP || f.attention == Attention.MISSING_DOOR_CHECK }
+                .run(spec.nameWithoutExtension)
         } catch (e: Exception) {
             notLoaded += "${spec.path}: ${e.message?.lineSequence()?.firstOrNull()}"
             continue

@@ -5,6 +5,7 @@ import conditionsolver.tableau.CheckOutcome
 import conditionsolver.tableau.RefusalFinding
 import conditionsolver.tableau.RefusalKind
 import conditionsolver.tableau.SpecRefusals
+import conditionsolver.tableau.WitnessResult
 
 /** Turns the [SpecRefusals] of a spec into Markdown for the reports folder. */
 object RefusalReport {
@@ -15,11 +16,46 @@ object RefusalReport {
             "${r.count(Attention.DOOR_GAP)} door refusals with a gap, ${r.count(Attention.MISSING_DOOR_CHECK)} value checks the door could make, " +
             "${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} other inputs refused at transaction end, ${r.count(RefusalKind.COULD_NOT_TELL)} could not tell, " +
             "${r.count(RefusalKind.NEVER_FIRES)} never fire, ${r.count(RefusalKind.SAFE)} safe, " +
-            "${r.guaranteed.size} guaranteed constraints, ${r.duplicated.size} duplicated refusals, ${r.millis} ms"
+            "${r.guaranteed.size} guaranteed constraints, ${r.duplicated.size} duplicated refusals, ${r.millis} ms" +
+            if (r.witnessBounds == null) "" else ", ${r.witnessMillis} ms of witness search"
+
+    /**
+     * What the witness search says about a finding. A witness is the proof of an error and an addition to an input refused at the end. A finding that the witness rule
+     * turned into "could not tell" shows what the search did, so that the author sees that the checker suspected an error and could not confirm it.
+     */
+    private fun StringBuilder.witnessOf(f: RefusalFinding) {
+        when (val w = f.witnessSearch) {
+            is WitnessResult.Found -> {
+                appendLine()
+                appendLine(
+                    if (f.kind == RefusalKind.REFUSED_AT_END) "  Reachable from empty books: a sequence of ${w.length} ${if (w.length == 1) "transaction" else "transactions"}, each run by the concrete run, ends with an input that the constraint refuses at the end (${w.millis} ms):"
+                    else "  Witness: a sequence of ${w.length} ${if (w.length == 1) "transaction" else "transactions"} from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (${w.millis} ms):",
+                )
+                appendLine()
+                appendLine("  ```")
+                w.proofLines().forEach { appendLine("  $it") }
+                appendLine("  ```")
+            }
+            is WitnessResult.NoWitness -> if (f.suspected != null) {
+                appendLine()
+                appendLine("  The witness search ran for ${w.millis} ms and expanded ${w.states} states. It stopped at ${w.bound}.")
+                if (w.unknown.isNotEmpty()) {
+                    appendLine("  ${w.unknown.values.sum()} branches ended because a transaction could not be run. The most common reasons are:")
+                    w.unknown.entries.sortedByDescending { it.value }.take(3).forEach { appendLine("  - ${it.value} times: ${cell(it.key)}") }
+                }
+            }
+            is WitnessResult.CannotSearch -> if (f.suspected != null) {
+                appendLine()
+                appendLine("  The witness search could not run: ${w.reason}.")
+            }
+            null -> {}
+        }
+    }
 
     private fun StringBuilder.finding(f: RefusalFinding) {
-        appendLine("- **${f.rule}**, through ${f.write}, against ${f.constraint}.")
+        appendLine("- **${f.rule}**, through ${f.write}, against ${f.constraint}." + if (f.suspected != null) " The tableau suspected ${if (f.suspected == RefusalKind.SCHEDULED_ERROR) "a scheduled error" else "an error"}, and the witness search found no witness." else "")
         appendLine("  ${f.reason}")
+        if (f.kind == RefusalKind.ERROR) witnessOf(f)
         if (f.inputCondition != null) {
             appendLine()
             appendLine(
@@ -80,6 +116,7 @@ object RefusalReport {
                 appendLine("  ${runLine(f.complementRunCheck, broken = false)}")
             }
         }
+        if (f.kind != RefusalKind.ERROR) witnessOf(f)
     }
 
     /** A scheduled error: the reason, the path through the consequences, the example, and the concrete run of the whole transaction on the example. */
@@ -104,6 +141,7 @@ object RefusalReport {
         }
         appendLine()
         appendLine("  ${runLine(f.runCheck)}")
+        witnessOf(f)
     }
 
     /** One sentence that says what the concrete run made of the example of a scheduled error. */
@@ -208,9 +246,18 @@ object RefusalReport {
             } else if (k != RefusalKind.SCHEDULED_ERROR || r.count(k) > 0) appendLine("| ${k.word} | ${r.count(k)} |")
         }
         appendLine()
-        appendLine("The tableau took ${r.millis} ms.")
+        appendLine("The tableau took ${r.millis} ms." + if (r.witnessBounds == null) "" else " The witness searches added ${r.witnessMillis} ms (at most ${r.witnessBounds.maxSteps} steps and ${r.witnessBounds.millis / 1000} seconds for each search).")
+        val suspected = r.findings.filter { it.suspected != null }
+        if (r.witnessBounds != null) {
+            appendLine()
+            appendLine(
+                "The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. " +
+                    "The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes \"could not tell\", with the reason that stopped the search. " +
+                    if (suspected.isEmpty()) "No finding of this spec was turned into \"could not tell\" in this way." else "${suspected.size} ${if (suspected.size == 1) "finding was" else "findings were"} turned into \"could not tell\" in this way, and ${if (suspected.size == 1) "is" else "are"} listed under \"Could not tell\".",
+            )
+        }
         for ((kind, title, intro) in listOf<Triple<RefusalKind, String, String>>(
-            Triple(RefusalKind.ERROR, "Errors", "For each rule below, every firing ends its transaction in a state that a constraint refuses, on every path through the consequences that the tableau followed, and no rule that may still be waiting to run in the same transaction moves what the constraint reads, so the rule can never succeed."),
+            Triple(RefusalKind.ERROR, "Errors", "For each rule below, every firing ends its transaction in a state that a constraint refuses, on every path through the consequences that the tableau followed, and no rule that may still be waiting to run in the same transaction moves what the constraint reads, so the rule can never succeed. Each error also has a witness: a sequence of transactions from empty books that reaches a firing of the rule, so the error is not a state that no act can produce."),
             Triple(
                 RefusalKind.SCHEDULED_ERROR, "Scheduled rules: a firing can end in a forbidden state",
                 "A rule that names a schedule is fired by a tick with nobody waiting for the answer, and a refused firing comes back at every tick until someone fixes the record or the spec. " +
@@ -219,7 +266,7 @@ object RefusalReport {
                     "Only the settled end state counts. Each case below has an example from the tableau and a concrete run of the whole transaction on that example, made without the tableau. " +
                     "The books of an example meet the shapes and the prohibitions and nothing more, so an example may hold a state that no act and no rule can produce.",
             ),
-            Triple(RefusalKind.COULD_NOT_TELL, "Could not tell", "For each rule below, the tableau could not decide, and the reason says what stopped the tableau."),
+            Triple(RefusalKind.COULD_NOT_TELL, "Could not tell", "For each rule below, the checker could not decide, and the reason says what stopped the checker. A rule that the tableau suspected of an error, and for which the witness search found no witness, is listed here with the reason that stopped the search."),
             Triple(RefusalKind.NEVER_FIRES, "Rules that can never fire", "For each rule below, the trigger can never hold, so the rule never fires. This is a different finding from an error."),
         )) {
             if (kind == RefusalKind.COULD_NOT_TELL) refusedAtEnd(r, allInputs)
@@ -334,16 +381,18 @@ object RefusalReport {
                 "The column after those counts the other inputs that are refused at the end, which depend on the books and are listed only with `--all-inputs`. " +
                 "\"Could not tell\" means that the written state has a form that the tableau does not follow yet, or that the tableau stopped. " +
                 "\"Never fires\" counts the rules whose trigger can never hold. " +
-                "The last two columns count advisories, which are not errors: a constraint that the rules already guarantee, and a refusal at the door that duplicates a constraint.",
+                "The next two columns count advisories, which are not errors: a constraint that the rules already guarantee, and a refusal at the door that duplicates a constraint. " +
+                "The last two columns give the time of the tableau and the time that the witness searches added. An error or a scheduled error is counted only when a witness search found a sequence of transactions from empty books that reaches the firing, " +
+                "and every other such finding is counted under \"could not tell\".",
         )
         appendLine()
-        appendLine("| spec | errors | scheduled errors | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | ms |")
-        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|")
+        appendLine("| spec | errors | scheduled errors | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | ms | witness ms |")
+        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for (r in results) {
-            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.SCHEDULED_ERROR)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.millis} |")
+            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.SCHEDULED_ERROR)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.millis} | ${r.witnessMillis} |")
         }
         fun total(k: RefusalKind) = results.sumOf { it.count(k) }
-        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.SCHEDULED_ERROR)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.millis }} |")
+        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.SCHEDULED_ERROR)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.millis }} | ${results.sumOf { it.witnessMillis }} |")
         val errors = results.flatMap { r -> r.findings.filter { it.kind == RefusalKind.ERROR }.map { r.spec to it } }
         appendLine()
         appendLine("## Every error (every firing is refused)")

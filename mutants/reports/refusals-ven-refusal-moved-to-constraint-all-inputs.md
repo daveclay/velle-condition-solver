@@ -14,7 +14,9 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 129 ms.
+The tableau took 95 ms. The witness searches added 136 ms (at most 8 steps and 10 seconds for each search).
+
+The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
 ## Errors
 
@@ -65,6 +67,16 @@ For each case below, no refusal of the act reads the values that the refused con
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
+  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (12 ms):
+
+  ```
+  1. seed Staff #0 {name="text 3", email="text 4", identityId="text 5", role="admin"} (the seed breaks no constraint)
+  2. seed Vendor #1 {name="text 2"} (the seed breaks no constraint)
+  3. act ListProduct #2 {name="text 1", price=0, cost=1, actor=#0, vendor=#1}
+  The last step settles with the constraint broken:
+    2: never (Product where price < cost): broken by #3
+  ```
+
 ## Inputs refused when the transaction ends because of the books
 
 Each input described below is refused when the transaction ends, by the named constraint, instead of at the door. The refusal depends on the books (a key, a count, a held reference, a field of another record, or the clock), so the door cannot decide the answer from the input alone. Other inputs that set off the same rule succeed, unless the text says that the tableau could not tell. These cases are not errors.
@@ -99,6 +111,18 @@ Each input described below is refused when the transaction ends, by the named co
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
+
+  Reachable from empty books: a sequence of 5 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (124 ms):
+
+  ```
+  1. seed Vendor #0 {name="text 5"} (the seed breaks no constraint)
+  2. seed Staff #1 {name="text 2", email="text 3", identityId="text 4", role="admin"} (the seed breaks no constraint)
+  3. act AssignVendor #2 {actor=#1, staff=#1, vendor=#0} (RecordAssignment for #2)
+  4. act ListProduct #4 {name="staff", price=0, cost=0, actor=#1, vendor=#0} (RecordProduct for #4, FlagThinMargin for #5)
+  5. act ChangePrice #7 {price=-1, actor=#1, product=#5}
+  The last step settles with the constraint broken:
+    2: never (Product where price < cost): broken by #5
+  ```
 
 ## Could not tell
 

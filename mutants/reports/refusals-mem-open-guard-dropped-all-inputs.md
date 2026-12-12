@@ -10,12 +10,13 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 1 |
-| error: a scheduled firing can end in a forbidden state | 1 |
 | rule can never fire | 0 |
-| could not tell | 1 |
+| could not tell | 2 |
 | safe | 3 |
 
-The tableau took 1133 ms.
+The tableau took 1010 ms. The witness searches added 20002 ms (at most 8 steps and 10 seconds for each search).
+
+The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. 1 finding was turned into "could not tell" in this way, and is listed under "Could not tell".
 
 ## Errors
 
@@ -23,38 +24,7 @@ None.
 
 ## Scheduled rules: a firing can end in a forbidden state
 
-A rule that names a schedule is fired by a tick with nobody waiting for the answer, and a refused firing comes back at every tick until someone fixes the record or the spec. So the report holds such a rule to the strict test: the rule is an error as soon as one firing can end the transaction in a state that a constraint forbids. The transaction of a tick is the firing of the rule for a record that meets the condition of the rule on settled books (every constraint holds), plus every consequence that fires on commit, depth first, until nothing fires. Only the settled end state counts. Each case below has an example from the tableau and a concrete run of the whole transaction on that example, made without the tableau. The books of an example meet the shapes and the prohibitions and nothing more, so an example may hold a state that no act and no rule can produce.
-
-- **ApplyCharge**, through the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequences CloseDelinquencyEpisode, OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
-  The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can end the transaction of the tick in a state that the constraint refuses. The path that does so: ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode fires for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member. The rules that the tree followed are CloseDelinquencyEpisode, OpenDelinquencyEpisode.
-
-  An example of the books and of the record that the tick fires the rule for (record #0 is the record):
-
-  ```
-  #0 Charge (this): amount=1, reference="text 1", requestedOn=2024-10-04, member=#1
-  #1 Member (this.member): name="text 2", signupEmail="text 3", joinedOn=2024-10-04T00:00, lastChangedOn=2024-10-04T00:00, balance=0, lowestBalance=0, visitCount=0, suspended=false, engagementScore=0, referredBy=none
-  #2 DelinquencyFlag (a DelinquencyFlag of this.member): flaggedOn=2024-10-04, member=#1
-  ```
-
-  The concrete run of the whole transaction on this example:
-
-  ```
-  settled
-  firings:
-    ApplyCharge for #0 (Charge)
-      TrackLowestBalance for #1 (Member)
-      OpenDelinquencyEpisode for #1 (Member)
-  settled state:
-    #0 Charge (this): amount=1, reference="text 1", requestedOn=2024-10-04, member=#1
-    #1 Member (this.member): name="text 2", signupEmail="text 3", joinedOn=2024-10-04T00:00, lastChangedOn=2024-10-04T00:00, balance=-1, lowestBalance=-1, visitCount=0, suspended=false, engagementScore=0, referredBy=none
-    #2 DelinquencyFlag (a DelinquencyFlag of this.member): flaggedOn=2024-10-04, member=#1
-    #3 ChargeApplication (created by the rule): appliedOn=2024-10-04T12:00, charge=#0
-    #4 DelinquencyFlag (created by the rule): flaggedOn=2024-10-04, member=#1
-  broken constraints:
-    4: never (Member where count(OpenDelinquencyFlag where member == this) > 1): broken by #1
-  ```
-
-  Confirmed by the concrete run: the transaction settles with the constraint broken.
+None.
 
 ## Inputs that the door check leaves to the end of the transaction: a refusal with a gap
 
@@ -94,10 +64,24 @@ Each input described below is refused when the transaction ends, by the named co
 
 ## Could not tell
 
-For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
+For each rule below, the checker could not decide, and the reason says what stopped the checker. A rule that the tableau suspected of an error, and for which the witness search found no witness, is listed here with the reason that stopped the search.
 
 - **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequence CloseDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
   On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: more than 300 branches were tried. On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member, the tableau stopped: more than 300 branches were tried.
+- **ApplyCharge**, through the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequences CloseDelinquencyEpisode, OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1). The tableau suspected a scheduled error, and the witness search found no witness.
+  The tableau suspects an error: one firing of the rule can end its transaction in a state that the constraint forbids. The checker reports an error only when the witness search finds a witness, which is a sequence of transactions from empty books that reaches such a firing, and the search found none (the search stopped at the time limit of 10 seconds, having expanded 3340 states). The books of the example may be a state that no act and no rule can produce, so the spec is allowed. The tableau's own account follows. The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can end the transaction of the tick in a state that the constraint refuses. The path that does so: ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode fires for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member. The rules that the tree followed are CloseDelinquencyEpisode, OpenDelinquencyEpisode.
+
+  A state that the tableau found (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 Charge (this): amount=1, reference="text 1", requestedOn=2024-10-04, member=#1
+  #1 Member (this.member): name="text 2", signupEmail="text 3", joinedOn=2024-10-04T00:00, lastChangedOn=2024-10-04T00:00, balance=0, lowestBalance=0, visitCount=0, suspended=false, engagementScore=0, referredBy=none
+  #2 DelinquencyFlag (a DelinquencyFlag of this.member): flaggedOn=2024-10-04, member=#1
+  ```
+
+  Confirmed by the concrete run: the transaction settles with the constraint broken.
+
+  The witness search ran for 10001 ms and expanded 3340 states. It stopped at the time limit of 10 seconds.
 
 ## Rules that can never fire
 

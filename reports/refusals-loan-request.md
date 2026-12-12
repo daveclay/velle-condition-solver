@@ -14,7 +14,9 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 16 ms.
+The tableau took 3 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
+
+The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
 ## Errors
 
@@ -62,6 +64,14 @@ For each case below, the act that sets off the rule has a refusal that reads at 
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
+
+  Reachable from empty books: a sequence of 1 transaction, each run by the concrete run, ends with an input that the constraint refuses at the end (0 ms):
+
+  ```
+  1. act RequestLoan #0 {applicant="text 1", amount=1}
+  The last step settles with the constraint broken:
+    2: never (Loan where amount < 100): broken by #1
+  ```
 
 ## Inputs that the door check leaves to the end of the transaction: a value check that the door could make
 
