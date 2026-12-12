@@ -63,6 +63,22 @@ class WitnessTarget(val describe: String, val hit: (before: Example, kind: StepK
             (!scheduled || kind == StepKind.TICK) && result.firings.any { it.rule == rule } && result.broken.any { sameConstraint(it.label, constraint) }
         }
 
+        /**
+         * The own start of a gate finding: some transaction in which the rule [rule] fires and, in one of its commits, deletes a record ([field] is null) or assigns [field]
+         * of a record that was a member of [refinement] in the state just before that commit. [isMember] decides membership of a record in a state, and answers null when
+         * the evaluator cannot tell, which does not count as a hit. [shapeOk] says whether a record of the given shape can be a member of the refinement.
+         */
+        fun forWrite(
+            rule: String, refinement: String, field: String?,
+            shapeOk: (String) -> Boolean, isMember: (Example, Int, String) -> Boolean?,
+        ) = WitnessTarget(
+            "the rule $rule fires and " + (if (field == null) "deletes" else "writes $field of") + " a record while the record is a member of $refinement",
+        ) { _, _, result ->
+            result.writes.any { e ->
+                e.rule == rule && e.field == field && e.before.record(e.record)?.shape?.let(shapeOk) == true && isMember(e.before, e.record, refinement) == true
+            }
+        }
+
         /** Whether the label of a broken constraint in a run names the constraint of a finding. */
         fun sameConstraint(runLabel: String, findingLabel: String) =
             runLabel.startsWith(findingLabel) || findingLabel.startsWith(runLabel.substringBefore(" (#"))
@@ -415,7 +431,9 @@ class WitnessSearch(private val conditions: Conditions, private val bounds: Witn
                 if (info.actor) targets = targets.filter { isMemberOfRefinement(books, it, linkShape) != false }
                     .sortedWith(compareByDescending<ExampleRecord> { t -> if (guideTarget != null && sameShape(t.shape, guideTarget.shape)) guideTarget.values.count { (k, v) -> t.values[k] == v } else 0 }.thenByDescending { it.id })
                 for (t in targets.take(if (info.actor) 4 else 3)) choices += Choice(link = t.id, isLink = true)
-                if (optional) choices += Choice(link = null, isLink = true)
+                // `? initially required` (Reference section 12, "Deletion"): "required at creation; absent once the seller is deleted". A record that arrives
+                // names the record, and only a deletion makes the field absent later.
+                if (optional && declared[info.name]?.initiallyRequired != true) choices += Choice(link = null, isLink = true)
                 if (choices.isEmpty()) {
                     why += if (info.actor) "no record in the books can commit the act $shape as ${info.name} (a $linkShape)" else "no record of $linkShape exists for the field ${info.name} of $shape"
                     return null

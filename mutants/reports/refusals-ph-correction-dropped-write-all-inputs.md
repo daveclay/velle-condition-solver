@@ -13,8 +13,11 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | rule can never fire | 0 |
 | could not tell | 2 |
 | safe | 5 |
+| writes against undeletable and frozen: error | 0 |
+| writes against undeletable and frozen: could not tell | 0 |
+| writes against undeletable and frozen: safe | 2 |
 
-The tableau took 1343 ms. The witness searches added 20678 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 1331 ms. The witness searches added 20713 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -63,7 +66,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (23 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (25 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 2", identityId="text 5", role="admin"} (the seed breaks no constraint)
@@ -143,7 +146,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Not confirmed by the concrete run: the run cannot go on: the rule RefuseFill reads if prescription is Expired then "prescription expired" else if prescription is Discontinued then "prescription discontinued" else if prescription is Exhausted then "no refills remaining" else if prescription is not Cleared then "unresolved allergy or interaction conflict" else "lot ${lot.lotNumber} holds ${lot.onHand}, fewer than the ${quantity} asked for", which is not resolved: expression form not handled as a value.
 
-  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (644 ms):
+  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (677 ms):
 
   ```
   1. act Drug #0 {name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
@@ -248,6 +251,17 @@ For each rule below, the checker could not decide, and the reason says what stop
 ## Rules that can never fire
 
 None.
+
+## Writes that an undeletable or frozen refinement forbids
+
+A refinement can declare `undeletable`, which forbids every rule to delete a record while the record is a member, and `frozen`, which forbids every rule to write the named fields (or every stored field, for a bare `frozen`) of a record that was a member before the commit. These gates limit what the rules may do. They do not describe a state that an act is refused into, so the test is strict: one firing of a rule that meets a member is an error, even when other firings of the rule write harmlessly. Only a firing that can happen counts. Membership is judged in the state that the firing reads, so the question for the tableau is whether the trigger of the rule can hold together with membership in the refinement. When the tableau says no, the write is safe. Otherwise the finding is a suspected error, and it is an error only when the witness search finds a sequence of transactions from empty books that reaches a state in which the rule fires on a member.
+
+2 of 2 pairs of a write and a gate are safe.
+
+| rule | write | refinement | gate | why safe |
+|---|---|---|---|---|
+| ApplyWithdrawal | the deletion of priceChange | EffectivePrice | undeletable | The trigger of the rule cannot hold together with membership in EffectivePrice, in the state that the firing reads. this.priceChange must be an EffectivePrice (from part 2), and must not be one (from part 1, through the definition of ApplicableWithdrawal). |
+| ApplyCorrection | the assignment prescription.directions | FilledPrescription | frozen | The trigger of the rule cannot hold together with membership in FilledPrescription, in the state that the firing reads. this.prescription must be a FilledPrescription (from part 2), and must not be one (from part 1, through the definition of ApplicableCorrection). |
 
 ## Safe
 

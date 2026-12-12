@@ -2,6 +2,9 @@ package conditionsolver.map
 
 import conditionsolver.tableau.Attention
 import conditionsolver.tableau.CheckOutcome
+import conditionsolver.tableau.GateAnswer
+import conditionsolver.tableau.GateFinding
+import conditionsolver.tableau.GateKind
 import conditionsolver.tableau.RefusalFinding
 import conditionsolver.tableau.RefusalKind
 import conditionsolver.tableau.SpecRefusals
@@ -16,7 +19,8 @@ object RefusalReport {
             "${r.count(Attention.DOOR_GAP)} door refusals with a gap, ${r.count(Attention.MISSING_DOOR_CHECK)} value checks the door could make, " +
             "${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} other inputs refused at transaction end, ${r.count(RefusalKind.COULD_NOT_TELL)} could not tell, " +
             "${r.count(RefusalKind.NEVER_FIRES)} never fire, ${r.count(RefusalKind.SAFE)} safe, " +
-            "${r.guaranteed.size} guaranteed constraints, ${r.duplicated.size} duplicated refusals, ${r.millis} ms" +
+            "${r.guaranteed.size} guaranteed constraints, ${r.duplicated.size} duplicated refusals, " +
+            "${r.count(GateAnswer.ERROR)} gate errors, ${r.count(GateAnswer.COULD_NOT_TELL)} gate could not tell, ${r.count(GateAnswer.SAFE)} gate safe, ${r.millis} ms" +
             if (r.witnessBounds == null) "" else ", ${r.witnessMillis} ms of witness search"
 
     /**
@@ -167,6 +171,75 @@ object RefusalReport {
             "Not checked by the evaluator: ${check.unchecked.joinToString("; ")}."
     }
 
+
+    /** The witness of a gate finding, shown as the proof of an error. */
+    private fun StringBuilder.gateWitness(f: GateFinding) {
+        when (val w = f.search) {
+            is WitnessResult.Found -> {
+                appendLine()
+                appendLine("  Witness: a sequence of ${w.length} ${if (w.length == 1) "transaction" else "transactions"} from empty books, each run by the concrete run, reaches a state in which the rule fires on a member (${w.millis} ms):")
+                appendLine()
+                appendLine("  ```")
+                w.steps.forEachIndexed { i, step -> appendLine("  ${i + 1}. ${step.text}") }
+                appendLine("  ${w.steps.size + 1}. ${w.finalStep}")
+                appendLine("  ```")
+            }
+            is WitnessResult.NoWitness -> {
+                appendLine()
+                appendLine("  The witness search ran for ${w.millis} ms and expanded ${w.states} states. It stopped at ${w.bound}.")
+                if (w.unknown.isNotEmpty()) {
+                    appendLine("  ${w.unknown.values.sum()} branches ended because a transaction could not be run. The most common reasons are:")
+                    w.unknown.entries.sortedByDescending { it.value }.take(3).forEach { appendLine("  - ${it.value} times: ${cell(it.key)}") }
+                }
+            }
+            is WitnessResult.CannotSearch -> {
+                appendLine()
+                appendLine("  The witness search could not run: ${w.reason}.")
+            }
+            null -> {}
+        }
+    }
+
+    /** The section about writes that a refinement forbids: `undeletable` and `frozen`. A safe write is only counted. */
+    private fun StringBuilder.gateSection(r: SpecRefusals) {
+        appendLine()
+        appendLine("## Writes that an undeletable or frozen refinement forbids")
+        appendLine()
+        val shown = r.gates.filter { it.answer != GateAnswer.SAFE }
+        val safe = r.gates.size - shown.size
+        appendLine(
+            "A refinement can declare `undeletable`, which forbids every rule to delete a record while the record is a member, and `frozen`, which forbids every rule to write the named fields (or every stored field, for a bare `frozen`) " +
+                "of a record that was a member before the commit. These gates limit what the rules may do. They do not describe a state that an act is refused into, so the test is strict: " +
+                "one firing of a rule that meets a member is an error, even when other firings of the rule write harmlessly. " +
+                "Only a firing that can happen counts. Membership is judged in the state that the firing reads, so the question for the tableau is whether the trigger of the rule can hold together with membership in the refinement. " +
+                "When the tableau says no, the write is safe. Otherwise the finding is a suspected error, and it is an error only when the witness search finds a sequence of transactions from empty books that reaches a state in which the rule fires on a member.",
+        )
+        appendLine()
+        if (r.gates.isEmpty()) { appendLine("This spec has no write that a gate could forbid."); return }
+        appendLine("$safe of ${r.gates.size} ${if (r.gates.size == 1) "pair of a write and a gate is" else "pairs of a write and a gate are"} safe.")
+        if (safe > 0) {
+            appendLine()
+            appendLine("| rule | write | refinement | gate | why safe |")
+            appendLine("|---|---|---|---|---|")
+            for (f in r.gates.filter { it.answer == GateAnswer.SAFE }) appendLine("| ${f.rule} | ${cell(f.write)} | ${f.refinement} | ${if (f.kind == GateKind.UNDELETABLE) "undeletable" else "frozen"} | ${cell(f.reason)} |")
+        }
+        for (f in shown) {
+            appendLine()
+            val what = if (f.kind == GateKind.UNDELETABLE) "undeletable" else "frozen"
+            appendLine("- **${f.rule}**, through ${f.write}, against the $what refinement ${f.refinement}: ${if (f.suspected) "could not tell (a suspected error)" else f.answer.word}.")
+            appendLine("  ${f.reason}")
+            if (f.example != null) {
+                appendLine()
+                appendLine("  A state that the tableau found (the state that the firing reads, with the rule's record):")
+                appendLine()
+                appendLine("  ```")
+                f.example.lines().forEach { appendLine("  $it") }
+                appendLine("  ```")
+            }
+            gateWitness(f)
+        }
+    }
+
     /** The sections about inputs that are refused when the transaction ends. The list of inputs that depend on the books appears only when [allInputs] is set. */
     private fun StringBuilder.refusedAtEnd(r: SpecRefusals, allInputs: Boolean) {
         val gaps = r.findings.filter { it.kind == RefusalKind.REFUSED_AT_END && it.attention == Attention.DOOR_GAP }
@@ -245,6 +318,9 @@ object RefusalReport {
                 appendLine("| inputs refused at transaction end: depend on the books | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} |")
             } else if (k != RefusalKind.SCHEDULED_ERROR || r.count(k) > 0) appendLine("| ${k.word} | ${r.count(k)} |")
         }
+        appendLine("| writes against undeletable and frozen: error | ${r.count(GateAnswer.ERROR)} |")
+        appendLine("| writes against undeletable and frozen: could not tell | ${r.count(GateAnswer.COULD_NOT_TELL)} |")
+        appendLine("| writes against undeletable and frozen: safe | ${r.count(GateAnswer.SAFE)} |")
         appendLine()
         appendLine("The tableau took ${r.millis} ms." + if (r.witnessBounds == null) "" else " The witness searches added ${r.witnessMillis} ms (at most ${r.witnessBounds.maxSteps} steps and ${r.witnessBounds.millis / 1000} seconds for each search).")
         val suspected = r.findings.filter { it.suspected != null }
@@ -280,6 +356,7 @@ object RefusalReport {
                 list.forEach { if (kind == RefusalKind.SCHEDULED_ERROR) scheduledFinding(it) else finding(it) }
             }
         }
+        gateSection(r)
         appendLine()
         appendLine("## Safe")
         appendLine()
@@ -382,17 +459,18 @@ object RefusalReport {
                 "\"Could not tell\" means that the written state has a form that the tableau does not follow yet, or that the tableau stopped. " +
                 "\"Never fires\" counts the rules whose trigger can never hold. " +
                 "The next two columns count advisories, which are not errors: a constraint that the rules already guarantee, and a refusal at the door that duplicates a constraint. " +
+                "The two columns after those count the writes that an `undeletable` or `frozen` refinement forbids: an error when the witness search found a sequence of transactions from empty books in which the rule fires on a member, and could not tell when the tableau suspects such a firing and no witness was found. " +
                 "The last two columns give the time of the tableau and the time that the witness searches added. An error or a scheduled error is counted only when a witness search found a sequence of transactions from empty books that reaches the firing, " +
                 "and every other such finding is counted under \"could not tell\".",
         )
         appendLine()
-        appendLine("| spec | errors | scheduled errors | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | ms | witness ms |")
-        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        appendLine("| spec | errors | scheduled errors | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | gate errors | gate could not tell | ms | witness ms |")
+        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for (r in results) {
-            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.SCHEDULED_ERROR)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.millis} | ${r.witnessMillis} |")
+            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.SCHEDULED_ERROR)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.count(GateAnswer.ERROR)} | ${r.count(GateAnswer.COULD_NOT_TELL)} | ${r.millis} | ${r.witnessMillis} |")
         }
         fun total(k: RefusalKind) = results.sumOf { it.count(k) }
-        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.SCHEDULED_ERROR)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.millis }} | ${results.sumOf { it.witnessMillis }} |")
+        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.SCHEDULED_ERROR)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { r -> r.count(GateAnswer.ERROR) }} | ${results.sumOf { r -> r.count(GateAnswer.COULD_NOT_TELL) }} | ${results.sumOf { it.millis }} | ${results.sumOf { it.witnessMillis }} |")
         val errors = results.flatMap { r -> r.findings.filter { it.kind == RefusalKind.ERROR }.map { r.spec to it } }
         appendLine()
         appendLine("## Every error (every firing is refused)")
@@ -400,6 +478,18 @@ object RefusalReport {
         if (errors.isEmpty()) appendLine("None.")
         for ((spec, f) in errors) appendLine("- $spec: the rule ${f.rule} against ${f.constraint}.")
         val scheduled = results.flatMap { r -> r.findings.filter { it.kind == RefusalKind.SCHEDULED_ERROR }.map { r.spec to it } }
+        val gateErrors = results.flatMap { r -> r.gates.filter { it.answer == GateAnswer.ERROR }.map { r.spec to it } }
+        appendLine()
+        appendLine("## Every write that an undeletable or frozen refinement forbids (one firing meets a member, with a witness)")
+        appendLine()
+        if (gateErrors.isEmpty()) appendLine("None.")
+        for ((spec, f) in gateErrors) appendLine("- $spec: the rule ${f.rule}, through ${f.write}, against ${if (f.kind == GateKind.UNDELETABLE) "undeletable" else "frozen"} ${f.refinement}.")
+        val gateSuspected = results.flatMap { r -> r.gates.filter { it.answer == GateAnswer.COULD_NOT_TELL }.map { r.spec to it } }
+        appendLine()
+        appendLine("## Every write against undeletable or frozen that could not be told (suspected, no witness)")
+        appendLine()
+        if (gateSuspected.isEmpty()) appendLine("None.")
+        for ((spec, f) in gateSuspected) appendLine("- $spec: the rule ${f.rule}, through ${f.write}, against ${if (f.kind == GateKind.UNDELETABLE) "undeletable" else "frozen"} ${f.refinement}.")
         appendLine()
         appendLine("## Every scheduled error (one firing can end in a forbidden state)")
         appendLine()

@@ -13,8 +13,11 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | rule can never fire | 0 |
 | could not tell | 2 |
 | safe | 3 |
+| writes against undeletable and frozen: error | 0 |
+| writes against undeletable and frozen: could not tell | 0 |
+| writes against undeletable and frozen: safe | 1 |
 
-The tableau took 1010 ms. The witness searches added 20002 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 1010 ms. The witness searches added 20003 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. 1 finding was turned into "could not tell" in this way, and is listed under "Could not tell".
 
@@ -69,7 +72,7 @@ For each rule below, the checker could not decide, and the reason says what stop
 - **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequence CloseDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
   On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: more than 300 branches were tried. On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member, the tableau stopped: more than 300 branches were tried.
 - **ApplyCharge**, through the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequences CloseDelinquencyEpisode, OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1). The tableau suspected a scheduled error, and the witness search found no witness.
-  The tableau suspects an error: one firing of the rule can end its transaction in a state that the constraint forbids. The checker reports an error only when the witness search finds a witness, which is a sequence of transactions from empty books that reaches such a firing, and the search found none (the search stopped at the time limit of 10 seconds, having expanded 3340 states). The books of the example may be a state that no act and no rule can produce, so the spec is allowed. The tableau's own account follows. The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can end the transaction of the tick in a state that the constraint refuses. The path that does so: ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode fires for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member. The rules that the tree followed are CloseDelinquencyEpisode, OpenDelinquencyEpisode.
+  The tableau suspects an error: one firing of the rule can end its transaction in a state that the constraint forbids. The checker reports an error only when the witness search finds a witness, which is a sequence of transactions from empty books that reaches such a firing, and the search found none (the search stopped at the time limit of 10 seconds, having expanded 3383 states). The books of the example may be a state that no act and no rule can produce, so the spec is allowed. The tableau's own account follows. The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can end the transaction of the tick in a state that the constraint refuses. The path that does so: ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode fires for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member. The rules that the tree followed are CloseDelinquencyEpisode, OpenDelinquencyEpisode.
 
   A state that the tableau found (the state before the write, with the act and the records that the rule reads):
 
@@ -81,11 +84,21 @@ For each rule below, the checker could not decide, and the reason says what stop
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
 
-  The witness search ran for 10001 ms and expanded 3340 states. It stopped at the time limit of 10 seconds.
+  The witness search ran for 10002 ms and expanded 3383 states. It stopped at the time limit of 10 seconds.
 
 ## Rules that can never fire
 
 None.
+
+## Writes that an undeletable or frozen refinement forbids
+
+A refinement can declare `undeletable`, which forbids every rule to delete a record while the record is a member, and `frozen`, which forbids every rule to write the named fields (or every stored field, for a bare `frozen`) of a record that was a member before the commit. These gates limit what the rules may do. They do not describe a state that an act is refused into, so the test is strict: one firing of a rule that meets a member is an error, even when other firings of the rule write harmlessly. Only a firing that can happen counts. Membership is judged in the state that the firing reads, so the question for the tableau is whether the trigger of the rule can hold together with membership in the refinement. When the tableau says no, the write is safe. Otherwise the finding is a suspected error, and it is an error only when the witness search finds a sequence of transactions from empty books that reaches a state in which the rule fires on a member.
+
+1 of 1 pair of a write and a gate is safe.
+
+| rule | write | refinement | gate | why safe |
+|---|---|---|---|---|
+| ApplyAssignment | the assignment ticket.assignee | ClosedTicket | frozen | The trigger of the rule cannot hold together with membership in ClosedTicket, in the state that the firing reads. this.ticket must be a ClosedTicket (from part 2), and must not be one (from the prohibition 5: never (AssignTicket where ticket is ClosedTicket)). |
 
 ## Safe
 

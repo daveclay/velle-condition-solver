@@ -13,8 +13,11 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | rule can never fire | 0 |
 | could not tell | 1 |
 | safe | 1 |
+| writes against undeletable and frozen: error | 0 |
+| writes against undeletable and frozen: could not tell | 0 |
+| writes against undeletable and frozen: safe | 0 |
 
-The tableau took 83 ms. The witness searches added 3545 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 85 ms. The witness searches added 3583 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. 1 finding was turned into "could not tell" in this way, and is listed under "Could not tell".
 
@@ -25,7 +28,7 @@ For each rule below, every firing ends its transaction in a state that a constra
 - **Book**, through the creation of a Booking record from { slot: slot, bookedFor: bookedFor }, against 1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot)).
   Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
 
-  Witness: a sequence of 1 transaction from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (7 ms):
+  Witness: a sequence of 1 transaction from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (10 ms):
 
   ```
   1. act BookNow #0 {slot=2024-10-04T00:00, bookedFor="text 1"}
@@ -91,11 +94,17 @@ For each rule below, the checker could not decide, and the reason says what stop
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
 
-  The witness search ran for 3538 ms and expanded 20000 states. It stopped at the limit of 20000 states.
+  The witness search ran for 3573 ms and expanded 20000 states. It stopped at the limit of 20000 states.
 
 ## Rules that can never fire
 
 None.
+
+## Writes that an undeletable or frozen refinement forbids
+
+A refinement can declare `undeletable`, which forbids every rule to delete a record while the record is a member, and `frozen`, which forbids every rule to write the named fields (or every stored field, for a bare `frozen`) of a record that was a member before the commit. These gates limit what the rules may do. They do not describe a state that an act is refused into, so the test is strict: one firing of a rule that meets a member is an error, even when other firings of the rule write harmlessly. Only a firing that can happen counts. Membership is judged in the state that the firing reads, so the question for the tableau is whether the trigger of the rule can hold together with membership in the refinement. When the tableau says no, the write is safe. Otherwise the finding is a suspected error, and it is an error only when the witness search finds a sequence of transactions from empty books that reaches a state in which the rule fires on a member.
+
+This spec has no write that a gate could forbid.
 
 ## Safe
 

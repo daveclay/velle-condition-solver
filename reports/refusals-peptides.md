@@ -13,8 +13,11 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | rule can never fire | 0 |
 | could not tell | 0 |
 | safe | 1 |
+| writes against undeletable and frozen: error | 0 |
+| writes against undeletable and frozen: could not tell | 0 |
+| writes against undeletable and frozen: safe | 4 |
 
-The tableau took 39 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 46 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -45,6 +48,19 @@ None.
 ## Rules that can never fire
 
 None.
+
+## Writes that an undeletable or frozen refinement forbids
+
+A refinement can declare `undeletable`, which forbids every rule to delete a record while the record is a member, and `frozen`, which forbids every rule to write the named fields (or every stored field, for a bare `frozen`) of a record that was a member before the commit. These gates limit what the rules may do. They do not describe a state that an act is refused into, so the test is strict: one firing of a rule that meets a member is an error, even when other firings of the rule write harmlessly. Only a firing that can happen counts. Membership is judged in the state that the firing reads, so the question for the tableau is whether the trigger of the rule can hold together with membership in the refinement. When the tableau says no, the write is safe. Otherwise the finding is a suspected error, and it is an error only when the witness search finds a sequence of transactions from empty books that reaches a state in which the rule fires on a member.
+
+4 of 4 pairs of a write and a gate are safe.
+
+| rule | write | refinement | gate | why safe |
+|---|---|---|---|---|
+| ApplyVoid | the deletion of observation | LockedObservation | undeletable | The trigger of the rule cannot hold together with membership in LockedObservation, in the state that the firing reads. this.observation must be a LockedObservation (from part 2), and must not be one (from part 1, through the definition of ApplicableVoid). |
+| ApplyMove | the assignment plot.bench | TreatedPlot | frozen | The trigger of the rule cannot hold together with membership in TreatedPlot, in the state that the firing reads. this.plot must be a TreatedPlot (from part 2), and must not be one (from part 1, through the definition of ApplicableMove). |
+| ApplyReschedule | the assignment task.dueOn | DoneTask | frozen | The trigger of the rule cannot hold together with membership in DoneTask, in the state that the firing reads. this.task must be a DoneTask (from part 2), and must not be one (from part 1, through the definition of ApplicableReschedule). |
+| ApplyCancel | the deletion of task | DoneTask | undeletable | The trigger of the rule cannot hold together with membership in DoneTask, in the state that the firing reads. this.task must be a DoneTask (from part 2), and must not be one (from part 1, through the definition of ApplicableCancel). |
 
 ## Safe
 

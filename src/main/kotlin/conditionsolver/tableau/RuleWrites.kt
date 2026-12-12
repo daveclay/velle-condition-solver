@@ -19,7 +19,7 @@ import velle.spec.Scope
 data class AssignedField(val rule: String, val written: String, val field: String, val shapes: Set<String>)
 
 /** A shape of records that a rule creates, or deletes. [shapes] holds the shape and the base shapes of the shape. */
-data class RecordsOfShape(val rule: String, val shape: String, val shapes: Set<String>)
+data class RecordsOfShape(val rule: String, val shape: String, val shapes: Set<String>, val written: String = "")
 
 /**
  * Everything that the rules of a spec write: the fields that the rules assign, the shapes of the records that
@@ -135,7 +135,7 @@ class RuleWrites(private val model: Model) {
                 lost += "the rule ${rule.name} deletes ${Printer.expr(d.target)}, a path that the tableau cannot resolve to a record"
                 return
             }
-            deleted += RecordsOfShape(rule.name, shape, shapesNamed(shape))
+            deleted += RecordsOfShape(rule.name, shape, shapesNamed(shape), Printer.expr(d.target))
         }
 
         /** The shape of the records that a `for each` source yields, or null for a source of numbers or of plain values. */

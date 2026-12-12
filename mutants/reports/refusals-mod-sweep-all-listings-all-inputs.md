@@ -13,8 +13,11 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | rule can never fire | 0 |
 | could not tell | 0 |
 | safe | 1 |
+| writes against undeletable and frozen: error | 1 |
+| writes against undeletable and frozen: could not tell | 0 |
+| writes against undeletable and frozen: safe | 1 |
 
-The tableau took 69 ms. The witness searches added 21 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 80 ms. The witness searches added 28 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -66,7 +69,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (21 ms):
+  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (16 ms):
 
   ```
   1. act Seller #0 {name="text 1"} (no rule fires)
@@ -83,6 +86,33 @@ None.
 ## Rules that can never fire
 
 None.
+
+## Writes that an undeletable or frozen refinement forbids
+
+A refinement can declare `undeletable`, which forbids every rule to delete a record while the record is a member, and `frozen`, which forbids every rule to write the named fields (or every stored field, for a bare `frozen`) of a record that was a member before the commit. These gates limit what the rules may do. They do not describe a state that an act is refused into, so the test is strict: one firing of a rule that meets a member is an error, even when other firings of the rule write harmlessly. Only a firing that can happen counts. Membership is judged in the state that the firing reads, so the question for the tableau is whether the trigger of the rule can hold together with membership in the refinement. When the tableau says no, the write is safe. Otherwise the finding is a suspected error, and it is an error only when the witness search finds a sequence of transactions from empty books that reaches a state in which the rule fires on a member.
+
+1 of 2 pairs of a write and a gate are safe.
+
+| rule | write | refinement | gate | why safe |
+|---|---|---|---|---|
+| ApplyDiscard | the deletion of listing | PublishedListing | undeletable | The trigger of the rule cannot hold together with membership in PublishedListing, in the state that the firing reads. this.listing.isDraft == true must hold (from part 1, through the definition of Draft), and this.listing.isDraft == false must hold (from part 2, through the definition of PublishedListing), but one value cannot be both. |
+
+- **SweepOrphanedDrafts**, through the deletion of this, against the undeletable refinement PublishedListing: error.
+  The trigger of the rule can hold together with membership in PublishedListing. The rule deletes a record that is a member of PublishedListing, and the witness shows a sequence of transactions from empty books that reaches the firing. A record in an undeletable refinement may not be deleted by any rule.
+
+  A state that the tableau found (the state that the firing reads, with the rule's record):
+
+  ```
+  #0 Listing (this): title="text 1", isDraft=false, seller=none
+  ```
+
+  Witness: a sequence of 3 transactions from empty books, each run by the concrete run, reaches a state in which the rule fires on a member (12 ms):
+
+  ```
+  1. act Seller #0 {name="a"} (no rule fires)
+  2. act Listing #1 {title="text 1", isDraft=false, seller=#0} (no rule fires)
+  3. act CloseAccount #2 {seller=#0}
+  ```
 
 ## Safe
 

@@ -628,6 +628,21 @@ A beside R. The check also asks that some act can break Q and set off R, so that
 refusal at the door gives a clean answer instead of a rollback, so keeping the refusal can be good style. A rule that handles only some of the acts that Q turns away
 (for example `RefuseCorrection` beside `ApplyCorrection` in pharmacy) means that Q is not redundant, because the other acts get a recorded refusal and no rollback.
 
+### Writes that an `undeletable` or `frozen` refinement forbids
+
+A refinement can declare `undeletable`, and it can declare `frozen` (a list of stored fields, or a bare `frozen` for every stored field). The Reference says that "while the record is a member, no rule may delete it", and that
+"a write to a frozen field is illegal at any commit where the record was a member before the commit. The commit that makes it a member may still write." Neither gate describes a state that an act is refused into. Each gate limits what the rules may do,
+so the test is strict: a rule is an error when one firing of the rule can delete a member, or can write a frozen field of a member, even when other firings of the rule are harmless. The code is the section "Writes against `undeletable` and `frozen`" in
+`tableau/Refusals.kt`, with the declarations and the answer types in `tableau/WriteGates.kt`.
+
+Every delete of a rule is asked against every `undeletable` refinement of the deleted record's shape, and every assignment is asked against every refinement that freezes the assigned field. A write counts when the rule assigns the field, whatever the value
+(the Reference does not exempt a write of the value that the field holds already). A write to a record that the same rule creates is left out, because the record was not in the state before the commit. Membership is judged in the state that the firing reads,
+which is the state just before the commit of the firing (evaluation.md, "Processing one commit"), so the tree of consequences is not needed. The question for the tableau is whether the trigger of the rule can hold together with membership of the written record in the refinement.
+A contradiction makes the write safe. Anything else is a suspected error, and the witness rule applies as for every error: the finding is an error only when the witness search finds a sequence of transactions from empty books in which the rule fires, and the state just before one
+of its commits holds the written record as a member (`WitnessTarget.forWrite`, which reads the new `writes` list of a settled run: `TransactionRun` now records each assignment and deletion of an existing record, with the state before the commit). Without a witness, the finding is "could not tell",
+marked as a suspected error, with the bound that stopped the search. The findings have their own section in each refusal report and their own columns in the index, and the report lists them by default, because they are errors. The examples
+`examples/listing-rejected-sweep.velle` and `examples/invoice-void-frozen.velle` are valid specs in which the trigger alone allows a forbidden write, and the rules make that state unreachable.
+
 ## The refinement map
 
 `./gradlew run --args="--map [spec]"` builds a map of how the refinements of a spec relate to each other. With no spec,

@@ -61,6 +61,15 @@ data class Firing(val rule: String, val record: Int, val shape: String, val dept
     override fun toString() = "$rule for #$record ($shape)"
 }
 
+/**
+ * A write that a firing makes to a record that already exists: the assignment of [field] on [record], or the deletion of [record] (then [field] is null).
+ * [before] is the state just before the commit of the firing, which is the state that the firing reads, so a caller can ask whether the record was a member
+ * of a refinement at that moment.
+ */
+data class WriteEvent(val rule: String, val record: Int, val field: String?, val before: Example) {
+    val deletes get() = field == null
+}
+
 /** A constraint that the settled state breaks, with the records that break the constraint. */
 data class BrokenConstraint(val label: String, val records: List<Int>) {
     override fun toString() = "$label: broken by ${records.joinToString(", ") { "#$it" }}"
@@ -80,6 +89,8 @@ sealed interface TransactionResult {
         val state: Example,
         val deleted: List<Int>,
         val broken: List<BrokenConstraint>,
+        /** Every assignment and deletion of an existing record that the firings made, in the order of the commits. */
+        val writes: List<WriteEvent> = emptyList(),
     ) : TransactionResult
 
     /** The run reached a bound before the cascade ended, so the run says nothing about the end state. */
@@ -204,6 +215,7 @@ class TransactionRun(
         private var state = books
         private val firings = mutableListOf<Firing>()
         private val queued = mutableListOf<Firing>()
+        private val writeEvents = mutableListOf<WriteEvent>()
 
         /** The records that the run has deleted, with the shape that each had, in the order of deletion. */
         private val deleted = linkedMapOf<Int, String>()
@@ -288,6 +300,11 @@ class TransactionRun(
                 throw Cannot("the body of ${rule.name} for record #$id: ${u.message}")
             }
             val deletes = writes.filterIsInstance<Write.Delete>().map { it.record }
+            for (w in writes) when (w) {
+                is Write.Assign -> writeEvents += WriteEvent(rule.name, w.record, w.field, before)
+                is Write.Delete -> writeEvents += WriteEvent(rule.name, w.record, null, before)
+                is Write.Create -> {}
+            }
             val others = writes.filter { it !is Write.Delete }
             nextId = maxOf(nextId, highestId(state) + 1)
             state = ApplyWrite.apply(state, others, nextId)
@@ -439,7 +456,7 @@ class TransactionRun(
                     }
                 }
             }
-            return TransactionResult.Settled(firings.toList(), queued.toList(), state, deleted.keys.toList(), broken)
+            return TransactionResult.Settled(firings.toList(), queued.toList(), state, deleted.keys.toList(), broken, writeEvents.toList())
         }
     }
 }

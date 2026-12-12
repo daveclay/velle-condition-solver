@@ -163,7 +163,10 @@ data class SpecRefusals(
     val witnessMillis: Long = 0,
     /** The limits of the witness searches, or null when no search ran. */
     val witnessBounds: WitnessBounds? = null,
+    /** The answers about writes against `undeletable` and `frozen`, which are not constraints and have their own section in the report. */
+    val gates: List<GateFinding> = emptyList(),
 ) {
+    fun count(answer: GateAnswer) = gates.count { it.answer == answer }
     fun count(kind: RefusalKind) = findings.count { it.kind == kind }
     fun count(attention: Attention) = findings.count { it.kind == RefusalKind.REFUSED_AT_END && it.attention == attention }
 
@@ -268,7 +271,10 @@ class Refusals(
         findDuplicated(duplicated, notes)
         val tableauMillis = (System.nanoTime() - started) / 1_000_000
         val confirmed = if (witness == null) Confirmed(findings, 0) else confirmByWitness(findings)
-        return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis, guaranteed, duplicated, notes, bounds, confirmed.millis, witness)
+        val gateStarted = System.nanoTime()
+        val gated = gateFindings()
+        val gateMillis = gated.sumOf { it.search?.millis ?: 0L }
+        return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis + (System.nanoTime() - gateStarted) / 1_000_000 - gateMillis, guaranteed, duplicated, notes, bounds, confirmed.millis + gateMillis, witness, gated)
     }
 
     private class Confirmed(val list: List<RefusalFinding>, val millis: Long)
@@ -2065,6 +2071,136 @@ class Refusals(
             writes.unresolvedRules).toSet()
 
     // ── Advisory: a constraint that the rules already guarantee ─────────────
+
+    // ── Writes against `undeletable` and `frozen` ───────────────────────────
+
+    private val searchEngine by lazy { WitnessSearch(conditions, witness!!) }
+    private val membership by lazy { Evaluator(conditions) }
+
+    /** The names that the rule body gives to the records that the rule creates, which are new in the commit and so were never members before it. */
+    private fun creationAliases(items: List<BodyItem>): Set<String> = buildSet {
+        for (item in items) when (item) {
+            is Creation -> item.alias?.let { add(it) }
+            is ForEach -> addAll(creationAliases(item.body))
+            else -> {}
+        }
+    }
+
+    /**
+     * Asks, for every delete of a rule and every `undeletable` refinement, and for every assignment of a rule and every refinement that freezes the field, whether the
+     * firing can happen while the written record is a member. Both gates are strict (see WriteGates.kt): one firing that meets a member is an error, even when other
+     * firings write harmlessly, because the gate limits what the rules may do, and no act is refused into a state that the gate describes.
+     *
+     * The question for the tableau is whether the trigger of the rule can hold together with membership of the written record in the refinement, in the state that
+     * the firing reads. Membership is judged in that state alone, so the tree of consequences is not needed. A contradiction makes the write safe. Anything else is
+     * a suspected error, and the witness rule applies as for every error: the finding is an error only when the witness search finds a sequence of transactions from
+     * empty books that reaches a state in which the rule fires on a member.
+     */
+    private fun gateFindings(): List<GateFinding> {
+        val declared = gatesOf(model)
+        if (declared.isEmpty()) return emptyList()
+        val out = mutableListOf<GateFinding>()
+        for (rule in conditions.rules) {
+            val ctx = RuleContext(rule.name)
+            if (ctx.subject == null) continue
+            val made = creationAliases(ctx.decl.body)
+            for (d in ctx.body.deletes) {
+                val text = "the deletion of ${Printer.expr(d.item.target)}"
+                if (d.item.target.root in made) continue
+                val gates = declared.filter { it.kind == GateKind.UNDELETABLE }
+                val fromWrites = writes.deletes.filter { w -> w.rule == ctx.name && w.written == Printer.expr(d.item.target) }.flatMap { w -> w.shapes }.toSet()
+                out += askGates(ctx, text, null, gates) { ctx.value(d.item.target) } ?: unresolvedGate(ctx, text, null, gates, fromWrites)
+            }
+            for (a in ctx.body.assigns) {
+                val (prefix, field) = splitTarget(a.item)
+                val text = "the assignment ${Printer.expr(a.item.target)}"
+                if (prefix.root in made) continue
+                val gates = declared.filter { it.freezes(field) }
+                val fromWrites = writes.assigns.filter { w -> w.rule == ctx.name && w.written == Printer.expr(a.item.target) }.flatMap { w -> w.shapes }.toSet()
+                out += askGates(ctx, text, field, gates) { ctx.value(prefix) } ?: unresolvedGate(ctx, text, field, gates, fromWrites)
+            }
+        }
+        return out
+    }
+
+    /**
+     * One question for each gate in [gates] that applies to the shape of the written record. Returns null when the target cannot be read as a record
+     * ([target] throws), so that the caller can report the write as one that the tableau cannot follow.
+     */
+    private fun askGates(ctx: RuleContext, text: String, field: String?, gates: List<GateDecl>, target: () -> Value): List<GateFinding>? {
+        val value = try { target() } catch (e: RuntimeException) { return null }
+        val shape = shapeOf(value) ?: return null
+        val out = mutableListOf<GateFinding>()
+        for (g in gates) {
+            if (!sameShape(shape, shapesNamed(g.refinement))) continue
+            if (model.isStaticUnion(g.refinement)) continue
+            out += askGate(ctx, g, text, field, value)
+        }
+        return out
+    }
+
+    /** A write whose target the tableau cannot read as a record, against the gates that apply to the shapes that the write may reach. The witness search may still confirm an error. */
+    private fun unresolvedGate(ctx: RuleContext, text: String, field: String?, gates: List<GateDecl>, shapes: Set<String>): List<GateFinding> =
+        gates.filter { g -> shapes.any { sameShape(it, shapesNamed(g.refinement)) } }.map { g ->
+            val why = "The tableau cannot follow the record that this write reaches (a record named inside a `for each` block, or a path that the tableau does not resolve), so the tableau cannot ask whether the trigger of the rule can hold together with membership."
+            settle(ctx, g, text, field, null, why)
+        }
+
+    private fun askGate(ctx: RuleContext, g: GateDecl, text: String, field: String?, target: Value): GateFinding {
+        val member = conditions.expanded(InRefinement(target, g.refinement))
+        val parts = ctx.triggerParts + member
+        val verdict = try {
+            askArriving(ctx, parts, arriving.facts(ctx.name, parts), trusted = false)
+        } catch (e: RuntimeException) {
+            Verdict.CouldNotTell("the tableau stopped with an error: ${e.message}")
+        }
+        return when (verdict) {
+            is Verdict.Contradictory -> GateFinding(ctx.name, g.kind, g.refinement, text, field, GateAnswer.SAFE,
+                "The trigger of the rule cannot hold together with membership in ${g.refinement}, in the state that the firing reads. ${verdict.explanation.lastOrNull().orEmpty()}")
+            is Verdict.Possible -> settle(ctx, g, text, field, verdict.sketch.example ?: verdict.sketch.unchecked?.example,
+                "The trigger of the rule can hold together with membership in ${g.refinement}.", sketch = verdict.sketch.toString(), tableauPossible = true)
+            is Verdict.NoClashFound -> settle(ctx, g, text, field, verdict.sketch.example ?: verdict.sketch.unchecked?.example,
+                "The tableau found no clash between the trigger of the rule and membership in ${g.refinement}, but the tableau does not reason exactly about ${verdict.opaque.take(3).joinToString("; ")}.", sketch = verdict.sketch.toString())
+            is Verdict.CouldNotTell -> settle(ctx, g, text, field, null, "The tableau stopped: ${verdict.why}.")
+        }
+    }
+
+    /** Applies the witness rule to a write that the tableau did not prove safe. */
+    private fun settle(
+        ctx: RuleContext, g: GateDecl, text: String, field: String?, example: Example?, said: String,
+        sketch: String? = null, tableauPossible: Boolean = false,
+    ): GateFinding {
+        val gateWord = if (g.kind == GateKind.UNDELETABLE) "deletes a record that is a member of ${g.refinement}" else "writes the frozen field ${field} of a record that is a member of ${g.refinement}"
+        if (witness == null) {
+            return if (tableauPossible) GateFinding(ctx.name, g.kind, g.refinement, text, field, GateAnswer.ERROR, "$said The rule $gateWord when its trigger holds, and the witness search was not asked to confirm that a firing can happen.", example = sketch)
+            else GateFinding(ctx.name, g.kind, g.refinement, text, field, GateAnswer.COULD_NOT_TELL, said, example = sketch)
+        }
+        val scheduled = isScheduled(ctx.decl)
+        val bases = shapesNamed(g.refinement)
+        val target = WitnessTarget.forWrite(ctx.name, g.refinement, field, { shape -> sameShape(shape, bases) }) { books, id, name ->
+            membership.holds(books, id, conditions.expanded(conditions.refinement(name)!!.condition))
+        }
+        val result = try {
+            searchEngine.search(target, example, scheduled, ctx.name)
+        } catch (e: RuntimeException) {
+            WitnessResult.CannotSearch("the search stopped: ${e.message ?: e.javaClass.simpleName}", 0)
+        }
+        if (result is WitnessResult.Found) {
+            return GateFinding(ctx.name, g.kind, g.refinement, text, field, GateAnswer.ERROR,
+                "$said The rule $gateWord, and the witness shows a sequence of transactions from empty books that reaches the firing. " +
+                    if (g.kind == GateKind.UNDELETABLE) "A record in an undeletable refinement may not be deleted by any rule." else "A frozen field may not be written by any rule while the record is a member.",
+                example = sketch, search = result)
+        }
+        val stop = when (result) {
+            is WitnessResult.NoWitness -> "the search found none (the search stopped at ${result.bound}, having expanded ${result.states} states)"
+            is WitnessResult.CannotSearch -> "the search could not run (${result.reason})"
+            is WitnessResult.Found -> "a witness was found"
+        }
+        return GateFinding(ctx.name, g.kind, g.refinement, text, field, GateAnswer.COULD_NOT_TELL,
+            "The tableau suspects an error: the rule $gateWord when its trigger holds. $said The checker reports an error only when the witness search finds a sequence of transactions from empty books " +
+                "that reaches a state in which the rule fires on a member, and $stop. The books of the tableau may be a state that no act and no rule can produce, so the spec is allowed.",
+            suspected = true, example = sketch, search = result)
+    }
 
     /**
      * Finds the constraints that hold in every settled state because of the rules alone. The proof is an induction over the commits of the transactions.

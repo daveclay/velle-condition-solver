@@ -13,8 +13,11 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | rule can never fire | 0 |
 | could not tell | 3 |
 | safe | 3 |
+| writes against undeletable and frozen: error | 0 |
+| writes against undeletable and frozen: could not tell | 0 |
+| writes against undeletable and frozen: safe | 1 |
 
-The tableau took 655 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 643 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -52,6 +55,16 @@ For each rule below, the checker could not decide, and the reason says what stop
 ## Rules that can never fire
 
 None.
+
+## Writes that an undeletable or frozen refinement forbids
+
+A refinement can declare `undeletable`, which forbids every rule to delete a record while the record is a member, and `frozen`, which forbids every rule to write the named fields (or every stored field, for a bare `frozen`) of a record that was a member before the commit. These gates limit what the rules may do. They do not describe a state that an act is refused into, so the test is strict: one firing of a rule that meets a member is an error, even when other firings of the rule write harmlessly. Only a firing that can happen counts. Membership is judged in the state that the firing reads, so the question for the tableau is whether the trigger of the rule can hold together with membership in the refinement. When the tableau says no, the write is safe. Otherwise the finding is a suspected error, and it is an error only when the witness search finds a sequence of transactions from empty books that reaches a state in which the rule fires on a member.
+
+1 of 1 pair of a write and a gate is safe.
+
+| rule | write | refinement | gate | why safe |
+|---|---|---|---|---|
+| ApplyAssignment | the assignment ticket.assignee | ClosedTicket | frozen | The trigger of the rule cannot hold together with membership in ClosedTicket, in the state that the firing reads. this.ticket must be a ClosedTicket (from part 2), and must not be one (from the prohibition 5: never (AssignTicket where ticket is ClosedTicket)). |
 
 ## Safe
 
