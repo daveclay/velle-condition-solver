@@ -2,6 +2,8 @@
 
 The mutation test (notes/mutation-scorecard.md) found the gaps listed here. Each item says what was found, what was recommended, and what was decided. An item stays here until the work is done or dropped.
 
+This note is the hub of a discussion with the project owner that began on 2026-12-12 and is being taken in parts. The notes that belong to the same discussion are notes/mutation-scorecard.md, which started the discussion, and notes/witness-measurement.md, which is the measurement in progress.
+
 ## Decided principle: a false alarm is worse than "not checked" (2026-12-12)
 
 A false alarm means that the author wrote a valid spec and cannot run the spec, because the validator was wrong. The validator is already accepted as unable to check everything, and a runtime failure can still happen where the validator cannot tell. So an error must be certain. When a false alarm is found, the first step is to look for a way to make the check narrow and accurate. Where the checker still cannot be certain, the spec is allowed and the finding is "could not tell". When a false alarm cannot be narrowed away and the spec reads poorly, an advisory can name the clearer spelling.
