@@ -25,6 +25,10 @@ import java.io.File
  * checks the example with the independent evaluator.
  * With the flags `--refusals --cross-check`, the program asks every refusal question over the Velle examples and the examples of this project,
  * and checks every example that a finding keeps with the independent evaluator, by applying the writes of the rule to the example. No report is written.
+ * With the flags `--refusals --witness`, the program searches for a witness of every error and scheduled error (and, listed apart, every input refused at the end):
+ * a sequence of transactions from empty books after which the start of the finding ends in the forbidden state. The flags `--witness-seconds N` and `--witness-steps N`
+ * set the limits of the search (10 seconds and 8 steps by default). No finding and no report changes. The path may be a spec or a folder; with no path the program reads
+ * the Velle examples, the examples of this project, and the mutants.
  * With the flag `--inventory`, the program writes `reports/unsettled-inventory.md`, which sorts the pairs that the map leaves
  * not settled by what blocks them.
  */
@@ -40,9 +44,18 @@ fun main(arguments: Array<String>) {
         }
     }
     // The word after --prohibitions is the value of the flag, not the path of a spec.
-    val positional = arguments.filterIndexed { i, a -> !a.startsWith("--") && !(flagAt >= 0 && i == flagAt + 1) }
+    val valueFlags = listOf("--witness-seconds", "--witness-steps").map { arguments.indexOf(it) }.filter { it >= 0 }.map { it + 1 }
+    val positional = arguments.filterIndexed { i, a -> !a.startsWith("--") && !(flagAt >= 0 && i == flagAt + 1) && i !in valueFlags }
     if ("--map" in arguments) {
         mapRefinements(positional.firstOrNull(), use)
+        return
+    }
+    if ("--witness" in arguments && "--refusals" in arguments) {
+        val secondsAt = arguments.indexOf("--witness-seconds")
+        val seconds = if (secondsAt < 0) 10L else arguments.getOrNull(secondsAt + 1)?.toLongOrNull() ?: 10L
+        val stepsAt = arguments.indexOf("--witness-steps")
+        val steps = if (stepsAt < 0) 8 else arguments.getOrNull(stepsAt + 1)?.toIntOrNull() ?: 8
+        findWitnesses(positional.firstOrNull(), seconds, steps)
         return
     }
     if ("--cross-check" in arguments && "--refusals" in arguments) {

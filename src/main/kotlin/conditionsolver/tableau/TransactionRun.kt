@@ -119,6 +119,18 @@ class TransactionRun(
     private val reading: AbsentMembership = AbsentMembership.NOT_IN_ANY,
     private val depthBound: Int = 4,
     private val firingBound: Int = 200,
+    /**
+     * When true, a deletion lets go of the optional references that point at the deleted record: in the commit that deletes the record, every optional
+     * `one` field that holds the record is set to absent (Reference section 6 and 12: only a required reference holds its target, and the other kinds
+     * let go). The default is false, which keeps a pointer that dangles, as the earlier runs did. The witness search turns the option on.
+     */
+    private val releaseOptionalReferences: Boolean = false,
+    /**
+     * When true, the run reads the compact creation `Shape for <record> name: value ...`: the record fills the one stored field of the new shape whose type accepts
+     * the record's shape (Reference section 14). The default is false, and the run then stops with [TransactionResult.CannotRun] at such a creation, as the earlier runs did.
+     * The run still stops when no field or more than one field takes the record.
+     */
+    private val readCompactFor: Boolean = false,
 ) {
     private val model = conditions.model
     private val checker = RefusalChecker(conditions, reading)
@@ -131,6 +143,49 @@ class TransactionRun(
 
     /** Runs the transaction that [start] begins on the books [books], which are a settled state. */
     fun run(books: Example, start: TransactionStart): TransactionResult = Run(books).go(start)
+
+    private val membership = Evaluator(conditions, reading)
+
+    /**
+     * Whether the record [id] of [books] belongs to the condition of the rule [rule], or null when the evaluator cannot decide (the reason is in
+     * [membershipWhy]). A record that is not in the books, or has another shape than the rule is about, does not belong.
+     */
+    fun isMember(books: Example, rule: String, id: Int): Boolean? {
+        val resolved = conditions.rules.firstOrNull { it.name == rule } ?: return false
+        val record = books.record(id) ?: return false
+        if (!aboutShape(resolved, record.shape)) return false
+        return membership.holds(books, id, conditions.expanded(resolved.condition))
+    }
+
+    /** The reason for the last null answer of [isMember]. */
+    val membershipWhy: String? get() = membership.why
+
+    /**
+     * The firings that a tick of the schedule [schedule] makes on [books], as pairs of a rule and a record, in the order of the rules of the spec. A rule that names
+     * the schedule with an entry condition fires once for each current member of the condition. [unsupported] holds a reason for each rule that names the schedule
+     * in the exit form, because a tick of that form needs the leavers at the tick commit, which a single state cannot give. A rule that the evaluator cannot decide
+     * for some record is also listed in [unsupported].
+     */
+    fun scheduledFirings(books: Example, schedule: String): ScheduledFirings {
+        val firings = mutableListOf<Pair<String, Int>>()
+        val unsupported = mutableListOf<String>()
+        for (rule in conditions.rules) {
+            if (schedule !in rule.decl.triggers) continue
+            if (rule.decl.trigger.exit) { unsupported += "the rule ${rule.name} names the schedule $schedule in the exit form"; continue }
+            for (r in books.records) {
+                if (!aboutShape(rule, r.shape)) continue
+                when (isMember(books, rule.name, r.id)) {
+                    true -> firings += rule.name to r.id
+                    false -> {}
+                    null -> unsupported += "the condition of ${rule.name} for record #${r.id}: ${membership.why ?: "the evaluator could not decide"}"
+                }
+            }
+        }
+        return ScheduledFirings(firings, unsupported)
+    }
+
+    /** The answer of [scheduledFirings]. */
+    data class ScheduledFirings(val firings: List<Pair<String, Int>>, val unsupported: List<String>)
 
     private fun sameShape(a: String, b: String): Boolean {
         val named = setOf(b) + model.basesOf(b)
@@ -238,9 +293,26 @@ class TransactionRun(
             state = ApplyWrite.apply(state, others, nextId)
             nextId = maxOf(nextId, highestId(state) + 1)
             for (d in deletes) this.deleted.putIfAbsent(d, before.record(d)?.shape ?: "?")
+            if (releaseOptionalReferences && deletes.isNotEmpty()) state = release(state, deletes.toSet(), before)
             process(before, deletes.toSet(), inherited, depth)
             // The commit closes: a deleted record leaves the state.
             if (deletes.isNotEmpty()) state = without(state, deletes.toSet())
+        }
+
+        /** Lets go of the optional references that point at a record of [gone]. A required reference keeps the pointer, so that the end check can find it. */
+        private fun release(example: Example, gone: Set<Int>, before: Example): Example {
+            val records = example.records.map { r ->
+                val letGo = r.links.filter { (field, target) -> target in gone && !isHolding(r.shape, field, target!!, before) }.keys
+                if (letGo.isEmpty()) r
+                else ExampleRecord(r.id, r.shape, r.label, r.values, r.links.mapValues { (f, t) -> if (f in letGo) null else t }, r.many)
+            }
+            return Example(records, example.now, example.today, example.showClock)
+        }
+
+        /** Whether the field [field] of a record of [shape] is a required reference that holds the deleted record [target]. */
+        private fun isHolding(shape: String, field: String, target: Int, before: Example): Boolean {
+            val targetShape = before.record(target)?.shape ?: return false
+            return model.holdingFields(targetShape).any { h -> sameShape(shape, h.shape) && h.field == field }
         }
 
         // ── Which rules fire for a commit ───────────────────────────────────
@@ -315,9 +387,18 @@ class TransactionRun(
                         PlannedWrite.Assign(value(prefix), field, value(item.value))
                     }
                     is Creation -> {
-                        if (item.forExpr != null) throw Cannot("the rule ${rule.name} creates a ${item.shape} with the compact form `for`, which the run does not read")
+                        if (item.forExpr != null && !readCompactFor) throw Cannot("the rule ${rule.name} creates a ${item.shape} with the compact form `for`, which the run does not read")
                         if (item.alias != null) throw Cannot("the rule ${rule.name} names the ${item.shape} that the rule creates with `as`, which the run does not read")
-                        PlannedWrite.Create(item.shape, item.fields.associate { it.name to value(it.value) })
+                        val given = item.fields.associate { it.name to value(it.value) }.toMutableMap()
+                        if (item.forExpr != null) {
+                            val path = item.forExpr as? PathExpr ?: throw Cannot("the rule ${rule.name} creates a ${item.shape} for something that is not a path")
+                            val targetShape = if (path.root == "this" && path.segs.isEmpty()) subject else runCatching { model.pathElementShape(path, subject) }.getOrNull()
+                                ?: throw Cannot("the rule ${rule.name} creates a ${item.shape} for ${Printer.expr(path)}, whose shape the run cannot tell")
+                            val fields = model.typeMatchedFields(item.shape, targetShape).filter { it !in given }
+                            val field = fields.singleOrNull() ?: throw Cannot("the rule ${rule.name} creates a ${item.shape} for a $targetShape, and ${fields.size} fields of the ${item.shape} take a $targetShape")
+                            given[field] = value(path)
+                        }
+                        PlannedWrite.Create(item.shape, given)
                     }
                     is DeleteStmt -> PlannedWrite.Delete(value(item.target))
                     is ForEach -> throw Cannot("the rule ${rule.name} has a `for each` block, which the run does not read")

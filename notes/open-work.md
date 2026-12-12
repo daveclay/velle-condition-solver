@@ -2,13 +2,13 @@
 
 The mutation test (notes/mutation-scorecard.md) found the gaps listed here. Each item says what was found, what was recommended, and what was decided. An item stays here until the work is done or dropped.
 
-This note is the hub of a discussion with the project owner that began on 2026-12-12 and is being taken in parts. The notes that belong to the same discussion are notes/mutation-scorecard.md, which started the discussion, and notes/witness-measurement.md, which is the measurement in progress.
+This note is the hub of a discussion with the project owner that began on 2026-12-12 and is being taken in parts. The notes that belong to the same discussion are notes/mutation-scorecard.md, which started the discussion, and notes/witness-measurement.md, which measures how many errors can be shown reachable from empty books.
 
 ## Decided principle: a false alarm is worse than "not checked" (2026-12-12)
 
 A false alarm means that the author wrote a valid spec and cannot run the spec, because the validator was wrong. The validator is already accepted as unable to check everything, and a runtime failure can still happen where the validator cannot tell. So an error must be certain. When a false alarm is found, the first step is to look for a way to make the check narrow and accurate. Where the checker still cannot be certain, the spec is allowed and the finding is "could not tell". When a false alarm cannot be narrowed away and the spec reads poorly, an advisory can name the clearer spelling.
 
-The witness search is the measurement that tests this principle against today's errors (notes/witness-measurement.md, in progress). No finding changes until the measurement is reviewed.
+The witness search is the measurement that tests this principle against today's errors (notes/witness-measurement.md). The first run, on 2026-12-12, gave a witness for 6 of the 8 errors and scheduled errors, each in 13 ms or less, and lost no true catch from the scorecard. The two errors without a witness are the known false alarm in mem-open-guard-dropped and an error in bk-dropped-other-not-self that is true only vacuously: no booking can ever be saved, so no cancellation can name one. The real Velle examples have no errors at all, so the run says nothing yet about real specs. Of 49 neutral "refused at the end" findings, 24 could not be searched, because the search cannot supply the actor of an act such as `by Staff`. No finding changes until the project owner decides how witnesses are used.
 
 ## 1. A bound from the refusal of an act — done
 
