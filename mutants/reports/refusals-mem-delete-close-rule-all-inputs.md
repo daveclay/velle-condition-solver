@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 2 |
 | safe | 3 |
 
-The tableau took 734 ms.
+The tableau took 704 ms.
 
 ## Errors
 
@@ -40,7 +40,7 @@ None.
 
 For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
 
-- **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequence OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
+- **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequences that the tree follows, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
   On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member, the tableau stopped: more than 300 branches were tried.
 - **ApplyCharge**, through the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequence OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
   On the path where ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member, the tableau stopped: more than 300 branches were tried.
@@ -79,9 +79,13 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: the act Visit: the prohibitions about Visit give minutes >= 0.
   - Writer: no rule writes Visit.minutes.
 
-Fields that start at a constant, where the bound at the constant was tried and not proven (8 candidates in all were not proven):
+- **Deposit.amount >= 0**
+  - Creator: rule RecordDeposit creates Deposit with amount = amount, which never breaks the bound (using the prohibition 3: never (MakeDeposit where amount <= 0)).
+  - Writer: no rule writes Deposit.amount.
 
-- Member.balance >= 0: the rule ApplyDeposit assigns member.balance = member.balance + amount, which can break the bound.
+Fields that start at a constant, where the bound at the constant was tried and not proven (9 candidates in all were not proven):
+
+- Member.balance >= 0: the rule ApplyCharge assigns member.balance = member.balance - amount, which can break the bound.
 - Member.balance <= 0: the rule ApplyDeposit assigns member.balance = member.balance + amount, which can break the bound.
 - Member.lowestBalance >= 0: the rule TrackLowestBalance assigns this.lowestBalance = min(this.lowestBalance, this.balance), which can break the bound.
 - Member.visitCount <= 0: the rule CountVisit assigns member.visitCount = member.visitCount + 1, which can break the bound.

@@ -10,12 +10,12 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | inputs refused at transaction end: door refusal with a gap | 0 |
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 0 |
-| error: a scheduled firing can end in a forbidden state | 2 |
+| error: a scheduled firing can end in a forbidden state | 1 |
 | rule can never fire | 0 |
-| could not tell | 2 |
+| could not tell | 3 |
 | safe | 2 |
 
-The tableau took 211 ms.
+The tableau took 277 ms.
 
 ## Errors
 
@@ -25,33 +25,6 @@ None.
 
 A rule that names a schedule is fired by a tick with nobody waiting for the answer, and a refused firing comes back at every tick until someone fixes the record or the spec. So the report holds such a rule to the strict test: the rule is an error as soon as one firing can end the transaction in a state that a constraint forbids. The transaction of a tick is the firing of the rule for a record that meets the condition of the rule on settled books (every constraint holds), plus every consequence that fires on commit, depth first, until nothing fires. Only the settled end state counts. Each case below has an example from the tableau and a concrete run of the whole transaction on that example, made without the tableau. The books of an example meet the shapes and the prohibitions and nothing more, so an example may hold a state that no act and no rule can produce.
 
-- **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequence OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 0).
-  The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can end the transaction of the tick in a state that the constraint refuses. The path that does so: ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode fires for the record this.member; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member. The rules that the tree followed are OpenDelinquencyEpisode.
-
-  An example of the books and of the record that the tick fires the rule for (record #0 is the record):
-
-  ```
-  #0 Deposit (this): amount=-1, applied=false, member=#1
-  #1 Member (this.member): name="text 1", signupEmail="text 2", joinedOn=2024-10-04T00:00, lastChangedOn=2024-10-04T00:00, balance=0, lowestBalance=0, visitCount=0, suspended=false, engagementScore=0, referredBy=none
-  ```
-
-  The concrete run of the whole transaction on this example:
-
-  ```
-  settled
-  firings:
-    ApplyDeposit for #0 (Deposit)
-      TrackLowestBalance for #1 (Member)
-      OpenDelinquencyEpisode for #1 (Member)
-  settled state:
-    #0 Deposit (this): amount=-1, applied=true, member=#1
-    #1 Member (this.member): name="text 1", signupEmail="text 2", joinedOn=2024-10-04T00:00, lastChangedOn=2024-10-04T00:00, balance=-1, lowestBalance=-1, visitCount=0, suspended=false, engagementScore=0, referredBy=none
-    #2 DelinquencyFlag (created by the rule): flaggedOn=2024-10-04, member=#1
-  broken constraints:
-    4: never (Member where count(OpenDelinquencyFlag where member == this) > 0): broken by #1
-  ```
-
-  Confirmed by the concrete run: the transaction settles with the constraint broken.
 - **ApplyCharge**, through the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequence OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 0).
   The rule names a schedule, so a tick fires the rule with nobody waiting for the answer. A firing for a record that meets the condition of the rule on settled books can end the transaction of the tick in a state that the constraint refuses. The path that does so: ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode fires for the record this.member; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member. The rules that the tree followed are OpenDelinquencyEpisode.
 
@@ -97,6 +70,8 @@ None.
 
 For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
 
+- **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequences that the tree follows, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 0).
+  On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at.
 - **OpenDelinquencyEpisode**, through the creation of a DelinquencyFlag record from { member: this, flaggedOn: today }, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 0).
   Every firing of the rule that the tableau followed ends the transaction in a state that the constraint refuses. However, AdmitMember, CloseDelinquencyEpisode may still be waiting to run in the same transaction, and those rules move what the constraint reads, so the tableau cannot tell whether a later firing changes the state back.
 - **CloseDelinquencyEpisode**, through the writes of the rule and of its consequences, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 0).
@@ -135,9 +110,13 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: the act Visit: the prohibitions about Visit give minutes >= 0.
   - Writer: no rule writes Visit.minutes.
 
-Fields that start at a constant, where the bound at the constant was tried and not proven (8 candidates in all were not proven):
+- **Deposit.amount >= 0**
+  - Creator: rule RecordDeposit creates Deposit with amount = amount, which never breaks the bound (using the prohibition 3: never (MakeDeposit where amount <= 0)).
+  - Writer: no rule writes Deposit.amount.
 
-- Member.balance >= 0: the rule ApplyDeposit assigns member.balance = member.balance + amount, which can break the bound.
+Fields that start at a constant, where the bound at the constant was tried and not proven (9 candidates in all were not proven):
+
+- Member.balance >= 0: the rule ApplyCharge assigns member.balance = member.balance - amount, which can break the bound.
 - Member.balance <= 0: the rule ApplyDeposit assigns member.balance = member.balance + amount, which can break the bound.
 - Member.lowestBalance >= 0: the rule TrackLowestBalance assigns this.lowestBalance = min(this.lowestBalance, this.balance), which can break the bound.
 - Member.visitCount <= 0: the rule CountVisit assigns member.visitCount = member.visitCount + 1, which can break the bound.

@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 1 |
 
-The tableau took 44 ms.
+The tableau took 47 ms.
 
 ## Errors
 
@@ -111,6 +111,22 @@ Each bound below holds for every record of the shape in every state that the act
 - **CollectionTask.dayMark >= 0**
   - Creator: the act CollectionTask: the prohibitions about CollectionTask give dayMark >= 0.
   - Writer: no rule writes CollectionTask.dayMark.
+
+- **ObservationCorrection.correctedSeverity >= 0**
+  - Creator: rule ApplyCorrection creates ObservationCorrection with correctedSeverity = correctedSeverity, which never breaks the bound (using the prohibition 7: never (CorrectObservation where (correctedSeverity < 0) or (correctedSeverity > 100))).
+  - Writer: no rule writes ObservationCorrection.correctedSeverity.
+
+- **ObservationCorrection.correctedSeverity <= 100**
+  - Creator: rule ApplyCorrection creates ObservationCorrection with correctedSeverity = correctedSeverity, which never breaks the bound (using the prohibition 7: never (CorrectObservation where (correctedSeverity < 0) or (correctedSeverity > 100))).
+  - Writer: no rule writes ObservationCorrection.correctedSeverity.
+
+- **ObservationCorrection.previousSeverity >= 0** (proven in pass 2, using the bounds proven before)
+  - Creator: rule ApplyCorrection creates ObservationCorrection with previousSeverity = observation.diseaseSeverity, which never breaks the bound.
+  - Writer: no rule writes ObservationCorrection.previousSeverity.
+
+- **ObservationCorrection.previousSeverity <= 100** (proven in pass 2, using the bounds proven before)
+  - Creator: rule ApplyCorrection creates ObservationCorrection with previousSeverity = observation.diseaseSeverity, which never breaks the bound.
+  - Writer: no rule writes ObservationCorrection.previousSeverity.
 
 ## Advisory: constraints that the rules already guarantee
 

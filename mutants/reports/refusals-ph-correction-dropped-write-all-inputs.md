@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 2 |
 | safe | 5 |
 
-The tableau took 1051 ms.
+The tableau took 1343 ms.
 
 ## Errors
 
@@ -244,7 +244,7 @@ Each bound below holds for every record of the shape in every state that the act
 
 - **Drug.reorderPoint >= 0**
   - Creator: the act Drug: the prohibitions about Drug give reorderPoint >= 0.
-  - Writer: rule ApplyReorderPoint assigns drug.reorderPoint = reorderPoint, which keeps the bound when the old value meets the bound.
+  - Writer: rule ApplyReorderPoint assigns drug.reorderPoint = reorderPoint, which keeps the bound when the old value meets the bound (using the prohibition 6: never (SetReorderPoint where reorderPoint < 0)).
 
 - **StockLot.received >= 0**
   - Creator: the act StockLot: the prohibitions about StockLot give received >= 0.
@@ -263,8 +263,24 @@ Each bound below holds for every record of the shape in every state that the act
   - Writer: no rule writes Prescription.refillsAuthorized.
 
 - **Fill.quantity >= 0**
-  - Creator: rule RecordFill creates Fill with quantity = quantity, which never breaks the bound.
+  - Creator: rule RecordFill creates Fill with quantity = quantity, which never breaks the bound (using the prohibition 22: never (FillPrescription where (quantity <= 0) or (quantity > prescription.quantity))).
   - Writer: no rule writes Fill.quantity.
+
+- **CountConfirmation.counted >= 0**
+  - Creator: rule ConfirmCount creates CountConfirmation with counted = counted, which never breaks the bound (using the prohibition 11: never (CountLot where counted < 0)).
+  - Writer: no rule writes CountConfirmation.counted.
+
+- **Fill.unitPrice >= 0**
+  - Creator: rule RecordFill creates Fill with unitPrice = lot.drug.unitPrice, which never breaks the bound (using the prohibition 4: never (PriceChange where unitPrice < 0)).
+  - Writer: no rule writes Fill.unitPrice.
+
+- **ClaimResponse.paidAmount >= 0**
+  - Creator: rule RecordAdjudication creates ClaimResponse with paidAmount = paidAmount, which never breaks the bound (using the prohibition 30: never (Adjudication where (paidAmount < 0) or (patientPays < 0))).
+  - Writer: no rule writes ClaimResponse.paidAmount.
+
+- **ClaimResponse.patientPays >= 0**
+  - Creator: rule RecordAdjudication creates ClaimResponse with patientPays = patientPays, which never breaks the bound (using the prohibition 30: never (Adjudication where (paidAmount < 0) or (patientPays < 0))).
+  - Writer: no rule writes ClaimResponse.patientPays.
 
 ## Advisory: constraints that the rules already guarantee
 

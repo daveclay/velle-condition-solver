@@ -70,7 +70,9 @@ data class ProvenBounds(val proven: List<ProvenBound>, val unproven: List<Unprov
  * Proves simple bounds on stored numbers from the rules, by induction.
  *
  * A candidate is `f >= c` or `f <= c` for a stored, non-optional number `f` of a shape `S` and a constant `c`. The candidates are the starting value of
- * every field with `initially c` (both sides), and every constant that the conditions of the spec compare with the field (both sides).
+ * every field with `initially c` (both sides), and every constant that the conditions of the spec compare with the field (both sides),
+ * and every constant in the refusals of an act that a rule triggers on, for each field that the rule creates or writes. The refusals of the act are facts about the act record
+ * in the proof, because Velle checks them when the act arrives, so a rule that copies an act field into a stored field keeps the bound that the refusal states.
  * A candidate is proven when all of these hold:
  *
  * - **Every way that a record of S comes to exist gives `f` a value within the bound.** A record that arrives with an act, or as a part of an act,
@@ -244,7 +246,39 @@ class InductiveFacts(
             }
         }
         for (c in conditions.all) reader.condition(conditions.expanded(c))
+
+        // The refusals of an act are facts about every act record that a rule reads. A rule that triggers on the act copies a field of the act into a stored field,
+        // and the constants in the refusals of the act are the bounds that the stored field may keep. Constants that appear nowhere else would be missed otherwise.
+        for (r in conditions.rules) {
+            val act = r.bases.singleOrNull()?.takeIf { it in model.transients } ?: continue
+            val constants = actConstants(act)
+            if (constants.isEmpty()) continue
+            val v = view(r.name)
+            val targets = mutableListOf<Pair<String, String>>()
+            for (c in v.creations) if (!c.inLoop && c.item.forExpr == null) c.item.fields.forEach { targets += c.item.shape to it.name }
+            for (a in v.assignments) if (!a.inLoop) {
+                val target = try { v.value(a.item.target) } catch (e: RuntimeException) { null }
+                if (target is Field && !target.derived) targets += target.owner to target.name
+            }
+            for ((shape, field) in targets) for (constant in constants) add(shape, field, constant, false)
+        }
         return found.values.toList()
+    }
+
+    /** The numbers that the prohibitions about the act [act] compare with a field, which are the constants that the door refusals of the act state. */
+    private fun actConstants(act: String): List<Literal> {
+        val found = mutableListOf<Literal>()
+        val reader = object : Rewriter() {
+            override fun condition(c: Condition): Condition {
+                if (c is Compare) {
+                    if (c.left is Field && c.right is Literal) found += c.right as Literal
+                    if (c.right is Field && c.left is Literal) found += c.left as Literal
+                }
+                return super.condition(c)
+            }
+        }
+        for (p in conditions.prohibitions) if (p.bases.singleOrNull() == act) reader.condition(conditions.expanded(p.condition))
+        return found
     }
 
     // ── One proof ───────────────────────────────────────────────────────────
@@ -285,8 +319,9 @@ class InductiveFacts(
                 if (starting.unresolvedReasons().isNotEmpty() || readsRecords(starting)) throw Stop("the starting value of ${b.field} reads another record, so the proof cannot tell what the rule creates")
                 starting to "the starting value ${Printer.expr(start)}"
             }
-            when (tableauFor(v.booksRead).canAllHold(subject, v.triggerParts + violated(value, b))) {
-                is Verdict.Contradictory -> creators += "rule $rule creates $shape with $said, which never breaks the bound"
+            val verdict = tableauFor(v.booksRead).canAllHold(subject, v.triggerParts + violated(value, b))
+            when (verdict) {
+                is Verdict.Contradictory -> creators += "rule $rule creates $shape with $said, which never breaks the bound${named(verdict)}"
                 else -> throw Stop("the rule $rule creates $shape with $said, which can break the bound")
             }
         }
@@ -304,14 +339,21 @@ class InductiveFacts(
                 val old = v.value(a.target)
                 if (old !is Field) throw Stop("the target ${Printer.expr(a.target)} of the rule ${r.name} is not a stored field of a record")
                 val parts = v.triggerParts + kept(old, b) + violated(v.value(a.value), b)
-                when (tableauFor(v.booksRead).canAllHold(subject, parts)) {
-                    is Verdict.Contradictory -> writers += "rule ${r.name} assigns ${Printer.expr(a.target)} = ${Printer.expr(a.value)}, which keeps the bound when the old value meets the bound"
+                val verdict = tableauFor(v.booksRead).canAllHold(subject, parts)
+                when (verdict) {
+                    is Verdict.Contradictory -> writers += "rule ${r.name} assigns ${Printer.expr(a.target)} = ${Printer.expr(a.value)}, which keeps the bound when the old value meets the bound${named(verdict)}"
                     else -> throw Stop("the rule ${r.name} assigns ${Printer.expr(a.target)} = ${Printer.expr(a.value)}, which can break the bound")
                 }
             }
         }
         if (writers.isEmpty()) writers += "no rule writes ${shape}.${b.field}"
         return ProvenBound(b, pass, creators, writers)
+    }
+
+    /** The prohibitions that the clash of a proof names, such as the refusal of an act, as a phrase for a reason line. Empty when the clash names none. */
+    private fun named(verdict: Verdict.Contradictory): String {
+        val written = verdict.prohibitions.distinct().mapNotNull { n -> conditions.prohibitions.getOrNull(n - 1)?.let { "$n: ${it.written}" } }
+        return if (written.isEmpty()) "" else " (using the prohibition ${written.joinToString("; ")})"
     }
 
     /** Whether the value reads any record, which a starting value must not do when it is read from the state of another record. */

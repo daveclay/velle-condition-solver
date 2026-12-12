@@ -192,4 +192,39 @@ class InductiveFactsTest {
         // Without the bound, a state with a negative peak is allowed, and the strict test finds it.
         assertEquals(RefusalKind.SCHEDULED_ERROR, trim("value").kind)
     }
+
+    @Test
+    fun `a field that a rule copies from an act is bounded by the refusals of the act`() {
+        val spec = """
+            shape Member { balance: decimal initially 0 }
+            transient act MakeDeposit { member: one Member
+                                        amount: decimal }
+            %s
+            shape Deposit { member: one Member
+                            amount: decimal }
+            rule RecordDeposit when MakeDeposit { Deposit from { member: member, amount: amount } }
+        """
+        val refused = bounds(spec.format("never (MakeDeposit where amount <= 0)"))
+        val found = assertNotNull(refused.proven("Deposit.amount >= 0"), refused.toString())
+        assertTrue(found.creators.any { "RecordDeposit" in it }, found.creators.toString())
+        // The reason names the refusal of the act, which the creating step used as a fact about the act record.
+        assertTrue(found.creators.any { "never (MakeDeposit where amount <= 0)" in it }, found.creators.toString())
+        // Without a refusal on the act, the copied amount can be anything.
+        val open = bounds(spec.format(""))
+        assertTrue(open.proven("Deposit.amount >= 0") == null, open.toString())
+    }
+
+    @Test
+    fun `a write of an act field keeps a bound only when the refusal of the act states the bound`() {
+        val spec = """
+            shape Vendor { score: integer initially 0 }
+            never (Vendor where score < 0)
+            transient act Praise { vendor: one Vendor
+                                   points: integer }
+            %s
+            rule Add when Praise { vendor.score = vendor.score + points }
+        """
+        assertNotNull(bounds(spec.format("never (Praise where points < 0)")).proven("Vendor.score >= 0"))
+        assertTrue(bounds(spec.format("")).proven("Vendor.score >= 0") == null)
+    }
 }

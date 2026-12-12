@@ -14,7 +14,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 
-The tableau took 12 ms.
+The tableau took 7 ms.
 
 ## Errors
 
@@ -60,7 +60,11 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: the act LineItem: the prohibitions about LineItem give quantity >= 0.
   - Writer: no rule writes LineItem.quantity.
 
-Fields that start at a constant, where the bound at the constant was tried and not proven (2 candidates in all were not proven):
+- **Payment.amount >= 0**
+  - Creator: rule RecordPayment creates Payment with amount = amount, which never breaks the bound (using the prohibition 2: never (SubmitPayment where amount <= 0)).
+  - Writer: no rule writes Payment.amount.
+
+Fields that start at a constant, where the bound at the constant was tried and not proven (3 candidates in all were not proven):
 
 - Customer.largestPayment <= 0: the rule TrackLargestPayment assigns invoice.customer.largestPayment = max(invoice.customer.largestPayment, amount), which can break the bound.
 
