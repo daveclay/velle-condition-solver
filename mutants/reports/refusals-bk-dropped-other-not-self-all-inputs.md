@@ -1,0 +1,128 @@
+# Refusals: bk-dropped-other-not-self
+
+A constraint is a `never` or a `requires` over a kept shape, and the constraint must hold in the settled state at the end of a transaction. A required reference that points at a record also holds that record in place. A rule can write a state that a constraint refuses, and Velle then rolls the whole transaction back, including the act that started the transaction, and keeps no record of the refusal. A prohibition over a transient act is different: Velle checks the prohibition once, when the act arrives, so no rule can break the prohibition. For each rule and each constraint that the rule moves, the tableau asked two questions, starting from a state that the rule can read with the trigger of the rule holding. The first question is whether the state that the rule writes can meet the forbidden configuration. When the answer is yes, the second question is whether the rule can also write a state outside the forbidden configuration. A spec is invalid only when the spec contradicts itself whatever the input, so only a rule for which the second answer is no is an error: every firing of the rule leaves a state that the constraint refuses, and the rule can never succeed. When the second answer is yes, some input is refused when the transaction ends instead of at the door, and the report sorts those inputs by what the author probably expected. The report lists two kinds by default, because the author may not have seen them coming. In the first kind, a refusal of the act checks a value that the constraint also reads, and some inputs pass that refusal and are still refused at the end. In the second kind, no refusal reads the value, although the constraint depends only on fields of the act and on literals, so the door could decide the answer from the input alone. Every other input that is refused at the end depends on the books, for example on a key, a count, a held reference, or a field of another record. Such a refusal cannot move to the door, and a spec often means it. The report counts those inputs and lists them only when the command runs with `--all-inputs`. None of these cases is an error.
+
+## Summary
+
+| answer | questions |
+|---|---|
+| error | 2 |
+| inputs refused at transaction end: door refusal with a gap | 0 |
+| inputs refused at transaction end: value check that the door could make | 0 |
+| inputs refused at transaction end: depend on the books | 0 |
+| rule can never fire | 0 |
+| could not tell | 0 |
+| safe | 1 |
+
+The tableau took 56 ms.
+
+## Errors
+
+For each rule below, every firing ends its transaction in a state that a constraint refuses, on every path through the consequences that the tableau followed, and no rule that may still be waiting to run in the same transaction moves what the constraint reads, so the rule can never succeed.
+
+- **Book**, through the creation of a Booking record from { slot: slot, bookedFor: bookedFor }, against 1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot)).
+  Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
+
+  A state that the tableau found (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 BookNow (this): slot=2024-10-04T00:00, bookedFor="text 1"
+  ```
+
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds.
+
+  Confirmed by the concrete run: the transaction settles with the constraint broken.
+
+  The concrete run of the whole transaction on this example:
+
+  ```
+  settled
+  firings:
+    Book for #0 (BookNow)
+  settled state:
+    #0 BookNow (this): slot=2024-10-04T00:00, bookedFor="text 1"
+    #1 Booking (created by the rule): slot=2024-10-04T00:00, bookedFor="text 1", bookedOn=2024-10-04T12:00
+  broken constraints:
+    1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot)): broken by #1
+  ```
+- **ApplyCancel**, through the creation of a Cancellation record from { booking: booking }, against 3: booking: one Booking unique.
+  Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
+
+  A state that the tableau found (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 Cancel (this): booking=#1
+  #1 Booking (this.booking): slot=2024-10-04T00:00, bookedFor="text 1", bookedOn=2024-10-04T00:00
+  #2 Cancellation (a Cancellation of this.booking): cancelledOn=2024-10-04T00:00, booking=#1
+  ```
+
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds.
+
+  Confirmed by the concrete run: the transaction settles with the constraint broken.
+
+  The concrete run of the whole transaction on this example:
+
+  ```
+  settled
+  firings:
+    ApplyCancel for #0 (Cancel)
+  settled state:
+    #0 Cancel (this): booking=#1
+    #1 Booking (this.booking): slot=2024-10-04T00:00, bookedFor="text 1", bookedOn=2024-10-04T00:00
+    #2 Cancellation (a Cancellation of this.booking): cancelledOn=2024-10-04T00:00, booking=#1
+    #3 Cancellation (created by the rule): cancelledOn=2024-10-04T12:00, booking=#1
+  broken constraints:
+    3: booking: one Booking unique: broken by #2, #3
+  ```
+
+## Scheduled rules: a firing can end in a forbidden state
+
+None.
+
+## Inputs that the door check leaves to the end of the transaction: a refusal with a gap
+
+None.
+
+## Inputs that the door check leaves to the end of the transaction: a value check that the door could make
+
+None.
+
+## Inputs refused when the transaction ends because of the books
+
+None.
+
+## Could not tell
+
+None.
+
+## Rules that can never fire
+
+None.
+
+## Safe
+
+For each pair below, the tableau showed that the written state never meets the forbidden configuration, given the state that the rule reads.
+
+| rule | constraint | write | state read |
+|---|---|---|---|
+| ApplyCancel | 1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot)) | creating Cancellation records | all |
+
+## Bounds proven from the rules
+
+None.
+
+## Advisory: constraints that the rules already guarantee
+
+None.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
+
+None.
+
+## Constraints that the tableau cannot read
+
+None.

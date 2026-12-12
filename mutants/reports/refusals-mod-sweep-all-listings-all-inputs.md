@@ -1,0 +1,101 @@
+# Refusals: mod-sweep-all-listings
+
+A constraint is a `never` or a `requires` over a kept shape, and the constraint must hold in the settled state at the end of a transaction. A required reference that points at a record also holds that record in place. A rule can write a state that a constraint refuses, and Velle then rolls the whole transaction back, including the act that started the transaction, and keeps no record of the refusal. A prohibition over a transient act is different: Velle checks the prohibition once, when the act arrives, so no rule can break the prohibition. For each rule and each constraint that the rule moves, the tableau asked two questions, starting from a state that the rule can read with the trigger of the rule holding. The first question is whether the state that the rule writes can meet the forbidden configuration. When the answer is yes, the second question is whether the rule can also write a state outside the forbidden configuration. A spec is invalid only when the spec contradicts itself whatever the input, so only a rule for which the second answer is no is an error: every firing of the rule leaves a state that the constraint refuses, and the rule can never succeed. When the second answer is yes, some input is refused when the transaction ends instead of at the door, and the report sorts those inputs by what the author probably expected. The report lists two kinds by default, because the author may not have seen them coming. In the first kind, a refusal of the act checks a value that the constraint also reads, and some inputs pass that refusal and are still refused at the end. In the second kind, no refusal reads the value, although the constraint depends only on fields of the act and on literals, so the door could decide the answer from the input alone. Every other input that is refused at the end depends on the books, for example on a key, a count, a held reference, or a field of another record. Such a refusal cannot move to the door, and a spec often means it. The report counts those inputs and lists them only when the command runs with `--all-inputs`. None of these cases is an error.
+
+## Summary
+
+| answer | questions |
+|---|---|
+| error | 0 |
+| inputs refused at transaction end: door refusal with a gap | 0 |
+| inputs refused at transaction end: value check that the door could make | 0 |
+| inputs refused at transaction end: depend on the books | 1 |
+| rule can never fire | 0 |
+| could not tell | 0 |
+| safe | 1 |
+
+The tableau took 44 ms.
+
+## Errors
+
+None.
+
+## Scheduled rules: a firing can end in a forbidden state
+
+None.
+
+## Inputs that the door check leaves to the end of the transaction: a refusal with a gap
+
+None.
+
+## Inputs that the door check leaves to the end of the transaction: a value check that the door could make
+
+None.
+
+## Inputs refused when the transaction ends because of the books
+
+Each input described below is refused when the transaction ends, by the named constraint, instead of at the door. The refusal depends on the books (a key, a count, a held reference, a field of another record, or the clock), so the door cannot decide the answer from the input alone. Other inputs that set off the same rule succeed, unless the text says that the tableau could not tell. These cases are not errors.
+
+- **ApplyHandOver**, through the deletion of departing, against required reference Payout.seller, which holds a Seller record.
+  An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
+
+  An example of such an input (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 HandOverAndClose (this): payout=#1, departing=#2, successor=#2
+  #1 Payout (this.payout): amount=0
+  #2 Seller (this.successor): name="text 1"
+  ```
+
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds.
+
+  Confirmed by the concrete run: the transaction settles with the constraint broken.
+
+  An example of an input that sets off the rule and is not refused at the end (the state before the write, with the act and the records that the rule reads):
+
+  ```
+  #0 HandOverAndClose (this): payout=#1, departing=#3, successor=#2
+  #1 Payout (this.payout): amount=0
+  #2 Seller (this.successor): name="text 1"
+  #3 Seller (this.departing): name="text 2"
+  ```
+
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
+
+  Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
+
+## Could not tell
+
+None.
+
+## Rules that can never fire
+
+None.
+
+## Safe
+
+For each pair below, the tableau showed that the written state never meets the forbidden configuration, given the state that the rule reads.
+
+| rule | constraint | write | state read |
+|---|---|---|---|
+| ApplyClose | required reference Payout.seller, which holds a Seller record | the deletion of seller | all |
+
+## Bounds proven from the rules
+
+None.
+
+## Advisory: constraints that the rules already guarantee
+
+None.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
+
+None.
+
+## Constraints that the tableau cannot read
+
+None.

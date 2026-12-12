@@ -1,0 +1,116 @@
+# Refusals: mem-suspend-schedule-removed
+
+A constraint is a `never` or a `requires` over a kept shape, and the constraint must hold in the settled state at the end of a transaction. A required reference that points at a record also holds that record in place. A rule can write a state that a constraint refuses, and Velle then rolls the whole transaction back, including the act that started the transaction, and keeps no record of the refusal. A prohibition over a transient act is different: Velle checks the prohibition once, when the act arrives, so no rule can break the prohibition. For each rule and each constraint that the rule moves, the tableau asked two questions, starting from a state that the rule can read with the trigger of the rule holding. The first question is whether the state that the rule writes can meet the forbidden configuration. When the answer is yes, the second question is whether the rule can also write a state outside the forbidden configuration. A spec is invalid only when the spec contradicts itself whatever the input, so only a rule for which the second answer is no is an error: every firing of the rule leaves a state that the constraint refuses, and the rule can never succeed. When the second answer is yes, some input is refused when the transaction ends instead of at the door, and the report sorts those inputs by what the author probably expected. The report lists two kinds by default, because the author may not have seen them coming. In the first kind, a refusal of the act checks a value that the constraint also reads, and some inputs pass that refusal and are still refused at the end. In the second kind, no refusal reads the value, although the constraint depends only on fields of the act and on literals, so the door could decide the answer from the input alone. Every other input that is refused at the end depends on the books, for example on a key, a count, a held reference, or a field of another record. Such a refusal cannot move to the door, and a spec often means it. The report counts those inputs and lists them only when the command runs with `--all-inputs`. None of these cases is an error.
+
+## Summary
+
+| answer | questions |
+|---|---|
+| error | 0 |
+| inputs refused at transaction end: door refusal with a gap | 0 |
+| inputs refused at transaction end: value check that the door could make | 0 |
+| inputs refused at transaction end: depend on the books | 0 |
+| rule can never fire | 0 |
+| could not tell | 3 |
+| safe | 3 |
+
+The tableau took 748 ms.
+
+## Errors
+
+None.
+
+## Scheduled rules: a firing can end in a forbidden state
+
+None.
+
+## Inputs that the door check leaves to the end of the transaction: a refusal with a gap
+
+None.
+
+## Inputs that the door check leaves to the end of the transaction: a value check that the door could make
+
+None.
+
+## Inputs refused when the transaction ends because of the books
+
+None.
+
+## Could not tell
+
+For each rule below, the tableau could not decide, and the reason says what stopped the tableau.
+
+- **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequence OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
+  On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at. On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member, the tableau stopped: more than 300 branches were tried.
+- **ApplyCharge**, through the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequence OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
+  On the path where ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at. On the path where ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member, the tableau stopped: more than 300 branches were tried.
+- **CloseDelinquencyEpisode**, through the writes of the rule and of its consequences, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
+  The rule or a rule that the rule sets off moves what the constraint reads, so the end state depends on the consequences. The path is cut here: the rule CloseDelinquencyEpisode fires when a record leaves a state or is deleted, so the first firing has no state to read.
+
+## Rules that can never fire
+
+None.
+
+## Safe
+
+For each pair below, the tableau showed that the written state never meets the forbidden configuration, given the state that the rule reads.
+
+| rule | constraint | write | state read |
+|---|---|---|---|
+| AdmitMember | 1: never SelfReferral | the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy } | all |
+| AdmitMember | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy }, and the consequences that the tree follows | all |
+| OpenDelinquencyEpisode | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a DelinquencyFlag record from { member: this, flaggedOn: today } | between |
+
+## Bounds proven from the rules
+
+Each bound below holds for every record of the shape in every state that the acts and the rules can produce, between the commits of a transaction too, although no prohibition states the bound. The proof is by induction: every way that a record of the shape comes to exist gives the field a value within the bound, and every write to the field keeps the bound when the old value meets the bound. A write that keeps the bound is asked with the trigger of the rule and the state that the rule reads. The questions above use each bound as a fact about the records involved, in the same way as a prohibition, and an example of the report meets every bound that the question used. A bound that is proven late may rest on a bound that is proven earlier.
+
+- **Member.lowestBalance <= 0**
+  - Creator: rule AdmitMember creates Member with the starting value 0, which never breaks the bound.
+  - Writer: rule TrackLowestBalance assigns this.lowestBalance = min(this.lowestBalance, this.balance), which keeps the bound when the old value meets the bound.
+
+- **Member.visitCount >= 0**
+  - Creator: rule AdmitMember creates Member with the starting value 0, which never breaks the bound.
+  - Writer: rule CountVisit assigns member.visitCount = member.visitCount + 1, which keeps the bound when the old value meets the bound.
+
+- **Member.engagementScore >= 0**
+  - Creator: rule AdmitMember creates Member with the starting value 0, which never breaks the bound.
+  - Writer: rule ScoreEngagement assigns this.engagementScore = count(visits), which keeps the bound when the old value meets the bound.
+
+- **Visit.minutes >= 0**
+  - Creator: the act Visit: the prohibitions about Visit give minutes >= 0.
+  - Writer: no rule writes Visit.minutes.
+
+Fields that start at a constant, where the bound at the constant was tried and not proven (8 candidates in all were not proven):
+
+- Member.balance >= 0: the rule ApplyDeposit assigns member.balance = member.balance + amount, which can break the bound.
+- Member.balance <= 0: the rule ApplyDeposit assigns member.balance = member.balance + amount, which can break the bound.
+- Member.lowestBalance >= 0: the rule TrackLowestBalance assigns this.lowestBalance = min(this.lowestBalance, this.balance), which can break the bound.
+- Member.visitCount <= 0: the rule CountVisit assigns member.visitCount = member.visitCount + 1, which can break the bound.
+- Member.engagementScore <= 0: the rule ScoreEngagement assigns this.engagementScore = count(visits), which can break the bound.
+
+## Advisory: constraints that the rules already guarantee
+
+Each constraint below holds in every settled state because of the rules alone. Every rule that creates a record of the constrained shape gives the new record values outside the forbidden configuration, and every other write that can move the constraint keeps the record outside the forbidden configuration. The proof never used the constraint itself as a fact about the state after a write. A redundant constraint is not an error. The constraint still keeps the promise if a later change to the rules breaks the guarantee, and the constraint tells a reader of the spec what the author intends. The proof may rest on a refusal at the door, as on every other prohibition that holds before the write, so a constraint and the refusal that the constraint rests on should not both be removed.
+
+- **1: never SelfReferral**
+  Records are created by AdmitMember.
+  - AdmitMember, through the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy }: The written state never meets the forbidden configuration.
+
+- **4: never (Member where count(OpenDelinquencyFlag where member == this) > 1)**
+  Records are created by AdmitMember.
+  - AdmitMember, through the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy }: The written state never meets the forbidden configuration.
+  - OpenDelinquencyEpisode, through the creation of a DelinquencyFlag record from { member: this, flaggedOn: today }: The written state never meets the forbidden configuration.
+  - CloseDelinquencyEpisode, through creating DelinquencyResolution records: The forbidden configuration reads DelinquencyResolution records only in a way that creating DelinquencyResolution records only adds records that the forbidden configuration needs to be absent, so the write cannot produce the forbidden configuration.
+
+## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisories that the tableau could not decide
+
+None.
+
+## Constraints that the tableau cannot read
+
+None.
