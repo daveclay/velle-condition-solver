@@ -553,9 +553,28 @@ The answers, when the first question is possible, depend on the second question:
 
 The other answers are `could not tell` (with the reason), `safe`, and `rule can never fire`. The last one is a note, not an error: the trigger of the rule alone is contradictory (the check runs for
 a rule that has a safe answer), so every answer for the rule is safe for that reason. A constraint that reads the written
-record through a link of another record, a sum or a selection over a collection that the rule adds to, a write inside a `for each` block, a fan-out assignment, and
-several writes that one constraint reads all give `could not tell`. A kept act that sets a rule off is assumed to meet the constraints about its own shape. The index has one
+record through a link of another record, a selection over a collection that the rule adds to, a write inside a `for each` block, a fan-out assignment, and
+several writes that one constraint reads all give `could not tell`. A sum over a collection that the rule adds to is followed (see "A sum that a rule adds to" below). A kept act that sets a rule off is assumed to meet the constraints about its own shape. The index has one
 column for each answer, and the two advisory columns.
+
+### A sum that a rule adds to
+
+When a constraint reads `sum(c, f)` and the rule creates a record that may join the collection `c`, the sum after the write is the sum before the write, plus `f` of the new
+record when the new record belongs to `c`, and plus nothing otherwise. For a filtered collection such as `fills where ConsumingFill`, the question decides membership from the
+values that the creation block gives, and the tableau tries both cases when the values do not decide. The sum before the write is the value in the books that the firing reads, and
+those books are settled, so the constraint holds there. The question then reads as a linear one: for `RecordFill` in the pharmacy example, `quantity <= onHand`, `onHand >= 0`, and
+`onHand - quantity < 0` cannot hold together, so the answer is safe; and for `AdjustCount`, the new balance is `onHand + (counted - onHand) = counted`, which constraint 11 keeps
+above zero. The same form lets the tree of consequences count several creations that join one sum in one transaction (one pass for each created record), so two rules that fire for
+the same act and each add a record are both counted.
+
+The reading stops, with a reason, when it would not be certain. A rule or consequence that writes the summed field, the link that the collection follows, or a field that the filter reads
+is stopped by the test of which writes move the constraint (the same test as for a count), and so is a delete of a record of the collection. A summed field that is not stored, or that
+the new record may leave absent, and a filter that reads the created shape, give `could not tell` with the reason.
+
+The tableau does not reason exactly about a sum, so a question about a sum often ends without an example, because the closing step (see `Closing.kt`) treats the records of the branch as
+the whole database, and a forbidden state may need an earlier record in the collection (an earlier fill that took stock from the lot). Before the question is given up, the tableau asks
+a stronger form for each summed collection: the same question with the extra demand that one record of that collection already exists. An example of a stronger form is an example of the
+question, so the answer stays sound. The mutant `ph-fill-dispensable-received` is found this way, and the witness search then finds a witness of 11 transactions (with `--witness-steps 12`).
 
 ### Which refused inputs the report shows by default
 

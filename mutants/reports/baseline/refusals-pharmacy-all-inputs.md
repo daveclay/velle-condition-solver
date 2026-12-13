@@ -11,13 +11,13 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 5 |
 | rule can never fire | 0 |
-| could not tell | 2 |
-| safe | 6 |
+| could not tell | 0 |
+| safe | 8 |
 | writes against undeletable and frozen: error | 0 |
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 3 |
 
-The tableau took 1373 ms. The witness searches added 20730 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 1047 ms. The witness searches added 20636 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -66,7 +66,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (26 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (15 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 2", identityId="text 5", role="admin"} (the seed breaks no constraint)
@@ -99,7 +99,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (9 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (7 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 5", identityId="text 3", role="admin"} (the seed breaks no constraint)
@@ -146,7 +146,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Not confirmed by the concrete run: the run cannot go on: the rule RefuseFill reads if prescription is Expired then "prescription expired" else if prescription is Discontinued then "prescription discontinued" else if prescription is Exhausted then "no refills remaining" else if prescription is not Cleared then "unresolved allergy or interaction conflict" else "lot ${lot.lotNumber} holds ${lot.onHand}, fewer than the ${quantity} asked for", which is not resolved: expression form not handled as a value.
 
-  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (693 ms):
+  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (612 ms):
 
   ```
   1. act Drug #0 {name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
@@ -241,12 +241,7 @@ Each input described below is refused when the transaction ends, by the named co
 
 ## Could not tell
 
-For each rule below, the checker could not decide, and the reason says what stopped the checker. A rule that the tableau suspected of an error, and for which the witness search found no witness, is listed here with the reason that stopped the search.
-
-- **AdjustCount**, through a write of the rule, against 9: never (StockLot where onHand < 0).
-  The constraint sums a collection of StockAdjustment records that the rule adds to.
-- **RecordFill**, through a write of the rule, against 9: never (StockLot where onHand < 0).
-  The constraint sums a collection of Fill records that the rule adds to.
+None.
 
 ## Rules that can never fire
 
@@ -272,7 +267,9 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | ApplyWithdrawal | 41: unique (drug, effectiveOn) | deleting PriceChange records | all |
 | ApplyReorderPoint | 7: never (Drug where reorderPoint < 0) | the assignment drug.reorderPoint = reorderPoint | all |
+| AdjustCount | 9: never (StockLot where onHand < 0) | the creation of a StockAdjustment record from { lot: lot, delta: counted - lot.onHand, countedBy: actor } | all |
 | ApplyCorrection | 12: never (Prescription where quantity <= 0) | the assignment prescription.quantity = quantity | all |
+| RecordFill | 9: never (StockLot where onHand < 0) | the creation of a Fill record from { prescription: prescription, lot: lot, quantity: quantity, fillNumber: fillNumber, filledBy: filledBy, unitPrice: lot.drug.unitPrice } | all |
 | RecordFill | 25: never (Fill where quantity <= 0) | the creation of a Fill record from { prescription: prescription, lot: lot, quantity: quantity, fillNumber: fillNumber, filledBy: filledBy, unitPrice: lot.drug.unitPrice } | all |
 | RecordVerification | 9: never (StockLot where onHand < 0) | the creation of a Verification record from { fill: fill, pharmacist: actor, outcome: outcome, note: note } | all |
 | ReturnUncollected | 9: never (StockLot where onHand < 0) | the creation of a ReturnToStock record from { fill: this, returnedOn: today } | all |
@@ -349,9 +346,7 @@ Each refusal below turns away only acts that would end in a refused state anyway
 
 ## Advisories that the tableau could not decide
 
-No advisory is reported for the cases below, because the tableau could not tell.
-
-- 11: never (CountLot where counted < 0), rule AdjustCount, 9: never (StockLot where onHand < 0): The constraint sums a collection of StockAdjustment records that the rule adds to.
+None.
 
 ## Constraints that the tableau cannot read
 

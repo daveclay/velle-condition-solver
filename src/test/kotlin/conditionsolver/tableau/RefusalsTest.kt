@@ -226,20 +226,37 @@ class RefusalsTest {
     // ── (f) A form that the first version does not follow ──────────────────────────────────────────────
 
     @Test
-    fun `a constraint that sums the created shape gives could not tell with a reason`() {
-        val f = only(
-            """
+    fun `a constraint that sums the created shape is refused at the end when the act does not bound the amount, and safe when the act does`() {
+        // The tableau used to answer "could not tell" here, because the first version did not follow a sum over a collection that the rule adds to.
+        val spec = """
             shape Account { name: text }
             shape Line { account: one Account
                          amount: integer }
             never (Account where sum(lines, amount) < 0)
             transient act Post { account: one Account
                                  amount: integer }
+            %s
+            rule Apply when Post { Line from { account: account, amount: amount } }
+            """
+        only(spec.format(""), "Apply", RefusalKind.REFUSED_AT_END)
+        only(spec.format("never (Post where amount < 0)"), "Apply", RefusalKind.SAFE)
+    }
+
+    @Test
+    fun `a constraint that selects from the created shape gives could not tell with a reason`() {
+        val f = only(
+            """
+            shape Account { name: text }
+            shape Line { account: one Account
+                         amount: integer }
+            never (Account where latest(lines by amount).amount < 0)
+            transient act Post { account: one Account
+                                 amount: integer }
             rule Apply when Post { Line from { account: account, amount: amount } }
             """,
             "Apply", RefusalKind.COULD_NOT_TELL,
         )
-        assertTrue("sums" in f.reason, f.reason)
+        assertTrue("selects" in f.reason, f.reason)
     }
 
     @Test

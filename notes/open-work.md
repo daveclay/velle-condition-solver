@@ -26,9 +26,9 @@ The checker now tries the constants in the refusals of an act as bounds on the f
 
 In mem-open-guard-dropped, the checker reports errors from a member who is not delinquent yet holds an open flag. No sequence of acts produces that member, because CloseDelinquencyEpisode resolves the flag in the same transaction in which the member leaves Delinquent. The fact spans two records and depends on two rules firing in one transaction. Recommendation: wait for the witness measurement, which will show how often this kind of false alarm happens.
 
-## 3. A constraint over a sum that a rule adds to — open, recommended next
+## 3. A constraint over a sum that a rule adds to — done (2026-12-13)
 
-In ph-fill-dispensable-received, a fill can drive the stock of a lot below zero. A concrete run ends at -3. The constraint sums Fill records, and the checker declines to reason about a rule that adds to the sum, so the finding is "could not tell". Negative stock is a bug that authors really write, so this gap is the most valuable one to close after the witness work.
+The checker now follows a creation that joins a summed collection: the sum after the write is the sum before the write plus the summed field of the new record when the new record belongs to the collection (README.md, "A sum that a rule adds to"). In pharmacy, RecordFill and AdjustCount against constraint 9 are now safe, and the mutant ph-fill-dispensable-received is REFUSED_AT_END, with an example that the evaluator accepts and, with `--witness-steps 12`, a witness of 11 transactions. A rule that writes the summed field, deletes a record of the collection, or sums a field that the new record may leave absent stays "could not tell", and so does a filter that reads the created shape. The advisory note about refusal 11 and AdjustCount against constraint 9 is no longer "could not tell", but the advisory is still not reported: the check for a rule that repairs the state finds RecordFill in the chain of AdjustCount, so the check holds the advisory back. Whether RecordFill can really follow AdjustCount in one transaction is not settled here, because RecordFill is set off by a request that exists only in the commit of its arrival.
 
 ## 4. Kinds of breakage that the checker never asks about — partly decided
 

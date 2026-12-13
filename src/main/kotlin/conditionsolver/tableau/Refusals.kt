@@ -474,7 +474,7 @@ class Refusals(
             val asked = askedForConstraint(ctx, c, moves)
             write = asked.write
             conclude(ctx, label, asked.write, listOf(asked.post), movers = { moversOfConstraint(c) }, classify = true,
-                checking = Checking(Goal.Forbidden(c.base, c.expanded), asked.writes))
+                checking = Checking(Goal.Forbidden(c.base, c.expanded), asked.writes), sweetened = asked.sweetened)
         } catch (e: Unsupported) {
             RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL, "${e.message}.".replace("..", "."), readState = ctx.readState)
         }
@@ -555,7 +555,7 @@ class Refusals(
     }
 
     /** The written state, as the forbidden configuration of the constraint read after the write, and a sentence for the write. */
-    private class Asked(val write: String, val post: Condition, val writes: List<PlannedWrite>)
+    private class Asked(val write: String, val post: Condition, val writes: List<PlannedWrite>, val sweetened: List<Condition> = emptyList())
 
     /** What the evaluator needs, beyond the question, to check an example: the writes of the rule and what the state after the writes must show. */
     private class Checking(val goal: Goal, val writes: List<PlannedWrite>) {
@@ -671,7 +671,27 @@ class Refusals(
         val where = if (ctx.booksRead) after else and(listOf(after, normalize(Not(anchored))))
         if (sites.sites > 0) branches += atLeast(1, Collection(AllOf(c.base), c.base, normalize(where)))
         val text = "the creation of a ${creation.shape} record from { ${creation.fields.joinToString(", ") { "${it.name}: ${Printer.expr(it.value)}" }} }"
-        return Asked(text, normalize(or(branches)), listOf(PlannedWrite.Create(creation.shape, values)))
+        val sweetened = if (sites.sites > 0) sweetenedSums(c.base, normalize(where), made) else emptyList()
+        return Asked(text, normalize(or(branches)), listOf(PlannedWrite.Create(creation.shape, values)), sweetened)
+    }
+
+    /**
+     * Stronger forms of the question about an existing record, for a constraint that sums collections. [where] says that the existing record of the shape [base] meets the
+     * forbidden configuration after the write. Each form adds one more demand: some other record already belongs to one of the summed collections. A form is a restriction of
+     * the question, so an example that meets a form meets the question too. The tableau closes the collections of an example (see Closing.kt) by treating the records of the
+     * branch as the whole database, so a question that needs the old sum to differ from zero finds no example until a record of the sum is in the branch. The forms that the
+     * rule's own creation touches come first, because the old sum of that collection is what the new record changes.
+     */
+    private fun sweetenedSums(base: String, where: Condition, made: Created): List<Condition> {
+        val sums = LinkedHashSet<Collection>()
+        object : Rewriter() {
+            override fun value(v: Value): Value {
+                if (depth == 0 && v is Sum && v.collection.source is Related) sums += v.collection
+                return super.value(v)
+            }
+        }.condition(where)
+        return sums.sortedBy { if (sameShape(it.elementShape, made.shapes)) 0 else 1 }
+            .map { normalize(atLeast(1, Collection(AllOf(base), base, normalize(and(listOf(where, atLeast(1, it))))))) }
     }
 
     /**
@@ -765,13 +785,48 @@ class Refusals(
 
         private fun unshift(c: Condition): Condition = Unshift().condition(c)
 
+        /**
+         * The sum after the new record joins the books. The new value is the old sum plus what the new record adds, and the new record adds the value of the summed
+         * field when the record belongs to the collection, and nothing otherwise. The old sum is read over the same collection as before, so the old sum is the value
+         * that the books of the firing hold. This is sound only while the new record is the one change to the collection, which holds when no write of the transaction
+         * changes a record of the collection, the link that the collection follows, or a field that the filter or the sum reads. The checks of [ProhibitionMovement]
+         * stop the question in each of those cases ([Move.unsupported]), and a second creation of the same shape is a second pass of [lowerers].
+         */
+        private fun grownSum(v: Sum): Value {
+            val name = v.field ?: throw Unsupported("The constraint sums the ${v.collection.elementShape} records without naming a field")
+            val info = model.membersOf(made.shape)[name] ?: throw Unsupported("The shape ${made.shape} has no member $name, which the constraint sums")
+            if (!info.stored || info.derived != null) throw Unsupported("The constraint sums $name of ${v.collection.elementShape} records, and $name is not a stored field, so the tableau cannot tell what the new record adds")
+            if (info.type is VType.Optional) throw Unsupported("The constraint sums $name of ${v.collection.elementShape} records, and $name may be absent in the new record")
+            if (readsCreatedShape(v.collection.where)) throw Unsupported("The filter of the summed ${v.collection.elementShape} records reads ${made.shape} records, which the rule adds")
+            val added = fieldOf(fieldNamed(made.shape, name))
+            return Arithmetic("+", Sum(collection(v.collection), name), Conditional(newMatches(v.collection), added, zero))
+        }
+
+        private fun readsCreatedShape(c: Condition?): Boolean {
+            if (c == null) return false
+            var found = false
+            object : Rewriter() {
+                override fun condition(c: Condition): Condition {
+                    if ((c is AtLeast && touches(c.collection)) || (c is AtMost && touches(c.collection))) found = true
+                    return super.condition(c)
+                }
+
+                override fun value(v: Value): Value {
+                    if ((v is Count && touches(v.collection)) || (v is Sum && touches(v.collection)) || (v is Latest && touches(v.collection))) found = true
+                    return super.value(v)
+                }
+            }.condition(c)
+            return found
+        }
+
         override fun value(v: Value): Value = when {
             v is Field && newRecord(v.of) -> fieldOf(v)
             v is RecordValue && isNew(v.record) -> throw Unsupported("The constraint reads the created record as a whole")
             v is Count && emptyBecauseNew(v.collection) -> zero
             v is Count && touches(v.collection) ->
                 Arithmetic("+", Count(collection(v.collection)), Conditional(newMatches(v.collection), one, zero))
-            (v is Sum && (touches(v.collection) || emptyBecauseNew(v.collection))) -> throw Unsupported("The constraint sums a collection of ${v.collection.elementShape} records that the rule adds to")
+            v is Sum && emptyBecauseNew(v.collection) -> zero
+            v is Sum && touches(v.collection) -> grownSum(v)
             (v is Latest && (touches(v.collection) || emptyBecauseNew(v.collection))) -> throw Unsupported("The constraint selects from a collection of ${v.collection.elementShape} records that the rule adds to")
             else -> super.value(v)
         }
@@ -955,11 +1010,16 @@ class Refusals(
         movers: () -> Set<String>,
         classify: Boolean = false,
         checking: Checking? = null,
+        sweetened: List<Condition> = emptyList(),
     ): RefusalFinding {
         val reach = checking?.reach.orEmpty()
         val arrival = arriving.facts(ctx.name, ctx.triggerParts + post + reach)
         val verdict = try {
-            askArriving(ctx, ctx.triggerParts + post + reach, arrival, trusted = false)
+            val plain = askArriving(ctx, ctx.triggerParts + post + reach, arrival, trusted = false)
+            // A question that reads a sum may end without an example because the closed collections hold no record that makes the old sum differ from zero. Each stronger
+            // form of the question demands such a record, and an example of a stronger form is an example of the question.
+            if (plain is Verdict.NoClashFound) sweetened.firstNotNullOfOrNull { s -> (askArriving(ctx, ctx.triggerParts + s + reach, arrival, trusted = false) as? Verdict.Possible) } ?: plain
+            else plain
         } catch (e: RuntimeException) {
             return RefusalFinding(ctx.name, label, write, RefusalKind.COULD_NOT_TELL, "The tableau stopped with an error: ${e.message}.", readState = ctx.readState)
         }
@@ -1348,6 +1408,17 @@ class Refusals(
             return v.copy(of = of)
         }
 
+        /**
+         * A commit of the path that writes the field that a sum adds up changes the sum without creating a record. The lowering of a sum reads only the records that the
+         * path creates, so such a write ends the path.
+         */
+        fun summed(v: Sum) {
+            val field = v.field ?: return
+            state.assigns.firstOrNull { it.field == field && sameShape(it.shape, v.collection.elementShape) }?.let {
+                throw Unsupported("a commit of the path writes ${it.field}, the field that the condition sums over ${v.collection.elementShape} records")
+            }
+        }
+
         /** A commit that writes the link that a collection follows changes which records the collection holds, which the tree does not follow. */
         fun source(c: Collection) {
             val s = c.source as? Related ?: return
@@ -1363,7 +1434,7 @@ class Refusals(
         override fun value(v: Value): Value {
             when (v) {
                 is Count -> reads.source(v.collection)
-                is Sum -> reads.source(v.collection)
+                is Sum -> { reads.source(v.collection); reads.summed(v) }
                 is Latest -> reads.source(v.collection)
                 is Field -> reads.field(v) { value(it) }?.let { return it }
                 else -> {}
@@ -1395,7 +1466,7 @@ class Refusals(
         override fun value(v: Value): Value {
             when (v) {
                 is Count -> reads.source(v.collection)
-                is Sum -> reads.source(v.collection)
+                is Sum -> { reads.source(v.collection); reads.summed(v) }
                 is Latest -> reads.source(v.collection)
                 is Field -> if (!newRecord(v.of)) reads.field(v) { value(it) }?.let { return it }
                 else -> {}
