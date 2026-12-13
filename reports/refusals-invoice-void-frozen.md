@@ -14,10 +14,10 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | could not tell | 0 |
 | safe | 0 |
 | writes against undeletable and frozen: error | 0 |
-| writes against undeletable and frozen: could not tell | 1 |
-| writes against undeletable and frozen: safe | 0 |
+| writes against undeletable and frozen: could not tell | 0 |
+| writes against undeletable and frozen: safe | 1 |
 
-The tableau took 4 ms. The witness searches added 2312 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 1 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -53,18 +53,11 @@ None.
 
 A refinement can declare `undeletable`, which forbids every rule to delete a record while the record is a member, and `frozen`, which forbids every rule to write the named fields (or every stored field, for a bare `frozen`) of a record that was a member before the commit. These gates limit what the rules may do. They do not describe a state that an act is refused into, so the test is strict: one firing of a rule that meets a member is an error, even when other firings of the rule write harmlessly. Only a firing that can happen counts. Membership is judged in the state that the firing reads, so the question for the tableau is whether the trigger of the rule can hold together with membership in the refinement. When the tableau says no, the write is safe. Otherwise the finding is a suspected error, and it is an error only when the witness search finds a sequence of transactions from empty books that reaches a state in which the rule fires on a member.
 
-0 of 1 pair of a write and a gate is safe.
+1 of 1 pair of a write and a gate is safe.
 
-- **ZeroVoided**, through the assignment total, against the frozen refinement IssuedInvoice: could not tell (a suspected error).
-  The tableau suspects an error: the rule writes the frozen field total of a record that is a member of IssuedInvoice when its trigger holds. The trigger of the rule can hold together with membership in IssuedInvoice. The checker reports an error only when the witness search finds a sequence of transactions from empty books that reaches a state in which the rule fires on a member, and the search found none (the search stopped at the limit of 20000 states, having expanded 20000 states). The books of the tableau may be a state that no act and no rule can produce, so the spec is allowed.
-
-  A state that the tableau found (the state that the firing reads, with the rule's record):
-
-  ```
-  #0 Invoice (this): total=0, isIssued=true, voided=true
-  ```
-
-  The witness search ran for 2312 ms and expanded 20000 states. It stopped at the limit of 20000 states.
+| rule | write | refinement | gate | why safe |
+|---|---|---|---|---|
+| ZeroVoided | the assignment total | IssuedInvoice | frozen | The trigger of the rule cannot hold together with membership in IssuedInvoice, in the state that the firing reads. this must be an IssuedInvoice (from part 2), and must not be one. |
 
 ## Safe
 
@@ -78,6 +71,13 @@ Fields that start at a constant, where the bound at the constant was tried and n
 
 - Invoice.total >= 0: the rule ApplyDraw creates Invoice with total = total, which can break the bound.
 - Invoice.total <= 0: the rule ApplyDraw creates Invoice with total = total, which can break the bound.
+
+## Facts proven from the rules
+
+A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 1 candidate (1 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
+
+- **never (Invoice where this.voided == true and this is IssuedInvoice)** (every commit keeps the fact)
+  - Base: empty books meet the fact. Step: every start of a transaction ends outside the forbidden configuration, and the single commit of every rule that moves what the fact reads keeps the fact, so the fact holds between commits too.
 
 ## Advisory: constraints that the rules already guarantee
 

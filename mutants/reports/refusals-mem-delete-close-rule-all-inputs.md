@@ -11,13 +11,13 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 0 |
 | rule can never fire | 0 |
-| could not tell | 2 |
-| safe | 3 |
+| could not tell | 0 |
+| safe | 5 |
 | writes against undeletable and frozen: error | 0 |
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 1 |
 
-The tableau took 635 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 462 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -43,12 +43,7 @@ None.
 
 ## Could not tell
 
-For each rule below, the checker could not decide, and the reason says what stopped the checker. A rule that the tableau suspected of an error, and for which the witness search found no witness, is listed here with the reason that stopped the search.
-
-- **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequences that the tree follows, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
-  On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member, the tableau stopped: more than 300 branches were tried.
-- **ApplyCharge**, through the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequence OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
-  On the path where ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member, the tableau stopped: more than 300 branches were tried.
+None.
 
 ## Rules that can never fire
 
@@ -72,6 +67,8 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | AdmitMember | 1: never SelfReferral | the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy } | all |
 | AdmitMember | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy }, and the consequences that the tree follows | all |
+| ApplyDeposit | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequences that the tree follows | all |
+| ApplyCharge | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequence OpenDelinquencyEpisode | all |
 | OpenDelinquencyEpisode | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a DelinquencyFlag record from { member: this, flaggedOn: today } | between |
 
 ## Bounds proven from the rules
@@ -105,6 +102,10 @@ Fields that start at a constant, where the bound at the constant was tried and n
 - Member.lowestBalance >= 0: the rule TrackLowestBalance assigns this.lowestBalance = min(this.lowestBalance, this.balance), which can break the bound.
 - Member.visitCount <= 0: the rule CountVisit assigns member.visitCount = member.visitCount + 1, which can break the bound.
 - Member.engagementScore <= 0: the rule ScoreEngagement assigns this.engagementScore = count(visits), which can break the bound.
+
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
 
 ## Advisory: constraints that the rules already guarantee
 

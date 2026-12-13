@@ -71,6 +71,10 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: the act Purchase: the prohibitions about Purchase give amount >= 0.
   - Writer: no rule writes Purchase.amount.
 
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
+
 ## Advisory: constraints that the rules already guarantee
 
 Each constraint below holds in every settled state because of the rules alone. Every rule that creates a record of the constrained shape gives the new record values outside the forbidden configuration, and every other write that can move the constraint keeps the record outside the forbidden configuration. The proof never used the constraint itself as a fact about the state after a write. A redundant constraint is not an error. The constraint still keeps the promise if a later change to the rules breaks the guarantee, and the constraint tells a reader of the spec what the author intends. The proof may rest on a refusal at the door, as on every other prohibition that holds before the write, so a constraint and the refusal that the constraint rests on should not both be removed.

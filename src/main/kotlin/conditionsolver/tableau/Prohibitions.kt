@@ -92,7 +92,22 @@ class ProhibitionSet(
     val excluded: Set<Int> = emptySet(),
     /** Bounds proven from the rules (see [InductiveFacts]). Each bound is used as a fact about every record of its shape, under every setting. */
     bounds: List<ProvenBound> = emptyList(),
+    /**
+     * Facts proven from the rules (see [InvariantFacts]). A fact holds in the settled books, so every setting except [ProhibitionUse.OFF] uses the fact there. A fact that
+     * every commit keeps ([ProvenInvariant.everyCommit]) also holds between two commits, so [ProhibitionUse.BETWEEN_COMMITS] uses that kind of fact too.
+     */
+    invariants: List<ProvenInvariant> = emptyList(),
+    /**
+     * Whether to leave out the prohibitions whose negation reads an optional link that holds a record (a `referredBy` that must not point at the record itself, for example).
+     * Such a prohibition lets the search chain new records without end, and a question that the search could settle without the prohibition runs out of nodes instead.
+     * A set without these prohibitions has fewer facts, so a clash that it finds is a clash with every prohibition; the set can never show that a state is possible.
+     */
+    val withoutChains: Boolean = false,
 ) {
+    /** Whether the set has a prohibition that [withoutChains] would leave out. */
+    var hasChains: Boolean = false
+        private set
+
     internal val usable: List<UsableProhibition>
 
     /** Prohibitions that no setting can use, because the tableau cannot read them. Empty under [ProhibitionUse.OFF]. */
@@ -120,12 +135,21 @@ class ProhibitionSet(
                     else -> {
                         val moved = movement?.reasonMoved(expanded)
                         if (moved != null) movableList += SkippedProhibition(number, written, moved)
-                        else usableList += UsableProhibition(number, "$number: $written", base, negate(expanded))
+                        else {
+                            val negated = negate(expanded)
+                            if (readsOptionalRecord(negated)) { hasChains = true; if (withoutChains) return@forEachIndexed }
+                            usableList += UsableProhibition(number, "$number: $written", base, negated)
+                        }
                     }
                 }
             }
         }
         bounds.forEachIndexed { i, b -> usableList += UsableProhibition(BOUND_INDEX_BASE + i, b.text, b.bound.shape, b.bound.holds(), "proven bound") }
+        if (use != ProhibitionUse.OFF) {
+            invariants.forEachIndexed { i, f ->
+                if ((use == ProhibitionUse.ALL || f.everyCommit) && !(withoutChains && readsOptionalRecord(f.invariant.forbidden))) usableList += UsableProhibition(FACT_INDEX_BASE + i, f.text, f.invariant.base, negate(f.invariant.forbidden), "proven fact")
+            }
+        }
         usable = usableList
         unreadable = unreadableList
         movable = movableList
@@ -134,11 +158,26 @@ class ProhibitionSet(
     private companion object {
         /** The numbers of the proven bounds start here, so that the numbers never meet the numbers of the prohibitions of a spec. */
         const val BOUND_INDEX_BASE = 1_000_000
+
+        /** The numbers of the proven facts start here, apart from the numbers of the prohibitions and of the bounds. */
+        const val FACT_INDEX_BASE = 2_000_000
     }
 
     /** The prohibitions that apply to a record of the shape [shape]. */
     internal fun appliesTo(model: velle.Model, shape: String): List<UsableProhibition> =
         usable.filter { it.base == shape || model.basesOf(shape) == setOf(it.base) }
+}
+
+/** Whether a condition reads a field that may be absent and that holds a record, which is the link that can lead the search into a chain of records. */
+private fun readsOptionalRecord(c: Condition): Boolean {
+    var found = false
+    object : conditionsolver.conditions.Rewriter() {
+        override fun value(v: Value): Value {
+            if (v is Field && v.type is velle.VType.Optional && v.type.instanceShape() != null) found = true
+            return super.value(v)
+        }
+    }.condition(c)
+    return found
 }
 
 /**

@@ -11,12 +11,11 @@
 -- Once a listing is rejected, isDraft stays true, so the sweep never meets a member of
 -- PublishedListing. The fact ties two fields of one record together (rejected implies isDraft).
 -- No constraint states the fact, and the tableau reads only the trigger and the refinement, so the
--- tableau cannot prove the sweep safe. The witness rule decides: the finding is an error only
--- when a sequence of transactions from empty books reaches a rejected listing that is published,
--- and no such sequence exists.
+-- tableau alone cannot prove the sweep safe. The checker therefore proves the fact by induction
+-- over transactions (see "Facts proven from the rules" in the report): empty books meet the fact,
+-- and every rule and every act keeps the fact, given the refusals over Reject and Publish.
 --
--- Expected result under the witness rule: no error. The write against the undeletable refinement is
--- "could not tell", suspected, until a proof by induction of the fact "rejected implies isDraft" exists.
+-- Expected result: the write against the undeletable refinement is safe.
 
 shape Listing {
     title: text

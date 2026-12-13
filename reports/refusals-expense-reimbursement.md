@@ -17,7 +17,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 0 |
 
-The tableau took 4 ms. The witness searches added 8 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 18 ms. The witness searches added 10 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -28,7 +28,7 @@ For each rule below, every firing ends its transaction in a state that a constra
 - **Approve**, through the creation of a Approval record from { claim: this }, and the consequence Reimburse, against 1: never (Claim where (exists Reimbursement for this) and (not (exists Receipt for this))).
   On every one of the 2 paths through the consequences, the transaction ends in a state that the constraint refuses, so the rule can never succeed and the spec contradicts itself whatever the input. The path that the example takes: Approve fires for the record that the rule is about; Reimburse fires for the record that the rule is about; Reimburse does not fire for the record that the rule is about. The rules that the tree followed are Reimburse.
 
-  Witness: a sequence of 1 transaction from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (8 ms):
+  Witness: a sequence of 1 transaction from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (10 ms):
 
   ```
   1. act Claim #0 {employee="text 1", amount=0}
@@ -131,6 +131,23 @@ None.
 ## Bounds proven from the rules
 
 None.
+
+## Facts proven from the rules
+
+A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 6 candidates (14 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
+
+- **never (Claim where this is ApprovedClaim and not (at least 1 of #1 Approval related to this by Approval.claim))** (every commit keeps the fact)
+  - Base: empty books meet the fact. Step: every start of a transaction ends outside the forbidden configuration, and the single commit of every rule that moves what the fact reads keeps the fact, so the fact holds between commits too.
+
+- **never (Claim where this is not ApprovedClaim and at least 1 of #1 Approval related to this by Approval.claim)** (every commit keeps the fact)
+  - Base: empty books meet the fact. Step: every start of a transaction ends outside the forbidden configuration, and the single commit of every rule that moves what the fact reads keeps the fact, so the fact holds between commits too.
+
+Candidates that were tried and not proven:
+
+- never (Claim where this is ApprovedClaim and not (at least 1 of #1 Reimbursement related to this by Reimbursement.claim)): records of Claim can come from outside the rules, and the prohibitions of the spec do not rule out the forbidden configuration for such a record
+- never (Claim where this is not ApprovedClaim and at least 1 of #1 Reimbursement related to this by Reimbursement.claim): records of Claim can come from outside the rules, and the prohibitions of the spec do not rule out the forbidden configuration for such a record
+- never (Claim where this is ApprovedClaim and not (at least 1 of #1 Receipt related to this by Receipt.claim)): records of Receipt can come from outside the rules (an arriving act or part, a record that no rule creates, or a seeded actor), and such a record can change what the fact reads
+- never (Claim where this is not ApprovedClaim and at least 1 of #1 Receipt related to this by Receipt.claim): records of Receipt can come from outside the rules (an arriving act or part, a record that no rule creates, or a seeded actor), and such a record can change what the fact reads
 
 ## Advisory: constraints that the rules already guarantee
 

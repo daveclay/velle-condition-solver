@@ -20,7 +20,8 @@ object RefusalReport {
             "${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} other inputs refused at transaction end, ${r.count(RefusalKind.COULD_NOT_TELL)} could not tell, " +
             "${r.count(RefusalKind.NEVER_FIRES)} never fire, ${r.count(RefusalKind.SAFE)} safe, " +
             "${r.guaranteed.size} guaranteed constraints, ${r.duplicated.size} duplicated refusals, " +
-            "${r.count(GateAnswer.ERROR)} gate errors, ${r.count(GateAnswer.COULD_NOT_TELL)} gate could not tell, ${r.count(GateAnswer.SAFE)} gate safe, ${r.millis} ms" +
+            "${r.count(GateAnswer.ERROR)} gate errors, ${r.count(GateAnswer.COULD_NOT_TELL)} gate could not tell, ${r.count(GateAnswer.SAFE)} gate safe, " +
+            "${r.facts.proven.size} facts proven of ${r.facts.tried} tried (${r.facts.millis} ms), ${r.millis} ms" +
             if (r.witnessBounds == null) "" else ", ${r.witnessMillis} ms of witness search"
 
     /**
@@ -392,6 +393,34 @@ object RefusalReport {
             appendLine("Fields that start at a constant, where the bound at the constant was tried and not proven (${r.bounds.unproven.size} candidates in all were not proven):")
             appendLine()
             for (u in failed) appendLine("- ${u.bound.text}: ${u.reason}.")
+        }
+        appendLine()
+        appendLine("## Facts proven from the rules")
+        appendLine()
+        val facts = r.facts
+        if (facts.tried == 0) appendLine("None. No answer was left that a fact about the books could change.") else {
+            appendLine(
+                "A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as \"a delinquent member holds an open flag\". The checker looked for such facts " +
+                    "because some answers above could not be made safe, and it tried ${facts.tried} ${if (facts.tried == 1) "candidate" else "candidates"} (${facts.millis} ms). A candidate is proven by induction over transactions: empty books meet the candidate, " +
+                    "and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), " +
+                    "with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. " +
+                    "The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. " +
+                    "The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked \"every commit\" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. " +
+                    "The map and the advisories never use a fact.",
+            )
+            facts.stoppedBy?.let { appendLine(); appendLine("The search stopped at $it, so candidates may be missing.") }
+            if (facts.proven.isEmpty()) { appendLine(); appendLine("No candidate was proven.") }
+            for (p in facts.proven) {
+                appendLine()
+                appendLine("- **${p.text}**" + if (p.everyCommit) " (every commit keeps the fact)" else " (kept by every transaction; may be broken between commits)")
+                p.reasons.forEach { appendLine("  - $it") }
+            }
+            if (facts.unproven.isNotEmpty()) {
+                appendLine()
+                appendLine("Candidates that were tried and not proven:")
+                appendLine()
+                for (u in facts.unproven) appendLine("- ${u.invariant.text}: ${u.reason}")
+            }
         }
         appendLine()
         appendLine("## Advisory: constraints that the rules already guarantee")

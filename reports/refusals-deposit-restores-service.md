@@ -68,6 +68,10 @@ For each pair below, the tableau showed that the written state never meets the f
 
 None.
 
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
+
 ## Advisory: constraints that the rules already guarantee
 
 None.

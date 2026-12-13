@@ -65,8 +65,15 @@ class Tableau(
     excludedProhibitions: Set<Int> = emptySet(),
     /** Bounds proven from the rules, which the tableau uses as facts about every record of their shape. See [InductiveFacts]. */
     provenBounds: List<ProvenBound> = emptyList(),
+    /** Facts proven from the rules, which the tableau uses as facts about the records of the settled books. See [InvariantFacts]. */
+    provenFacts: List<ProvenInvariant> = emptyList(),
 ) {
-    private val prohibitions = ProhibitionSet(conditions, prohibitionUse, excludedProhibitions, provenBounds)
+    private val prohibitions = ProhibitionSet(conditions, prohibitionUse, excludedProhibitions, provenBounds, provenFacts)
+
+    /** The same prohibitions without the ones that lead the search into a chain of records, or null when no prohibition does. */
+    private val unchained: ProhibitionSet? by lazy {
+        if (!prohibitions.hasChains) null else ProhibitionSet(conditions, prohibitionUse, excludedProhibitions, provenBounds, provenFacts, withoutChains = true)
+    }
 
     /**
      * The most branches that one question may try before the question ends as "could not tell". The value 0 keeps the default. A caller that asks many large
@@ -106,7 +113,13 @@ class Tableau(
         bounds?.beginQuestion()
         val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds, closer, unresolved, branchBudget.takeIf { it > 0 } ?: Search.MAX_BRANCHES)
         val started = System.nanoTime()
-        val verdict = search.run(subjectShape, parts)
+        var verdict = search.run(subjectShape, parts)
+        // A question that ran out of nodes or branches may be settled by the prohibitions that lead to no chain of records. Only a clash counts: the smaller set of facts never shows a possible state.
+        if (verdict is Verdict.CouldNotTell) unchained?.let { reduced ->
+            bounds?.beginQuestion()
+            val again = Search(conditions, nodeLimit, absentMembership, reduced, rowCap, bounds, closer, unresolved, branchBudget.takeIf { it > 0 } ?: Search.MAX_BRANCHES).run(subjectShape, parts)
+            if (again is Verdict.Contradictory) verdict = again
+        }
         stats.questions++
         search.recordIn(stats, subjectShape, parts, System.nanoTime() - started)
         if (search.limitClosedBranches > 0) stats.questionsThatHitTheNodeLimit++

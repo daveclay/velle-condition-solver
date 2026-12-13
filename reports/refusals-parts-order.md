@@ -106,6 +106,10 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: rule PlaceLine creates OrderLine with quantity = quantity, which never breaks the bound (using the prohibition 1: never (OrderParts where quantity <= 0)).
   - Writer: no rule writes OrderLine.quantity.
 
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
+
 ## Advisory: constraints that the rules already guarantee
 
 None.

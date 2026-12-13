@@ -17,7 +17,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 3 |
 
-The tableau took 1047 ms. The witness searches added 20636 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 1043 ms. The witness searches added 20663 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -66,7 +66,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (15 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (14 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 2", identityId="text 5", role="admin"} (the seed breaks no constraint)
@@ -99,7 +99,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (7 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (6 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 5", identityId="text 3", role="admin"} (the seed breaks no constraint)
@@ -146,7 +146,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Not confirmed by the concrete run: the run cannot go on: the rule RefuseFill reads if prescription is Expired then "prescription expired" else if prescription is Discontinued then "prescription discontinued" else if prescription is Exhausted then "no refills remaining" else if prescription is not Cleared then "unresolved allergy or interaction conflict" else "lot ${lot.lotNumber} holds ${lot.onHand}, fewer than the ${quantity} asked for", which is not resolved: expression form not handled as a value.
 
-  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (612 ms):
+  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (641 ms):
 
   ```
   1. act Drug #0 {name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
@@ -329,6 +329,10 @@ Each bound below holds for every record of the shape in every state that the act
 - **ClaimResponse.patientPays >= 0**
   - Creator: rule RecordAdjudication creates ClaimResponse with patientPays = patientPays, which never breaks the bound (using the prohibition 30: never (Adjudication where (paidAmount < 0) or (patientPays < 0))).
   - Writer: no rule writes ClaimResponse.patientPays.
+
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
 
 ## Advisory: constraints that the rules already guarantee
 

@@ -45,10 +45,8 @@ class WriteGatesTest {
     fun `the listing example is not an error, because no rejected listing can be published`() {
         val gates = gatesOf(file("examples/listing-rejected-sweep.velle"), "listing-rejected-sweep")
         val sweep = gates.single { it.rule == "SweepRejected" }
-        // The tableau cannot prove the fact "rejected implies draft", so the finding is a suspected error, and the search finds no witness.
-        assertEquals(GateAnswer.COULD_NOT_TELL, sweep.answer, sweep.reason)
-        assertTrue(sweep.suspected)
-        assertIs<WitnessResult.NoWitness>(sweep.search)
+        // The rules keep the fact "a rejected listing is not published", and the checker proves the fact by induction, so the sweep is safe.
+        assertEquals(GateAnswer.SAFE, sweep.answer, sweep.reason)
         assertTrue(gates.none { it.answer == GateAnswer.ERROR })
     }
 
@@ -56,7 +54,7 @@ class WriteGatesTest {
     fun `the frozen example is not an error either`() {
         val gates = gatesOf(file("examples/invoice-void-frozen.velle"), "invoice-void-frozen")
         assertTrue(gates.none { it.answer == GateAnswer.ERROR }, gates.toString())
-        assertEquals(GateAnswer.COULD_NOT_TELL, gates.single { it.rule == "ZeroVoided" }.answer)
+        assertEquals(GateAnswer.SAFE, gates.single { it.rule == "ZeroVoided" }.answer)
     }
 
     private val invoices = """

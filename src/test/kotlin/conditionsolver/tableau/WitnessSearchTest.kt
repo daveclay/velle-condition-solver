@@ -73,11 +73,10 @@ class WitnessSearchTest {
     }
 
     @Test
-    fun `mem-open-guard-dropped - the false alarm for ApplyCharge has no witness`() {
+    fun `mem-open-guard-dropped - ApplyCharge is no longer a finding once the rules' facts are proven`() {
         val spec = file("mutants/membership/mem-open-guard-dropped.velle")
-        val finding = findingsOf(spec, "mem-open-guard-dropped").single { it.rule == "ApplyCharge" && it.kind == RefusalKind.SCHEDULED_ERROR }
-        val result = search(spec, WitnessTarget.forFinding(finding.rule, finding.constraint, scheduled = true), finding.witnessExample, scheduled = true, millis = 4_000)
-        assertIs<WitnessResult.NoWitness>(result, result.report())
+        // Without the proven facts the tableau raised a false alarm for ApplyCharge. With the facts, no rule has a finding at all.
+        assertTrue(findingsOf(spec, "mem-open-guard-dropped").none { it.rule == "ApplyCharge" && it.kind != RefusalKind.SAFE }, "ApplyCharge still has a finding")
     }
 
     @Test
@@ -158,24 +157,16 @@ class WitnessSearchTest {
     }
 
     @Test
-    fun `the witness rule - bk-dropped-other-not-self ApplyCancel is true only vacuously and becomes could not tell`() {
-        // Every booking breaks constraint 1, so Book always rolls back, no booking is ever saved, and no Cancel can name one. The tableau's example (a booking that is
-        // already cancelled) is forbidden, but no sequence of transactions reaches a state like it.
+    fun `the witness rule - bk-dropped-other-not-self ApplyCancel is safe once the rules' facts are proven`() {
+        // Every booking breaks constraint 1, so Book always rolls back and no booking is ever saved. The proven facts say so, and the finding that was true only vacuously is gone.
         val findings = ruledFindingsOf(file("mutants/bookings/bk-dropped-other-not-self.velle"), "bk-dropped-other-not-self")
-        val cancel = findings.single { it.rule == "ApplyCancel" && it.suspected != null }
-        assertEquals(RefusalKind.COULD_NOT_TELL, cancel.kind)
-        assertEquals(RefusalKind.ERROR, cancel.suspected)
-        assertIs<WitnessResult.NoWitness>(cancel.witnessSearch)
-        assertTrue("witness" in cancel.reason && "empty books" in cancel.reason, cancel.reason)
+        assertTrue(findings.none { it.rule == "ApplyCancel" && it.kind != RefusalKind.SAFE }, findings.map { "${it.rule} ${it.kind}" }.toString())
     }
 
     @Test
-    fun `the witness rule - mem-open-guard-dropped ApplyCharge, the known false alarm, becomes could not tell`() {
+    fun `the witness rule - mem-open-guard-dropped ApplyCharge, the former false alarm, is safe`() {
         val findings = ruledFindingsOf(file("mutants/membership/mem-open-guard-dropped.velle"), "mem-open-guard-dropped")
-        val charge = findings.single { it.rule == "ApplyCharge" && it.suspected != null }
-        assertEquals(RefusalKind.COULD_NOT_TELL, charge.kind)
-        assertEquals(RefusalKind.SCHEDULED_ERROR, charge.suspected)
-        assertTrue(findings.none { it.kind == RefusalKind.SCHEDULED_ERROR || it.kind == RefusalKind.ERROR }, findings.map { "${it.rule} ${it.kind}" }.toString())
+        assertTrue(findings.none { it.kind == RefusalKind.SCHEDULED_ERROR || it.kind == RefusalKind.ERROR || it.kind == RefusalKind.COULD_NOT_TELL }, findings.map { "${it.rule} ${it.kind}" }.toString())
     }
 
     @Test

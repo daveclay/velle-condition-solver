@@ -17,7 +17,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 2 |
 
-The tableau took 77 ms. The witness searches added 17 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 4 ms. The witness searches added 3 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -69,7 +69,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (17 ms):
+  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (3 ms):
 
   ```
   1. act Seller #0 {name="text 1"} (no rule fires)
@@ -109,6 +109,10 @@ For each pair below, the tableau showed that the written state never meets the f
 ## Bounds proven from the rules
 
 None.
+
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
 
 ## Advisory: constraints that the rules already guarantee
 

@@ -67,6 +67,10 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: the act Course: the prohibitions about Course give capacity >= 0.
   - Writer: no rule writes Course.capacity.
 
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
+
 ## Advisory: constraints that the rules already guarantee
 
 None.

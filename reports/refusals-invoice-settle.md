@@ -73,6 +73,10 @@ Fields that start at a constant, where the bound at the constant was tried and n
 - Invoice.paid >= 0: the act Invoice can carry any value that the prohibitions about Invoice allow, and no prohibition states Invoice.paid >= 0.
 - Invoice.paid <= 0: the act Invoice can carry any value that the prohibitions about Invoice allow, and no prohibition states Invoice.paid <= 0.
 
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
+
 ## Advisory: constraints that the rules already guarantee
 
 None.

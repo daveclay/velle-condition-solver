@@ -18,7 +18,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 0 |
 
-The tableau took 1 ms. The witness searches added 1 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 2 ms. The witness searches added 2 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -59,7 +59,7 @@ A rule that names a schedule is fired by a tick with nobody waiting for the answ
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
 
-  Witness: a sequence of 3 transactions from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (1 ms):
+  Witness: a sequence of 3 transactions from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (2 ms):
 
   ```
   1. act Account #0 {owner="text 1", balance=0, creditLimit=0} (no rule fires)
@@ -116,6 +116,10 @@ Fields that start at a constant, where the bound at the constant was tried and n
 - Account.balance >= 0: the act Account can carry any value that the prohibitions about Account allow, and no prohibition states Account.balance >= 0.
 - Account.balance <= 0: the act Account can carry any value that the prohibitions about Account allow, and no prohibition states Account.balance <= 0.
 - Account.creditLimit <= 0: the act Account can carry any value that the prohibitions about Account allow, and no prohibition states Account.creditLimit <= 0.
+
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
 
 ## Advisory: constraints that the rules already guarantee
 

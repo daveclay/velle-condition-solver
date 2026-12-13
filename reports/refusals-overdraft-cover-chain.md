@@ -74,6 +74,10 @@ Fields that start at a constant, where the bound at the constant was tried and n
 - Account.balance >= 0: the rule ApplyWithdrawal assigns account.balance = account.balance - amount, which can break the bound.
 - Account.balance <= 0: the act Account can carry any value that the prohibitions about Account allow, and no prohibition states Account.balance <= 0.
 
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
+
 ## Advisory: constraints that the rules already guarantee
 
 None.

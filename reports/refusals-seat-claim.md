@@ -67,6 +67,10 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: rule TakeSeat creates Seat with number = seat, which never breaks the bound (using the prohibition 1: never (ClaimSeat where seat <= 0)).
   - Writer: no rule writes Seat.number.
 
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
+
 ## Advisory: constraints that the rules already guarantee
 
 None.

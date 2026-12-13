@@ -17,7 +17,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 0 |
 
-The tableau took 2 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 3 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -84,6 +84,10 @@ Fields that start at a constant, where the bound at the constant was tried and n
 
 - Meter.peak <= 0: the rule RaisePeak assigns meter.peak = max(meter.peak, value), which can break the bound.
 - Meter.allowance >= 100: the rule Trim assigns this.allowance = peak, which can break the bound.
+
+## Facts proven from the rules
+
+None. No answer was left that a fact about the books could change.
 
 ## Advisory: constraints that the rules already guarantee
 
