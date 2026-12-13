@@ -57,3 +57,7 @@ The condition solver currently follows the evaluation-model reading, so the solv
 ## Answer (2026-12-13)
 
 Velle refuses `TidyOnIssue` today. The compiler and the runtime both follow the evaluation-model reading. Nothing in the implementation matches the Reference sentence about "a rule reacting to the `Issuance`". The condition solver already follows the same reading, so the solver needs no change.
+
+The full answer also gave the one exemption that Velle grants: the rule body that makes the record a member may write the frozen field in the same body, and the order of the statements in that body does not matter, because all the statements of a body land together (Reference §15 and evaluation.md). No firing that the entering commit sets off is exempt, at any depth, and a rule triggered by entering the refinement (`when IssuedInvoice`) is refused too.
+
+On 2026-12-13 the solver was run on both orders of the exempt case (`invoice.issued = true` and the tidy of the address in one body of the issuing rule, with `never (Issue where invoice.issued)` at the door). The solver reports the write as safe in both orders, which matches the semantics. The Velle answer also reports that Velle's runtime refuses one of the two orders, which disagrees with the same semantics. That is a matter for Velle, not for this project.
