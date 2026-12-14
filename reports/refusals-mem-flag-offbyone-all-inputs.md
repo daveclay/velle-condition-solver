@@ -22,7 +22,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 1 |
 
-The tableau took 397 ms. The witness searches added 10084 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 366 ms. The witness searches added 10085 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. 1 finding was turned into "could not tell" in this way, and is listed under "Could not tell".
 
@@ -63,7 +63,7 @@ A rule that names a schedule is fired by a tick with nobody waiting for the answ
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
 
-  Witness: a sequence of 4 transactions from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (82 ms):
+  Witness: a sequence of 4 transactions from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (83 ms):
 
   ```
   1. act Plan #0 {name="low", price=1} (no rule fires)
@@ -91,7 +91,7 @@ None.
 For each rule below, the checker could not decide, and the reason says what stopped the checker. A rule that the tableau suspected of an error, and for which the witness search found no witness, is listed here with the reason that stopped the search.
 
 - **OpenDelinquencyEpisode**, through the creation of a DelinquencyFlag record from { member: this, flaggedOn: today }, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 0). The tableau suspected an error, and the witness search found no witness.
-  The tableau suspects an error: every firing of the rule ends its transaction in a state that the constraint forbids. The checker reports an error only when the witness search finds a witness, which is a sequence of transactions from empty books that reaches such a firing, and the search found none (the search stopped at the time limit of 10 seconds, having expanded 4781 states). The books of the example may be a state that no act and no rule can produce, so the spec is allowed. The tableau's own account follows. Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
+  The tableau suspects an error: every firing of the rule ends its transaction in a state that the constraint forbids. The checker reports an error only when the witness search finds a witness, which is a sequence of transactions from empty books that reaches such a firing, and the search found none (the search stopped at the time limit of 10 seconds, having expanded 4739 states). The books of the example may be a state that no act and no rule can produce, so the spec is allowed. The tableau's own account follows. Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
 
   A state that the tableau found (the state before the write, with the act and the records that the rule reads):
 
@@ -107,7 +107,7 @@ For each rule below, the checker could not decide, and the reason says what stop
 
   - refused when the rule is set off
 
-  The witness search ran for 10002 ms and expanded 4781 states. It stopped at the time limit of 10 seconds.
+  The witness search ran for 10002 ms and expanded 4739 states. It stopped at the time limit of 10 seconds.
 - **CloseDelinquencyEpisode**, through the writes of the rule and of its consequences, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 0).
   The rule or a rule that the rule sets off moves what the constraint reads, so the end state depends on the consequences. The path is cut here: the rule CloseDelinquencyEpisode fires when a record leaves a state or is deleted, so the first firing has no state to read.
 
@@ -179,7 +179,7 @@ Fields that start at a constant, where the bound at the constant was tried and n
 
 ## Facts proven from the rules
 
-A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 2 candidates (142 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
+A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 2 candidates (121 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
 
 - **never (Member where this is Delinquent and not (at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag)))** (kept by every transaction; may be broken between commits)
   - Base: empty books meet the fact. Step: every start of a transaction ends outside the forbidden configuration. The fact can be broken between commits, because the commit of the rule ApplyCharge: inputs refused at transaction end. The rule can leave a state that the constraint refuses.

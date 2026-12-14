@@ -36,7 +36,7 @@ import velle.VType
 /** The limits of one search. */
 data class WitnessBounds(
     /** At most this many steps (an act, a tick, or a seed) before the final one that reaches the target counts. */
-    val maxSteps: Int = 8,
+    val maxSteps: Int = 12,
     val millis: Long = 10_000,
     /** At most this many candidate acts for an act that the guide marks as relevant, and for any other act, per state. */
     val relevantCandidates: Int = 24,

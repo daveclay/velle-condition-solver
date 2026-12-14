@@ -517,7 +517,7 @@ such books may be a state that no act and no rule can produce. After the tableau
 The search looks for a witness: a sequence of transactions that starts from empty books and that concrete runs (`TransactionRun` and the independent evaluator, never the tableau) carry to a state from which the start of the finding
 ends forbidden. A finding that has a witness stays an error, and the report shows the witness as the proof. A finding without a witness becomes "could not tell", and the reason names what stopped the search (the limit on steps, time, or states, or the reason that the
 search could not run), so an author sees that the checker suspected an error and could not confirm it. For an error, the proof of the tableau that every firing ends forbidden stays the basis, and the witness adds the certainty that a firing can happen. Inputs that are refused
-at the end keep their kind, and when the search finds a witness for one, the report shows the witness (for the inputs that the report lists). The search spends at most 8 steps and 10 seconds on each finding, and the flags `--witness-steps N` and `--witness-seconds N` change the limits. The report
+at the end keep their kind, and when the search finds a witness for one, the report shows the witness (for the inputs that the report lists). The search spends at most 12 steps and 10 seconds on each finding, and the flags `--witness-steps N` and `--witness-seconds N` change the limits. The report
 names the total time that the searches added for the spec, and `--no-witness` turns the rule off and gives the answers of the tableau alone. `--refusals --witness [path]` prints the raw search result for every finding, with no report. `--refusals --cross-check` runs without the witness rule, because the cross-check compares the tableau with the evaluator.
 
 An act that names an actor (`act HireStaff by Administrator`, `by Staff as filledBy`) carries the actor as a field that holds a record of the named shape. The search picks the record from the books, offers only records inside the named refinement, and checks the requirement of the
@@ -586,7 +586,7 @@ the new record may leave absent, and a filter that reads the created shape, give
 The tableau does not reason exactly about a sum, so a question about a sum often ends without an example, because the closing step (see `Closing.kt`) treats the records of the branch as
 the whole database, and a forbidden state may need an earlier record in the collection (an earlier fill that took stock from the lot). Before the question is given up, the tableau asks
 a stronger form for each summed collection: the same question with the extra demand that one record of that collection already exists. An example of a stronger form is an example of the
-question, so the answer stays sound. The mutant `ph-fill-dispensable-received` is found this way, and the witness search then finds a witness of 11 transactions (with `--witness-steps 12`).
+question, so the answer stays sound. The mutant `ph-fill-dispensable-received` is found this way, and the witness search then finds a witness of 11 transactions.
 
 ### Which refused inputs the report shows by default
 

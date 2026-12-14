@@ -27,10 +27,10 @@ import java.io.File
  * and checks every example that a finding keeps with the independent evaluator, by applying the writes of the rule to the example. No report is written.
  * With the flags `--refusals --witness`, the program searches for a witness of every error and scheduled error (and, listed apart, every input refused at the end):
  * a sequence of transactions from empty books after which the start of the finding ends in the forbidden state. The flags `--witness-seconds N` and `--witness-steps N`
- * set the limits of the search (10 seconds and 8 steps by default). No finding and no report changes. The path may be a spec or a folder; with no path the program reads
+ * set the limits of the search (10 seconds and 12 steps by default). No finding and no report changes. The path may be a spec or a folder; with no path the program reads
  * the Velle examples, the examples of this project, and the mutants.
  * The flag `--refusals` runs the witness rule: an error or a scheduled error stays an error only when the witness search finds a witness, and becomes
- * "could not tell" otherwise. The flags `--witness-seconds N` and `--witness-steps N` set the limits (10 seconds and 8 steps by default), and `--no-witness` turns the
+ * "could not tell" otherwise. The flags `--witness-seconds N` and `--witness-steps N` set the limits (10 seconds and 12 steps by default), and `--no-witness` turns the
  * rule off, which gives the answers of the tableau alone. With `--refusals --witness`, the program prints the raw search results instead, without any report.
  * With the flag `--inventory`, the program writes `reports/unsettled-inventory.md`, which sorts the pairs that the map leaves
  * not settled by what blocks them.
@@ -56,7 +56,7 @@ fun main(arguments: Array<String>) {
     val secondsAt = arguments.indexOf("--witness-seconds")
     val seconds = if (secondsAt < 0) 10L else arguments.getOrNull(secondsAt + 1)?.toLongOrNull() ?: 10L
     val stepsAt = arguments.indexOf("--witness-steps")
-    val steps = if (stepsAt < 0) 8 else arguments.getOrNull(stepsAt + 1)?.toIntOrNull() ?: 8
+    val steps = if (stepsAt < 0) 12 else arguments.getOrNull(stepsAt + 1)?.toIntOrNull() ?: 12
     if ("--witness" in arguments && "--refusals" in arguments) {
         findWitnesses(positional.firstOrNull(), seconds, steps)
         return
