@@ -2,7 +2,7 @@
 
 The mutation test (notes/mutation-scorecard.md) found the gaps listed here. Each item says what was found, what was recommended, and what was decided. An item stays here until the work is done or dropped.
 
-This note is the hub of a discussion with the project owner that began on 2026-12-12 and is being taken in parts. The notes that belong to the same discussion are notes/mutation-scorecard.md, which started the discussion, and notes/witness-measurement.md, which measures how many errors can be shown reachable from empty books.
+This note is the hub of a discussion with the project owner that began on 2026-12-12 and is being taken in parts. The notes that belong to the same discussion are notes/mutation-scorecard.md, which started the discussion, notes/witness-measurement.md, which measures how many errors can be shown reachable from empty books, and notes/spec-diff-use-case.md, which records the use case of comparing two versions of a spec.
 
 ## Decided principle: a false alarm is worse than "not checked" (2026-12-12)
 
@@ -50,6 +50,8 @@ The Reference settles the semantics. A failed firing undoes the commit, and the 
 ## 5. A finding that hides a broader bug — open, design question
 
 In bk-slot-compare-flipped and mod-handover-write-dropped, the original spec already had a finding. The mutant made the problem broader, but the report kept the same rule, constraint, and kind, and changed only the example. Nothing tells the author that the change matters. Recommendation: leave this until the other items are done. A fix probably belongs in how findings are presented, not in what the checker proves.
+
+Decided on 2026-12-14. Three approaches were discussed: (A) an advisory that says what a constraint allows, such as "constraint 1 allows at most one StandingBooking at a time"; (B) a description of the refused inputs of each finding as conditions in the spec's terms, instead of one example; (C) a comparison of two versions of a spec. A and B are being built now; B does not replace A, because A is about the constraint itself and B is about what one rule runs into. C belongs first in Velle's existing capability to compare two specs, and compiling should not require two specs without more thought; notes/spec-diff-use-case.md records the use case so that it is not lost.
 
 ## Other notes from the scorecard
 
