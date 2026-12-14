@@ -2331,11 +2331,37 @@ class Refusals(
             val reach = cascadeFrom(setOf(act) + model.closureShapes(act))
             if (rule in reach) {
                 reached = true
-                out += reach - subtree
+                out += reach - subtree - spentCauses(act, rule)
             }
         }
         if (!reached) out += cascadeFrom(self.bases) - subtree
         out
+    }
+
+    /**
+     * The rules that have already had their only firing when [rule] fires in a transaction that [act] starts. Such a rule is triggered by the transient act itself, so the rule fires once, in the
+     * commit that the act arrives in (the act exists only there), and a firing of [rule] that comes after the firing of the rule can never meet another firing of the rule. The rule counts as spent only
+     * when no cascade from the roots without the rule reaches [rule]: then every path to [rule] runs through the firing of the rule, which comes first.
+     */
+    private fun spentCauses(act: String, rule: String): Set<String> {
+        val roots = conditions.rules.filter { r -> firesOnCommit(r.decl) && r.bases.any { sameShape(act, setOf(it)) } }
+        val out = linkedSetOf<String>()
+        for (w in roots) {
+            if (w.name == rule || w.bases.isEmpty() || !w.bases.all { it == act } || act !in model.transients) continue
+            val seen = linkedSetOf<String>()
+            val queue = ArrayDeque(roots.map { it.name }.filter { it != w.name })
+            seen += queue
+            while (queue.isNotEmpty()) {
+                val next = queue.removeFirst()
+                for (q in conditions.rules) {
+                    if (q.name == w.name || q.name in seen || !firesOnCommit(q.decl) || !setsOffInCascade(next, q.name)) continue
+                    seen += q.name
+                    queue += q.name
+                }
+            }
+            if (rule !in seen) out += w.name
+        }
+        return out
     }
 
     private val chainCache = HashMap<String, Set<String>>()
@@ -2405,7 +2431,9 @@ class Refusals(
         val q = conditions.rules.first { it.name == target }
         if (writer in writes.unresolvedRules) return@getOrPut true
         val subject = q.bases.singleOrNull() ?: return@getOrPut true
-        if (writes.creates.any { it.rule == writer && sameShape(subject, it.shapes) }) return@getOrPut true
+        // A record that a rule creates was not a member before the commit, so the creation alone cannot make the record leave a refinement. A creation can still make another record leave
+        // (a refinement that counts the created shape), and then the movement test below finds the creation.
+        if (!q.decl.trigger.exit && writes.creates.any { it.rule == writer && sameShape(subject, it.shapes) }) return@getOrPut true
         if (q.decl.trigger.exit && writes.deletes.any { it.rule == writer && sameShape(subject, it.shapes) }) return@getOrPut true
         val moves = movement.moves(conditions.expanded(q.condition)) ?: return@getOrPut true
         moves.any { it.rule == writer }
@@ -3246,7 +3274,9 @@ class Refusals(
         if (ask(listOf(forbidden) + ctx.triggerParts, "that some act breaks the refusal and sets off the rule") != false) return null
         // 3. No rule repairs the state. Rules that fire beside the rule on the same arrival count, and so do the rules that those set off.
         val movers = moversOfConstraint(c) - ctx.name
-        val reached = (arrivalRules + arrivalRules.flatMap { chainOf(it) }).toSet() - ctx.name
+        // A rule that is about a transient act is set off only by the arrival of that act, so a write of a rule in this transaction never brings the rule in (the transaction holds one act).
+        // That is why the chain is the cascade, which leaves such rules out, and not the larger chain of rules that a write might set off by its fields.
+        val reached = (arrivalRules + arrivalRules.flatMap { cascadeOf(it) }).toSet() - ctx.name
         val repair = movers.intersect(reached)
         if (repair.isNotEmpty()) return null
         return DuplicatedRefusal(label, act, ctx.name, c.label, asked.write)

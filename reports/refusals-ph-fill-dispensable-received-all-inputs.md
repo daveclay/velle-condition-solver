@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 2 |
 
-The tableau took 2397 ms. The witness searches added 30424 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 2032 ms. The witness searches added 30084 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -72,10 +72,10 @@ Each input described below is refused when the transaction ends, by the named co
 
   The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
 
-  - refused when this.actor.email == this.email
-  - refused when an existing Staff with email == this.email
+  - refused when this.actor.email equals this.email
+  - refused when an existing Staff has an email equal to this.email
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (20 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (17 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 2", identityId="text 5", role="admin"} (the seed breaks no constraint)
@@ -110,10 +110,10 @@ Each input described below is refused when the transaction ends, by the named co
 
   The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
 
-  - refused when this.actor.identityId == this.identityId
-  - refused when an existing Staff with identityId == this.identityId
+  - refused when this.actor.identityId equals this.identityId
+  - refused when an existing Staff has an identityId equal to this.identityId
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (9 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (11 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 5", identityId="text 3", role="admin"} (the seed breaks no constraint)
@@ -135,8 +135,10 @@ Each input described below is refused when the transaction ends, by the named co
   #5 Fill (a Fill of a StockLot): quantity=1, fillNumber=1, unitPrice=0, filledOn=2024-10-04, filledAt=2024-10-04T00:00, prescription=#6, lot=#2
   #6 Prescription (a Fill of a StockLot.prescription): quantity=1, daysSupply=1, refillsAuthorized=0, directions="text 10", drug=#7
   #7 Drug (a Fill of a StockLot.prescription.drug): name="text 11", strength="text 12", form="text 13", schedule=0, requiresCounselling=false, reorderPoint=0
-  #8 PrescriberOrder (this.prescription.order): writtenOn=1970-01-01, patient=#9
-  #9 Patient (this.prescription.order.patient): name="text 14", birthDate=2024-10-04, phone="text 15", plan=none
+  #8 PrescriberOrder (this.prescription.order): writtenOn=1970-01-01, enteredBy=#10, prescriber=#11, patient=#9
+  #9 Patient (this.prescription.order.patient): name="text 20", birthDate=2024-10-04, phone="text 21", plan=none
+  #10 Staff (a Staff that the act names): name="text 14", email="text 15", identityId="text 16", role="pharmacist"
+  #11 Prescriber (a Prescriber that the act names): name="text 17", deaNumber="text 18", fax="text 19"
   today = 1970-01-01
   now = 1970-01-01T12:00
   ```
@@ -153,8 +155,10 @@ Each input described below is refused when the transaction ends, by the named co
   #2 StockLot (this.lot): lotNumber="text 3", expiresOn=1970-01-01, received=1, drug=#4, purchaseOrder=none
   #3 Staff (this.filledBy): name="text 4", email="text 5", identityId="text 6", role="technician"
   #4 Drug (this.lot.drug): name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0
-  #5 PrescriberOrder (this.prescription.order): writtenOn=1970-01-01, patient=#6
-  #6 Patient (this.prescription.order.patient): name="text 10", birthDate=2024-10-04, phone="text 11", plan=none
+  #5 PrescriberOrder (this.prescription.order): writtenOn=1970-01-01, enteredBy=#7, prescriber=#8, patient=#6
+  #6 Patient (this.prescription.order.patient): name="text 16", birthDate=2024-10-04, phone="text 17", plan=none
+  #7 Staff (a Staff that the act names): name="text 10", email="text 11", identityId="text 12", role="pharmacist"
+  #8 Prescriber (a Prescriber that the act names): name="text 13", deaNumber="text 14", fax="text 15"
   today = 1970-01-01
   now = 1970-01-01T12:00
   ```
@@ -173,8 +177,10 @@ Each input described below is refused when the transaction ends, by the named co
   #2 StockLot (this.lot): lotNumber="text 3", expiresOn=1970-01-01, received=1, drug=#4, purchaseOrder=none
   #3 Staff (this.filledBy): name="text 4", email="text 5", identityId="text 6", role="technician"
   #4 Drug (this.lot.drug): name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0
-  #5 PrescriberOrder (this.prescription.order): writtenOn=1970-01-01, patient=#6
-  #6 Patient (this.prescription.order.patient): name="text 10", birthDate=2024-10-04, phone="text 11", plan=none
+  #5 PrescriberOrder (this.prescription.order): writtenOn=1970-01-01, enteredBy=#7, prescriber=#8, patient=#6
+  #6 Patient (this.prescription.order.patient): name="text 16", birthDate=2024-10-04, phone="text 17", plan=none
+  #7 Staff (a Staff that the act names): name="text 10", email="text 11", identityId="text 12", role="pharmacist"
+  #8 Prescriber (a Prescriber that the act names): name="text 13", deaNumber="text 14", fax="text 15"
   today = 1970-01-01
   now = 1970-01-01T12:00
   ```
@@ -191,8 +197,10 @@ Each input described below is refused when the transaction ends, by the named co
   #2 StockLot (this.lot): lotNumber="text 3", expiresOn=1970-01-01, received=1, drug=#4, purchaseOrder=none
   #3 Staff (this.filledBy): name="text 4", email="text 5", identityId="text 6", role="technician"
   #4 Drug (this.lot.drug): name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0
-  #5 PrescriberOrder (this.prescription.order): writtenOn=1970-01-01, patient=#6
-  #6 Patient (this.prescription.order.patient): name="text 10", birthDate=2024-10-04, phone="text 11", plan=none
+  #5 PrescriberOrder (this.prescription.order): writtenOn=1970-01-01, enteredBy=#7, prescriber=#8, patient=#6
+  #6 Patient (this.prescription.order.patient): name="text 16", birthDate=2024-10-04, phone="text 17", plan=none
+  #7 Staff (a Staff that the act names): name="text 10", email="text 11", identityId="text 12", role="pharmacist"
+  #8 Prescriber (a Prescriber that the act names): name="text 13", deaNumber="text 14", fax="text 15"
   today = 1970-01-01
   now = 1970-01-01T12:00
   ```
@@ -203,19 +211,19 @@ Each input described below is refused when the transaction ends, by the named co
 
   Some of the refused inputs, in the terms of the spec, for example (the list may be incomplete: more than 12 cases; `this` is the record that starts the rule, and the books meet every prohibition):
 
-  - refused when (count(#1 Fill related to this.prescription by Fill.prescription where #1.fillNumber <= this.fillNumber) + 1) != this.fillNumber
+  - refused when one more than the number of Fill records whose prescription is this.prescription and whose fillNumber is at or below this.fillNumber differs from this.fillNumber
 
-  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (392 ms):
+  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (53 ms):
 
   ```
   1. act Drug #0 {name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
-  2. act Patient #1 {name="text 10", birthDate=2024-10-04, phone="text 11", plan=none} (no rule fires)
-  3. act StockLot #2 {lotNumber="text 3", expiresOn=1970-01-01, received=1, drug=#0, purchaseOrder=none} (no rule fires)
-  4. seed Staff #3 {name="text 4", email="text 5", identityId="text 6", role="admin"} (the seed breaks no constraint)
-  5. act Prescriber #4 {name="pharmacist", deaNumber="pharmacist", fax="pharmacist"} (no rule fires)
-  6. act PrescriberOrder #5 {writtenOn=1970-01-01, enteredBy=#3, prescriber=#4, patient=#1} with Prescription #6 {quantity=1, daysSupply=1, refillsAuthorized=0, directions="text 2", drug=#0, order=#5} (no rule fires)
-  7. act HireStaff #7 {name="pharmacist", email="pharmacist", identityId="pharmacist", role="pharmacist", actor=#3} (RecordHire for #7)
-  8. act FillPrescription #9 {requestKey="text 1", quantity=1, fillNumber=0, filledBy=#8, prescription=#6, lot=#2}
+  2. act Patient #1 {name="text 16", birthDate=2024-10-04, phone="text 17", plan=none} (no rule fires)
+  3. act Prescriber #2 {name="text 13", deaNumber="text 14", fax="text 15"} (no rule fires)
+  4. act StockLot #3 {lotNumber="text 3", expiresOn=1970-01-01, received=1, drug=#0, purchaseOrder=none} (no rule fires)
+  5. seed Staff #4 {name="text 4", email="text 5", identityId="text 6", role="admin"} (the seed breaks no constraint)
+  6. act PrescriberOrder #5 {writtenOn=1970-01-01, enteredBy=#4, prescriber=#2, patient=#1} with Prescription #6 {quantity=1, daysSupply=1, refillsAuthorized=0, directions="text 2", drug=#0, order=#5} (no rule fires)
+  7. act HireStaff #7 {name="pharmacist", email="pharmacist", identityId="pharmacist", role="pharmacist", actor=#4} (RecordHire for #7)
+  8. act FillPrescription #9 {requestKey="text 1", quantity=1, fillNumber=0, filledBy=#8, prescription=#6, lot=#3}
   The last step settles with the constraint broken:
     23: Fill requires fillNumber == count(prescription.fills where fillNumber <= this.fillNumber): broken by #10
   ```
@@ -261,7 +269,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Some of the refused inputs, in the terms of the spec, for example (the list may be incomplete: more than 12 cases; `this` is the record that starts the rule, and the books meet every prohibition):
 
-  - refused when an existing Verification with fill = this.fill
+  - refused when an existing Verification has this.fill as its fill
 - **RecordPickup**, through the creation of a Pickup record from { fill: fill, collectedBy: collectedBy, amountPaid: amountPaid }, against 43: fill: one Fill unique.
   An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
 
@@ -304,7 +312,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Some of the refused inputs, in the terms of the spec, for example (the list may be incomplete: a limit of the closing step was reached; `this` is the record that starts the rule, and the books meet every prohibition):
 
-  - refused when an existing Pickup with fill = this.fill
+  - refused when an existing Pickup has this.fill as its fill
 
 ## Could not tell
 
@@ -424,6 +432,8 @@ Each constraint below holds in every settled state because of the rules alone. E
 Each refusal below turns away only acts that would end in a refused state anyway. For each act that breaks the refusal, the named rule runs when the act arrives, the rule writes a state that the named constraint refuses, and no rule repairs the state, so the transaction would roll back. Keeping the refusal can still be good style, because a refusal at the door gives a clean answer instead of a rollback. The refusal may be the very guard that a guaranteed constraint above rests on, so the refusal and that constraint should not both be removed.
 
 - **6: never (SetReorderPoint where reorderPoint < 0)** over the act SetReorderPoint: the rule ApplyReorderPoint, through the assignment drug.reorderPoint = reorderPoint, breaks the constraint 7: never (Drug where reorderPoint < 0).
+
+- **11: never (CountLot where counted < 0)** over the act CountLot: the rule AdjustCount, through the creation of a StockAdjustment record from { lot: lot, delta: counted - lot.onHand, countedBy: actor }, breaks the constraint 9: never (StockLot where onHand < 0).
 
 ## Advisory: what a constraint allows
 

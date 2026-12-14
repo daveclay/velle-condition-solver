@@ -129,6 +129,17 @@ object RefusalReport {
         if (f.kind != RefusalKind.ERROR) witnessOf(f)
     }
 
+    /**
+     * The words that introduce the cases of a finding. A constraint finding refuses an input, a gate finding says when a delete or a write reaches a member, and a required-field
+     * finding says when a selection is empty, because a gate does not refuse an input.
+     */
+    private enum class CaseLead(val subject: String, val some: String, val whole: String, val line: String) {
+        REFUSED("The refused inputs", "Some of the refused inputs", "the rule is refused", "refused when"),
+        DELETE("The deletes that reach a member", "Some of the deletes that reach a member", "the delete reaches a member", "the delete reaches a member when"),
+        WRITE("The writes that reach a member", "Some of the writes that reach a member", "the write reaches a member", "the write reaches a member when"),
+        EMPTY("The inputs that leave the selection empty", "Some of the inputs that leave the selection empty", "the selection is empty", "the selection is empty when"),
+    }
+
     /** The most cases that the report prints for one finding. The rest is counted. */
     private const val CASES_SHOWN = 4
 
@@ -136,13 +147,13 @@ object RefusalReport {
      * The refused inputs of a finding as conditions. The lines say "refused exactly when" only when the search over the branches ended on its own and the evaluator confirmed every case,
      * and say "for example" otherwise. A case that the evaluator did not confirm is never printed.
      */
-    private fun StringBuilder.casesOf(c: RefusedCases?) {
+    private fun StringBuilder.casesOf(c: RefusedCases?, lead: CaseLead = CaseLead.REFUSED) {
         if (c == null || c.cases.isEmpty()) return
         appendLine()
-        if (c.complete) appendLine("  The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):")
-        else appendLine("  Some of the refused inputs, in the terms of the spec, for example (the list may be incomplete${c.why?.let { ": $it" } ?: ""}; `this` is the record that starts the rule, and the books meet every prohibition):")
+        if (c.complete) appendLine("  ${lead.subject}, in the terms of the spec: ${lead.whole} exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):")
+        else appendLine("  ${lead.some}, in the terms of the spec, for example (the list may be incomplete${c.why?.let { ": $it" } ?: ""}; `this` is the record that starts the rule, and the books meet every prohibition):")
         appendLine()
-        c.cases.take(CASES_SHOWN).forEach { appendLine("  - refused when $it") }
+        c.cases.take(CASES_SHOWN).forEach { appendLine("  - ${lead.line} $it") }
         if (c.cases.size > CASES_SHOWN) appendLine("  - and ${c.cases.size - CASES_SHOWN} more ${if (c.cases.size - CASES_SHOWN == 1) "case" else "cases"}")
         if (c.unconfirmed > 0) appendLine("  ${c.unconfirmed} further ${if (c.unconfirmed == 1) "case was" else "cases were"} left out, because the evaluator did not confirm ${if (c.unconfirmed == 1) "the case" else "them"}.")
     }
@@ -260,7 +271,7 @@ object RefusalReport {
                 f.example.lines().forEach { appendLine("  $it") }
                 appendLine("  ```")
             }
-            casesOf(f.refusedCases)
+            casesOf(f.refusedCases, if (f.kind == GateKind.UNDELETABLE) CaseLead.DELETE else CaseLead.WRITE)
             gateWitness(f)
         }
     }
@@ -329,7 +340,7 @@ object RefusalReport {
                 f.example.lines().forEach { appendLine("  $it") }
                 appendLine("  ```")
             }
-            casesOf(f.refusedCases)
+            casesOf(f.refusedCases, CaseLead.EMPTY)
             fillWitness(f)
         }
     }

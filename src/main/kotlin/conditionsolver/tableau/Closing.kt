@@ -331,6 +331,10 @@ internal class Closer(
         val candidates = b.nodes.values.associate { it.id to ExampleBuilder(b, conditions, values).candidateShapes(it) }.filterValues { it.size > 1 }
         var first: ClosingOutcome.Failed? = null
         for (choice in combinations(candidates)) {
+            // The example of an act names a record for each required link that the branch leaves open, so that a reader can replay the act. When such an example
+            // does not meet every part and every prohibition, or cannot be built, the example without the filled links is tried.
+            val filled = try { ExampleBuilder(b, conditions, values, choice, fillActs = true).build() } catch (c: CannotClose) { null }
+            if (filled != null && check(filled, parts) == null) return ClosingOutcome.Closed(filled)
             val example = try {
                 ExampleBuilder(b, conditions, values, choice).build()
             } catch (c: CannotClose) {
@@ -397,6 +401,11 @@ internal class ExampleBuilder(
     private val values: Map<Value, Rational>,
     /** The shape that each node of a union of shapes has in the example. A node that is not listed gets the first shape that the branch allows. */
     private val shapes: Map<Int, String> = emptyMap(),
+    /**
+     * Whether an act of the example gets a fresh record for each required link that the branch leaves open (and those records get fresh records for their own required links, to a depth of two).
+     * The fresh records hold plain values and no link to any other record of the branch.
+     */
+    private val fillActs: Boolean = false,
 ) {
 
     private fun fieldKey(v: Value): Pair<Int, String>? {
@@ -472,6 +481,34 @@ internal class ExampleBuilder(
         }
 
         val records = ArrayList<ExampleRecord>()
+        val fresh = ArrayList<ExampleRecord>()
+        var nextId = b.nodes.size
+        var freshKey = -1
+        val model = conditions.model
+        fun freshRecord(type: VType, depth: Int): Int {
+            val named = type.instanceShape() ?: throw CannotClose(ClosingFailure.UNREADABLE, "a required link has no shape")
+            val shape = if (named in model.shapes) named else model.basesOf(named).singleOrNull()
+                ?: throw CannotClose(ClosingFailure.UNREADABLE, "the shape $named has no single base shape")
+            if (depth > 2) throw CannotClose(ClosingFailure.UNREADABLE, "the required links of $shape lead too deep")
+            val members = model.membersOf(shape)
+            val key = freshKey--
+            val id = nextId++
+            val scalars = LinkedHashMap<String, ExValue?>()
+            val links = LinkedHashMap<String, Int?>()
+            for (info in members.values) {
+                if (info.inverse != null || info.type is VType.Coll || info.type is VType.CollS) continue
+                if (info.derived != null && !info.captured) continue
+                if (info.type == VType.Id) continue
+                if (info.type.instanceShape() != null) {
+                    links[info.name] = if (info.type is VType.Optional) null else freshRecord(info.type, depth + 1)
+                    continue
+                }
+                val optional = info.type is VType.Optional
+                scalar(key to info.name, if (optional) (info.type as VType.Optional).inner else info.type)?.let { scalars[info.name] = it }
+            }
+            fresh += ExampleRecord(id, shape, "a $shape that the act names", scalars, links)
+            return id
+        }
         for (node in b.nodes.values) {
             val shape = concreteShape(node)
             val members = runCatching { conditions.model.membersOf(shape) }.getOrNull()
@@ -486,6 +523,7 @@ internal class ExampleBuilder(
                     val target = b.edges[node.id to info.name]?.let { number(it) }
                     if (target != null) links[info.name] = target
                     else if (info.type is VType.Optional) links[info.name] = null
+                    else if (fillActs && shape in model.exposed + model.transients) links[info.name] = freshRecord(info.type, 1)
                     continue
                 }
                 val key = node.id to info.name
@@ -497,6 +535,7 @@ internal class ExampleBuilder(
             for ((owner, field, member) in b.multi) if (owner == node.id) many.getOrPut(field) { ArrayList() }.add(number(member))
             records += ExampleRecord(number(node.id), shape, node.name, scalars, links, many)
         }
+        records += fresh.sortedBy { it.id }
         val now = values[Now]?.let { ExDateTime(toDecimal(it)) }
         val today = values[Today]?.let { ExDate(toDecimal(it)) }
         val shownToday = today ?: now?.let { ExDate(it.days.setScale(0, java.math.RoundingMode.FLOOR)) } ?: ExDate(BigDecimal(CLOCK_DAY))

@@ -199,4 +199,18 @@ class AdvisoriesTest {
         )
         assertEquals(emptyList(), duplicated(spec))
     }
+
+    @Test
+    fun `a rule that is about another transient act never repairs the state, because that act arrives in a transaction of its own`() {
+        // Raise reads the quantity and writes it, so the tableau cannot rule out that a write of Apply sets off Raise. A transaction holds one act, and a Raise record exists only in the commit of
+        // its arrival, so Raise cannot fire after Apply in the transaction of a Resize.
+        val spec = resize.format(
+            "never (Resize where v < 0)", "Resize",
+            """
+            transient act Raise { item: one Item }
+            rule ApplyRaise when (Raise where item.qty < 0) { item.qty = 0 }
+            """,
+        )
+        assertEquals(1, duplicated(spec).size, duplicated(spec).toString())
+    }
 }

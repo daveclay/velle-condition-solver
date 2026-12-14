@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 2 |
 
-The tableau took 2060 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 1295 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -164,6 +164,8 @@ Each constraint below holds in every settled state because of the rules alone. E
 Each refusal below turns away only acts that would end in a refused state anyway. For each act that breaks the refusal, the named rule runs when the act arrives, the rule writes a state that the named constraint refuses, and no rule repairs the state, so the transaction would roll back. Keeping the refusal can still be good style, because a refusal at the door gives a clean answer instead of a rollback. The refusal may be the very guard that a guaranteed constraint above rests on, so the refusal and that constraint should not both be removed.
 
 - **6: never (SetReorderPoint where reorderPoint < 0)** over the act SetReorderPoint: the rule ApplyReorderPoint, through the assignment drug.reorderPoint = reorderPoint, breaks the constraint 7: never (Drug where reorderPoint < 0).
+
+- **11: never (CountLot where counted < 0)** over the act CountLot: the rule AdjustCount, through the creation of a StockAdjustment record from { lot: lot, delta: counted - lot.onHand, countedBy: actor }, breaks the constraint 9: never (StockLot where onHand < 0).
 
 ## Advisory: what a constraint allows
 

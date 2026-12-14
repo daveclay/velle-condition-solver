@@ -79,6 +79,7 @@ internal fun directFields(c: Condition): Map<String, Field> {
 /**
  * Whether the condition depends only on scalar fields of the record that it is about, on literals, and on arithmetic and comparisons over them.
  * A count, a sum, a selection, a field of another record, a record held by a field, a refinement test, and the clock all make the answer no.
+ * The one exception is the question whether a link of the record holds a record at all (`referredBy is some`), which the input decides.
  */
 internal fun dependsOnScalarFieldsOnly(c: Condition): Boolean = when (c) {
     Always, Never -> true
@@ -86,9 +87,13 @@ internal fun dependsOnScalarFieldsOnly(c: Condition): Boolean = when (c) {
     is Or -> c.parts.all { dependsOnScalarFieldsOnly(it) }
     is Not -> dependsOnScalarFieldsOnly(c.inner)
     is Compare -> scalar(c.left) && scalar(c.right)
-    is Present -> scalar(c.value)
+    // Whether a link of the act holds a record is decided by the input alone, whichever record the link names, so `this.referredBy is some` reads no part of the books.
+    is Present -> scalar(c.value) || presentLink(c.value)
     else -> false
 }
+
+private fun presentLink(v: Value): Boolean =
+    v is Field && v.of is RecordValue && v.of.record is Subject && v.type.instanceShape() != null && v.type !is velle.VType.Coll && v.type !is velle.VType.CollS
 
 private fun scalar(v: Value): Boolean = when (v) {
     is Literal -> true

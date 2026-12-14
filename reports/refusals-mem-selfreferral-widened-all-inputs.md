@@ -8,8 +8,8 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 |---|---|
 | error | 0 |
 | inputs refused at transaction end: door refusal with a gap | 0 |
-| inputs refused at transaction end: value check that the door could make | 0 |
-| inputs refused at transaction end: depend on the books | 1 |
+| inputs refused at transaction end: value check that the door could make | 1 |
+| inputs refused at transaction end: depend on the books | 0 |
 | rule can never fire | 0 |
 | could not tell | 0 |
 | safe | 5 |
@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 1 |
 
-The tableau took 688 ms. The witness searches added 61 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 421 ms. The witness searches added 51 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -39,14 +39,16 @@ None.
 
 ## Inputs that the door check leaves to the end of the transaction: a value check that the door could make
 
-None.
-
-## Inputs refused when the transaction ends because of the books
-
-Each input described below is refused when the transaction ends, by the named constraint, instead of at the door. The refusal depends on the books (a key, a count, a held reference, a field of another record, or the clock), so the door cannot decide the answer from the input alone. Other inputs that set off the same rule succeed, unless the text says that the tableau could not tell. These cases are not errors.
+For each case below, no refusal of the act reads the values that the refused configuration reads, and the refused configuration depends only on fields of the act and on literals. The door could decide the answer from the input alone, so the input travels through the rules and is refused when the transaction ends. The author may want a refusal at the door, which gives a clean answer instead of a rollback. These cases are not errors.
 
 - **AdmitMember**, through the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy }, against 1: never SelfReferral.
   An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
+
+  The refused inputs are the inputs for which all of the following hold: the rule is set off, and the state after the write is refused. No refusal of the act reads these values.
+
+  ```
+  this.referredBy is some
+  ```
 
   An example of such an input (the state before the write, with the act and the records that the rule reads):
 
@@ -56,7 +58,7 @@ Each input described below is refused when the transaction ends, by the named co
   #2 Member (this.referredBy): name="text 4", signupEmail="text 5", joinedOn=2024-10-04T00:00, lastChangedOn=2024-10-04T00:00, balance=0, lowestBalance=0, visitCount=0, suspended=false, engagementScore=0, referredBy=none
   ```
 
-  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds.
+  Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the refused state holds, and the example meets the condition printed above.
 
   Not confirmed by the concrete run: the run cannot go on: the rule SendWelcome creates a WelcomeNote with the compact form `for`, which the run does not read.
 
@@ -75,7 +77,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   - refused when the rule is set off
 
-  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (61 ms):
+  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (51 ms):
 
   ```
   1. act Plan #0 {name="text 3", price=0} (no rule fires)
@@ -84,6 +86,10 @@ Each input described below is refused when the transaction ends, by the named co
   The last step settles with the constraint broken:
     1: never SelfReferral: broken by #5
   ```
+
+## Inputs refused when the transaction ends because of the books
+
+None.
 
 ## Could not tell
 
@@ -111,7 +117,7 @@ A rule may fill a required field with a selection (`first(...)`, `latest(...)`, 
 
 | rule | field | how the rule fills the field | why safe |
 |---|---|---|---|
-| CloseDelinquencyEpisode | flag | the creation of a DelinquencyResolution record fills flag with (OpenDelinquencyFlag for this) | In every transaction that starts with AdmitMember, ApplyCharge, ApplyDeposit, the selection is never empty when the rule fires: on each of the 2 paths through the consequences, the trigger of the rule and an empty selection cannot hold together, given the facts about the books at the start of the transaction. |
+| CloseDelinquencyEpisode | flag | the creation of a DelinquencyResolution record fills flag with (OpenDelinquencyFlag for this) | In every transaction that starts with ApplyCharge, ApplyDeposit, the selection is never empty when the rule fires: on each of the 2 paths through the consequences, the trigger of the rule and an empty selection cannot hold together, given the facts about the books at the start of the transaction. |
 
 ## Safe
 
@@ -159,7 +165,7 @@ Fields that start at a constant, where the bound at the constant was tried and n
 
 ## Facts proven from the rules
 
-A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 2 candidates (326 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
+A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 2 candidates (220 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
 
 - **never (Member where this is Delinquent and not (at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag)))** (kept by every transaction; may be broken between commits)
   - Base: empty books meet the fact. Step: every start of a transaction ends outside the forbidden configuration. The fact can be broken between commits, because the commit of the rule ApplyCharge: inputs refused at transaction end. The rule can leave a state that the constraint refuses.

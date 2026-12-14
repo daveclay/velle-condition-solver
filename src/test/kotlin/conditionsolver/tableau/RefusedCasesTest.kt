@@ -26,7 +26,7 @@ class RefusedCasesTest {
     fun `the handover of the original moderation spec is refused when the successor is the departing seller or another payout names the departing seller`() {
         val c = casesOf(fileRun("../velle/examples/moderation/moderation.velle"), "ApplyHandOver", "required reference Payout.seller")
         assertEquals(
-            listOf("this.departing is the same record as this.successor", "an existing Payout with seller = this.departing, other than this.payout"),
+            listOf("this.departing is the same record as this.successor", "an existing Payout has this.departing as its seller and is a different record from this.payout"),
             c.cases,
         )
         assertTrue(c.complete, c.why)
@@ -35,14 +35,14 @@ class RefusedCasesTest {
     @Test
     fun `the handover of the mutant is refused when any payout names the departing seller`() {
         val c = casesOf(fileRun("mutants/moderation/mod-handover-write-dropped.velle"), "ApplyHandOver", "required reference Payout.seller")
-        assertEquals(listOf("an existing Payout with seller = this.departing"), c.cases)
+        assertEquals(listOf("an existing Payout has this.departing as its seller"), c.cases)
         assertTrue(c.complete, c.why)
     }
 
     @Test
     fun `the flipped booking constraint is refused for an existing standing booking at or below the new slot, and for one at or above it`() {
         val c = casesOf(fileRun("mutants/bookings/bk-slot-compare-flipped.velle"), "Book", "1:")
-        assertEquals(listOf("an existing StandingBooking with slot <= this.slot", "an existing StandingBooking with slot >= this.slot"), c.cases)
+        assertEquals(listOf("an existing StandingBooking has a slot at or below this.slot", "an existing StandingBooking has a slot at or above this.slot"), c.cases)
         assertTrue(c.complete, c.why)
     }
 

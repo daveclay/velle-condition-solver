@@ -1,6 +1,7 @@
 package conditionsolver.tableau
 
 import conditionsolver.conditions.And
+import conditionsolver.conditions.Arithmetic
 import conditionsolver.conditions.AtLeast
 import conditionsolver.conditions.AtMost
 import conditionsolver.conditions.Compare
@@ -8,6 +9,7 @@ import conditionsolver.conditions.CompareOp
 import conditionsolver.conditions.Condition
 import conditionsolver.conditions.ConditionPrinter
 import conditionsolver.conditions.Conditions
+import conditionsolver.conditions.Count
 import conditionsolver.conditions.Defined
 import conditionsolver.conditions.DerivedHolds
 import conditionsolver.conditions.Field
@@ -162,7 +164,7 @@ internal class CaseDescriber(private val conditions: Conditions) {
             val (owner, field) = key
             if (owner !in existential || owner !in inCase) continue
             if (target in existential && b.nodes[target]?.name == "${b.nodes.getValue(owner).name}.$field") continue
-            perNode.getOrPut(owner) { mutableListOf() } += "$field = ${nameFor(target, null)}"
+            perNode.getOrPut(owner) { mutableListOf() } += "has ${nameFor(target, null)} as its $field"
         }
         // Two paths that lead to one record, when a relevant equality said so.
         for (id in identical) {
@@ -174,12 +176,8 @@ internal class CaseDescriber(private val conditions: Conditions) {
         clauses += general.distinct()
         for (id in inCase) {
             val kind = refinements[id]?.first ?: b.nodes.getValue(id).shape
-            val items = (perNode[id].orEmpty() + others[id].orEmpty()).distinct()
-            val other = items.filter { it.startsWith("other than ") }
-            val rest = items - other.toSet()
-            val withPart = if (rest.isEmpty()) "" else " with ${rest.joinToString(" and ")}"
-            val otherPart = if (other.isEmpty()) "" else ", ${other.joinToString(" and ")}"
-            clauses += "an existing $kind$withPart$otherPart"
+            val items = (perNode[id].orEmpty() + others[id].orEmpty()).distinct().sortedBy { it.startsWith("is a different record") }
+            clauses += if (items.isEmpty()) "there is an existing $kind" else "an existing $kind ${joined(items)}"
         }
         return clauses
     }
@@ -192,34 +190,122 @@ internal class CaseDescriber(private val conditions: Conditions) {
         return b.edges.containsKey(b.placeholder(owner.id).id to f.name)
     }
 
-    /** The text of one fact, written about [home] (printed as the record that the clause is about) or about the whole case. Null for a fact that has no useful text. */
+    /**
+     * The text of one fact. A fact about [home] (the existing record that the clause is about) is a verb phrase that follows "an existing Shape", such as "has a slot at or below this.slot".
+     * A fact about the whole case ([home] is null) is a full sentence. Null for a fact that has no useful text.
+     */
     private fun render(b: Branch, c0: Condition, home: Int?): String? {
         val c = oriented(b, c0, home)
         val names = { p: Placeholder -> if (p.id == home) "\u0001" else nameOf(b, p.id) }
-        if (c is Compare && c.op == CompareOp.NE && home != null && isRecordNode(c.left) && (c.left as RecordValue).record.let { (it as Placeholder).id == home }) {
-            return "other than ${ConditionPrinter.value(c.right, names)}"
+        fun isHome(v: Value) = home != null && isRecordNode(v) && ((v as RecordValue).record as Placeholder).id == home
+        fun homeField(v: Value): String? = (v as? Field)?.takeIf { isHome(it.of) && !it.derived }?.name
+        if (c is Compare && c.op == CompareOp.NE && home != null && isRecordNode(c.left) && isHome(c.left)) {
+            return "is a different record from ${phrase(c.right, names)}"
         }
-        if (c is Compare && c.op == CompareOp.NE && home != null && isRecordNode(c.right) && (c.right as RecordValue).record.let { (it as Placeholder).id == home }) {
-            return "other than ${ConditionPrinter.value(c.left, names)}"
+        if (c is Compare && c.op == CompareOp.NE && home != null && isRecordNode(c.right) && isHome(c.right)) {
+            return "is a different record from ${phrase(c.left, names)}"
+        }
+        if (home == null) {
+            return when {
+                c is Not && c.inner is InRefinement -> "${phrase((c.inner as InRefinement).record, names)} is not ${article((c.inner as InRefinement).name)}"
+                c is Not && c.inner is Present -> "${phrase((c.inner as Present).value, names)} is none"
+                c is AtMost -> noRecords(c, names)
+                c is Compare -> "${phrase(c.left, names)} ${verbOf(c.op)} ${phrase(c.right, names)}"
+                else -> ConditionPrinter.inline(c, names)
+            }
         }
         val text = when {
-            c is Not && c.inner is InRefinement -> {
-                val r = c.inner as InRefinement
-                "${ConditionPrinter.value(r.record, names)} is not ${r.name}"
+            c is Compare && homeField(c.left) != null && !mentionedIn(c.right).contains(home) ->
+                "has ${article(homeField(c.left)!!)} ${wordsOf(c.op)} ${phrase(c.right, names)}"
+            c is Not && c.inner is InRefinement && isHome((c.inner as InRefinement).record) -> "is not ${article((c.inner as InRefinement).name)}"
+            c is Not && c.inner is Present && homeField((c.inner as Present).value) != null -> "has no ${homeField((c.inner as Present).value)}"
+            c is AtMost && c.n == 0L && (c.collection.source as? conditionsolver.conditions.Related)?.let { isHome(it.from) } == true -> {
+                val source = c.collection.source as conditionsolver.conditions.Related
+                if (source.relationship.direction == conditionsolver.conditions.Direction.BACKWARD) "is not the ${source.relationship.field} of any ${c.collection.elementShape}"
+                else "has no ${source.relationship.field}"
             }
-            c is Not && c.inner is Present -> "${ConditionPrinter.value((c.inner as Present).value, names)} is none"
-            c is AtMost -> {
-                val source = c.collection.source
-                if (source is conditionsolver.conditions.Related && source.relationship.direction == conditionsolver.conditions.Direction.BACKWARD)
-                    "no ${c.collection.elementShape} with ${source.relationship.field} = ${ConditionPrinter.value(source.from, names)}"
-                else if (source is conditionsolver.conditions.Related) "no ${c.collection.elementShape} in ${source.relationship.field} of ${ConditionPrinter.value(source.from, names)}"
-                else "no ${c.collection.elementShape}"
+            else -> {
+                val whole = if (c is AtMost) noRecords(c, names) else if (c is Compare) "${phrase(c.left, names)} ${verbOf(c.op)} ${phrase(c.right, names)}" else ConditionPrinter.inline(c, names)
+                "is such that ${whole.replace("\u0001.", "its ").replace("\u0001", "it")}"
             }
-            else -> ConditionPrinter.inline(c, names)
         }
-        // The record that the clause is about is the subject of the clause, so its own fields are named "its" unless the text starts with them.
-        val unmarked = text.removePrefix("\u0001.").replace("\u0001.", "its ").replace("\u0001", "it")
-        return unmarked
+        return text.replace("\u0001.", "its ").replace("\u0001", "it")
+    }
+
+    private fun noRecords(c: AtMost, names: (Placeholder) -> String): String {
+        val source = c.collection.source
+        return if (source is conditionsolver.conditions.Related && source.relationship.direction == conditionsolver.conditions.Direction.BACKWARD)
+            "no ${c.collection.elementShape} has ${ConditionPrinter.value(source.from, names)} as its ${source.relationship.field}"
+        else if (source is conditionsolver.conditions.Related) "${ConditionPrinter.value(source.from, names)} holds no ${c.collection.elementShape} in ${source.relationship.field}"
+        else "there is no ${c.collection.elementShape}"
+    }
+
+    /** The verb that joins two sides of a comparison: "this.price is below this.cost". */
+    private fun verbOf(op: CompareOp) = when (op) {
+        CompareOp.EQ -> "equals"
+        CompareOp.NE -> "differs from"
+        CompareOp.LT -> "is below"
+        CompareOp.LE -> "is at or below"
+        CompareOp.GT -> "is above"
+        CompareOp.GE -> "is at or above"
+    }
+
+    /** The words that follow "a field": "has a slot at or below this.slot". */
+    private fun wordsOf(op: CompareOp) = when (op) {
+        CompareOp.EQ -> "equal to"
+        CompareOp.NE -> "different from"
+        CompareOp.LT -> "below"
+        CompareOp.LE -> "at or below"
+        CompareOp.GT -> "above"
+        CompareOp.GE -> "at or above"
+    }
+
+    private fun article(word: String) = (if (word.first().lowercaseChar() in "aeiou") "an " else "a ") + word
+
+    /** Joins verb phrases: "has a, has b, and is c". */
+    private fun joined(items: List<String>) = when (items.size) {
+        1 -> items[0]
+        2 -> "${items[0]} and ${items[1]}"
+        else -> items.dropLast(1).joinToString(", ") + ", and " + items.last()
+    }
+
+    /**
+     * A value in words. A count of the records that point at a record reads "the number of Fill records whose prescription is this.prescription and whose fillNumber is at or below this.fillNumber",
+     * and a sum with a number reads "one more than ...". Every other value keeps the text of the condition printer.
+     */
+    private fun phrase(v: Value, names: (Placeholder) -> String): String {
+        if (v is Arithmetic && (v.op == "+" || v.op == "-")) {
+            fun whole(x: Value) = (x as? Literal)?.takeIf { it.kind == "integer" }?.text?.toLongOrNull()
+            fun count(n: Long) = when (n) { 1L -> "one"; 2L -> "two"; else -> n.toString() }
+            val right = whole(v.right)
+            val left = whole(v.left)
+            if (right != null && left == null) return "${count(right)} ${if (v.op == "+") "more" else "less"} than ${phrase(v.left, names)}"
+            if (v.op == "+" && left != null && right == null) return "${count(left)} more than ${phrase(v.right, names)}"
+        }
+        if (v is Count) {
+            val c = v.collection
+            val source = c.source as? conditionsolver.conditions.Related
+            if (source != null && source.relationship.direction == conditionsolver.conditions.Direction.BACKWARD) {
+                val where = c.where
+                val parts = if (where == null) emptyList() else if (where is And) where.parts else listOf(where)
+                val tests = parts.map { elementTest(it, names) }
+                if (tests.all { it != null }) {
+                    val from = ConditionPrinter.value(source.from, names)
+                    val all = listOf("whose ${source.relationship.field} is $from") + tests.map { "whose $it" }
+                    return "the number of ${c.elementShape} records ${all.joinToString(" and ")}"
+                }
+            }
+        }
+        return ConditionPrinter.value(v, names)
+    }
+
+    /** A comparison of a field of the collection element with another value, as "fillNumber is at or below this.fillNumber". Null for any other condition. */
+    private fun elementTest(c: Condition, names: (Placeholder) -> String): String? {
+        if (c !is Compare) return null
+        val field = c.left as? Field ?: return null
+        if (field.of !is RecordValue || (field.of as RecordValue).record !is conditionsolver.conditions.Element || field.derived) return null
+        if ((c.right as? Field)?.of?.let { it is RecordValue && it.record is conditionsolver.conditions.Element } == true) return null
+        return "${field.name} ${verbOf(c.op)} ${phrase(c.right, names)}"
     }
 
     /**
