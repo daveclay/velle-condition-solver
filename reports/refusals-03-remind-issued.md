@@ -16,6 +16,10 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | writes against undeletable and frozen: error | 0 |
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 1 |
+| required fields given an empty selection: error | 0 |
+| required fields given an empty selection: the act can come back refused | 0 |
+| required fields given an empty selection: could not tell | 0 |
+| required fields given an empty selection: safe | 0 |
 
 The tableau took 6 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
 
@@ -58,6 +62,12 @@ A refinement can declare `undeletable`, which forbids every rule to delete a rec
 | rule | write | refinement | gate | why safe |
 |---|---|---|---|---|
 | ApplyDueChange | the assignment invoice.due | IssuedInvoice | frozen | The trigger of the rule cannot hold together with membership in IssuedInvoice, in the state that the firing reads. this.invoice must be an IssuedInvoice (from part 2), and must not be one (from part 1, through the definition of ApplicableDueChange). |
+
+## Required fields that a selection may leave empty
+
+A rule may fill a required field with a selection (`first(...)`, `latest(...)`, `(Shape for expr)`, or a key filter), by a `from` block, by an assignment, or through the `initially` of the field. When the selection matches nothing, the value is absent, and a required field cannot hold an absence, so the firing fails (Reference section 14). A firing inside the transaction of an act undoes the commit, and the act comes back refused. A firing `after commit` or on a schedule only fails, and fails again at the next try. The selection is read in the state before the commit of the firing, so the question for the tableau is whether the trigger of the rule can hold together with an empty selection in that state, with the prohibitions and the facts proven from the rules assumed. A rule that is scheduled or fires `after commit` gets the strict test: one reachable failing firing is an error. Any other rule is an error only when every firing fails; otherwise the answer is neutral, "the act can come back refused". An error needs a witness: a sequence of transactions from empty books that reaches a failing firing. Without a witness the answer is "could not tell".
+
+This spec has no required field that a rule fills with a selection.
 
 ## Safe
 

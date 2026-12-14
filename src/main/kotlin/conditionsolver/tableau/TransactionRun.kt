@@ -70,6 +70,15 @@ data class WriteEvent(val rule: String, val record: Int, val field: String?, val
     val deletes get() = field == null
 }
 
+/**
+ * A firing that fails because a required field gets an absent value (Reference section 14): the rule [rule] fires for the record [record], and the creation of a [shape]
+ * record, or an assignment to a record of that shape, gives the required field [field] an absence (a selection that matched nothing). A failed firing undoes the commit
+ * of the transaction that it belongs to, so the run reports the failure beside the broken constraints, and the transaction does not settle clean.
+ */
+data class FailedFiring(val rule: String, val record: Int, val shape: String, val field: String) {
+    val label get() = "the firing of $rule fails: the required field $shape.$field is given an absent value"
+}
+
 /** A constraint that the settled state breaks, with the records that break the constraint. */
 data class BrokenConstraint(val label: String, val records: List<Int>) {
     override fun toString() = "$label: broken by ${records.joinToString(", ") { "#$it" }}"
@@ -91,6 +100,8 @@ sealed interface TransactionResult {
         val broken: List<BrokenConstraint>,
         /** Every assignment and deletion of an existing record that the firings made, in the order of the commits. */
         val writes: List<WriteEvent> = emptyList(),
+        /** The firings that gave a required field an absent value. Each one is also listed in [broken], because the transaction cannot be kept. */
+        val failed: List<FailedFiring> = emptyList(),
     ) : TransactionResult
 
     /** The run reached a bound before the cascade ended, so the run says nothing about the end state. */
@@ -216,6 +227,7 @@ class TransactionRun(
         private val firings = mutableListOf<Firing>()
         private val queued = mutableListOf<Firing>()
         private val writeEvents = mutableListOf<WriteEvent>()
+        private val failedFirings = mutableListOf<FailedFiring>()
 
         /** The records that the run has deleted, with the shape that each had, in the order of deletion. */
         private val deleted = linkedMapOf<Int, String>()
@@ -298,6 +310,11 @@ class TransactionRun(
                 checker.resolve(before, planOf(rule), id)
             } catch (u: RefusalChecker.Undecided) {
                 throw Cannot("the body of ${rule.name} for record #$id: ${u.message}")
+            }
+            for (w in writes) when (w) {
+                is Write.Create -> w.absentRequired.forEach { failedFirings += FailedFiring(rule.name, id, w.shape, it) }
+                is Write.Assign -> if (w.absentRequired) failedFirings += FailedFiring(rule.name, id, before.record(w.record)?.shape ?: "?", w.field)
+                is Write.Delete -> {}
             }
             val deletes = writes.filterIsInstance<Write.Delete>().map { it.record }
             for (w in writes) when (w) {
@@ -456,7 +473,8 @@ class TransactionRun(
                     }
                 }
             }
-            return TransactionResult.Settled(firings.toList(), queued.toList(), state, deleted.keys.toList(), broken, writeEvents.toList())
+            for (f in failedFirings) broken += BrokenConstraint(f.label, listOf(f.record))
+            return TransactionResult.Settled(firings.toList(), queued.toList(), state, deleted.keys.toList(), broken, writeEvents.toList(), failedFirings.toList())
         }
     }
 }

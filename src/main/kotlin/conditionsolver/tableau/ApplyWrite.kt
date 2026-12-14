@@ -6,13 +6,16 @@ package conditionsolver.tableau
  * the write and every value that the rule writes is a value of that state. This file does no reasoning: it only changes the records.
  */
 
-/** One change that a rule makes to the records. A value is null for a field that is absent. */
+/**
+ * One change that a rule makes to the records. A value is null for a field that is absent. [absentRequired] says that a required field was given an absent value
+ * (a selection that matched nothing, Reference section 14, "A required field given an absent value"): the firing that makes the write fails.
+ */
 sealed interface Write {
     /** Sets the field [field] of the record [record] to [value]. A record as the value makes the field point at that record. */
-    data class Assign(val record: Int, val field: String, val value: ExValue?) : Write
+    data class Assign(val record: Int, val field: String, val value: ExValue?, val absentRequired: Boolean = false) : Write
 
     /** Adds a record of the shape [shape]. [values] holds every field that the new record has, and a record as the value makes the field point at that record. */
-    data class Create(val shape: String, val values: Map<String, ExValue?>) : Write
+    data class Create(val shape: String, val values: Map<String, ExValue?>, val absentRequired: List<String> = emptyList()) : Write
 
     /** Removes the record [record]. Records that point at the removed record keep their pointers, which are then dangling. */
     data class Delete(val record: Int) : Write

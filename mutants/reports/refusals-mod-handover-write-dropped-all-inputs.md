@@ -16,8 +16,12 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | writes against undeletable and frozen: error | 0 |
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 2 |
+| required fields given an empty selection: error | 0 |
+| required fields given an empty selection: the act can come back refused | 0 |
+| required fields given an empty selection: could not tell | 0 |
+| required fields given an empty selection: safe | 0 |
 
-The tableau took 72 ms. The witness searches added 17 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 49 ms. The witness searches added 15 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -67,7 +71,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (17 ms):
+  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (15 ms):
 
   ```
   1. act Seller #0 {name="text 1"} (no rule fires)
@@ -95,6 +99,12 @@ A refinement can declare `undeletable`, which forbids every rule to delete a rec
 |---|---|---|---|---|
 | ApplyDiscard | the deletion of listing | PublishedListing | undeletable | The trigger of the rule cannot hold together with membership in PublishedListing, in the state that the firing reads. this.listing.isDraft == true must hold (from part 1, through the definition of Draft), and this.listing.isDraft == false must hold (from part 2, through the definition of PublishedListing), but one value cannot be both. |
 | SweepOrphanedDrafts | the deletion of this | PublishedListing | undeletable | The trigger of the rule cannot hold together with membership in PublishedListing, in the state that the firing reads. this.isDraft == true must hold (from part 1), and this.isDraft == false must hold (from part 2, through the definition of PublishedListing), but one value cannot be both. |
+
+## Required fields that a selection may leave empty
+
+A rule may fill a required field with a selection (`first(...)`, `latest(...)`, `(Shape for expr)`, or a key filter), by a `from` block, by an assignment, or through the `initially` of the field. When the selection matches nothing, the value is absent, and a required field cannot hold an absence, so the firing fails (Reference section 14). A firing inside the transaction of an act undoes the commit, and the act comes back refused. A firing `after commit` or on a schedule only fails, and fails again at the next try. The selection is read in the state before the commit of the firing, so the question for the tableau is whether the trigger of the rule can hold together with an empty selection in that state, with the prohibitions and the facts proven from the rules assumed. A rule that is scheduled or fires `after commit` gets the strict test: one reachable failing firing is an error. Any other rule is an error only when every firing fails; otherwise the answer is neutral, "the act can come back refused". An error needs a witness: a sequence of transactions from empty books that reaches a failing firing. Without a witness the answer is "could not tell".
+
+This spec has no required field that a rule fills with a selection.
 
 ## Safe
 

@@ -5,6 +5,8 @@ import conditionsolver.tableau.CheckOutcome
 import conditionsolver.tableau.GateAnswer
 import conditionsolver.tableau.GateFinding
 import conditionsolver.tableau.GateKind
+import conditionsolver.tableau.FillAnswer
+import conditionsolver.tableau.RequiredFieldFinding
 import conditionsolver.tableau.RefusalFinding
 import conditionsolver.tableau.RefusalKind
 import conditionsolver.tableau.SpecRefusals
@@ -21,6 +23,7 @@ object RefusalReport {
             "${r.count(RefusalKind.NEVER_FIRES)} never fire, ${r.count(RefusalKind.SAFE)} safe, " +
             "${r.guaranteed.size} guaranteed constraints, ${r.duplicated.size} duplicated refusals, " +
             "${r.count(GateAnswer.ERROR)} gate errors, ${r.count(GateAnswer.COULD_NOT_TELL)} gate could not tell, ${r.count(GateAnswer.SAFE)} gate safe, " +
+            "${r.count(FillAnswer.ERROR) + r.count(FillAnswer.SCHEDULED_ERROR)} required-field errors, ${r.count(FillAnswer.REFUSED_AT_END)} required-field refused, ${r.count(FillAnswer.COULD_NOT_TELL)} required-field could not tell, ${r.count(FillAnswer.SAFE)} required-field safe, " +
             "${r.facts.proven.size} facts proven of ${r.facts.tried} tried (${r.facts.millis} ms), ${r.millis} ms" +
             if (r.witnessBounds == null) "" else ", ${r.witnessMillis} ms of witness search"
 
@@ -241,6 +244,74 @@ object RefusalReport {
         }
     }
 
+
+    /** The witness of a required-field finding. */
+    private fun StringBuilder.fillWitness(f: RequiredFieldFinding) {
+        when (val w = f.search) {
+            is WitnessResult.Found -> {
+                appendLine()
+                appendLine("  Reachable from empty books: a sequence of ${w.length} ${if (w.length == 1) "transaction" else "transactions"}, each run by the concrete run, ends with a firing that gives the required field an absent value (${w.millis} ms):")
+                appendLine()
+                appendLine("  ```")
+                w.proofLines().forEach { appendLine("  $it") }
+                appendLine("  ```")
+            }
+            is WitnessResult.NoWitness -> if (f.suspected != null) {
+                appendLine()
+                appendLine("  The witness search ran for ${w.millis} ms and expanded ${w.states} states. It stopped at ${w.bound}.")
+                if (w.unknown.isNotEmpty()) {
+                    appendLine("  ${w.unknown.values.sum()} branches ended because a transaction could not be run. The most common reasons are:")
+                    w.unknown.entries.sortedByDescending { it.value }.take(3).forEach { appendLine("  - ${it.value} times: ${cell(it.key)}") }
+                }
+            }
+            is WitnessResult.CannotSearch -> if (f.suspected != null) {
+                appendLine()
+                appendLine("  The witness search could not run: ${w.reason}.")
+            }
+            null -> {}
+        }
+    }
+
+    /** The section about required fields that a selection may leave empty. A safe fill is only listed in a table. */
+    private fun StringBuilder.fillSection(r: SpecRefusals) {
+        appendLine()
+        appendLine("## Required fields that a selection may leave empty")
+        appendLine()
+        appendLine(
+            "A rule may fill a required field with a selection (`first(...)`, `latest(...)`, `(Shape for expr)`, or a key filter), by a `from` block, by an assignment, or through the `initially` of the field. " +
+                "When the selection matches nothing, the value is absent, and a required field cannot hold an absence, so the firing fails (Reference section 14). " +
+                "A firing inside the transaction of an act undoes the commit, and the act comes back refused. A firing `after commit` or on a schedule only fails, and fails again at the next try. " +
+                "The selection is read in the state before the commit of the firing, so the question for the tableau is whether the trigger of the rule can hold together with an empty selection in that state, " +
+                "with the prohibitions and the facts proven from the rules assumed. A rule that is scheduled or fires `after commit` gets the strict test: one reachable failing firing is an error. " +
+                "Any other rule is an error only when every firing fails; otherwise the answer is neutral, \"the act can come back refused\". " +
+                "An error needs a witness: a sequence of transactions from empty books that reaches a failing firing. Without a witness the answer is \"could not tell\".",
+        )
+        appendLine()
+        if (r.fills.isEmpty()) { appendLine("This spec has no required field that a rule fills with a selection."); return }
+        val safe = r.fills.filter { it.answer == FillAnswer.SAFE }
+        appendLine("${safe.size} of ${r.fills.size} ${if (r.fills.size == 1) "fill is" else "fills are"} safe.")
+        if (safe.isNotEmpty()) {
+            appendLine()
+            appendLine("| rule | field | how the rule fills the field | why safe |")
+            appendLine("|---|---|---|---|")
+            for (f in safe) appendLine("| ${f.rule} | ${cell(f.field)} | ${cell(f.text)} | ${cell(f.reason)} |")
+        }
+        for (f in r.fills.filter { it.answer != FillAnswer.SAFE }) {
+            appendLine()
+            appendLine("- **${f.rule}**, field ${f.field} (${f.text}): ${if (f.suspected != null) "could not tell (suspected: ${f.suspected.word})" else f.answer.word}.")
+            appendLine("  ${f.reason}")
+            if (f.example != null) {
+                appendLine()
+                appendLine("  A state that the tableau found (the state that the firing reads, with the rule's record):")
+                appendLine()
+                appendLine("  ```")
+                f.example.lines().forEach { appendLine("  $it") }
+                appendLine("  ```")
+            }
+            fillWitness(f)
+        }
+    }
+
     /** The sections about inputs that are refused when the transaction ends. The list of inputs that depend on the books appears only when [allInputs] is set. */
     private fun StringBuilder.refusedAtEnd(r: SpecRefusals, allInputs: Boolean) {
         val gaps = r.findings.filter { it.kind == RefusalKind.REFUSED_AT_END && it.attention == Attention.DOOR_GAP }
@@ -322,6 +393,10 @@ object RefusalReport {
         appendLine("| writes against undeletable and frozen: error | ${r.count(GateAnswer.ERROR)} |")
         appendLine("| writes against undeletable and frozen: could not tell | ${r.count(GateAnswer.COULD_NOT_TELL)} |")
         appendLine("| writes against undeletable and frozen: safe | ${r.count(GateAnswer.SAFE)} |")
+        appendLine("| required fields given an empty selection: error | ${r.count(FillAnswer.ERROR) + r.count(FillAnswer.SCHEDULED_ERROR)} |")
+        appendLine("| required fields given an empty selection: the act can come back refused | ${r.count(FillAnswer.REFUSED_AT_END)} |")
+        appendLine("| required fields given an empty selection: could not tell | ${r.count(FillAnswer.COULD_NOT_TELL)} |")
+        appendLine("| required fields given an empty selection: safe | ${r.count(FillAnswer.SAFE)} |")
         appendLine()
         appendLine("The tableau took ${r.millis} ms." + if (r.witnessBounds == null) "" else " The witness searches added ${r.witnessMillis} ms (at most ${r.witnessBounds.maxSteps} steps and ${r.witnessBounds.millis / 1000} seconds for each search).")
         val suspected = r.findings.filter { it.suspected != null }
@@ -358,6 +433,7 @@ object RefusalReport {
             }
         }
         gateSection(r)
+        fillSection(r)
         appendLine()
         appendLine("## Safe")
         appendLine()
@@ -493,13 +569,13 @@ object RefusalReport {
                 "and every other such finding is counted under \"could not tell\".",
         )
         appendLine()
-        appendLine("| spec | errors | scheduled errors | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | gate errors | gate could not tell | ms | witness ms |")
-        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        appendLine("| spec | errors | scheduled errors | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | gate errors | gate could not tell | required-field errors | required-field refused | required-field could not tell | ms | witness ms |")
+        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for (r in results) {
-            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.SCHEDULED_ERROR)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.count(GateAnswer.ERROR)} | ${r.count(GateAnswer.COULD_NOT_TELL)} | ${r.millis} | ${r.witnessMillis} |")
+            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.SCHEDULED_ERROR)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.count(GateAnswer.ERROR)} | ${r.count(GateAnswer.COULD_NOT_TELL)} | ${r.count(FillAnswer.ERROR) + r.count(FillAnswer.SCHEDULED_ERROR)} | ${r.count(FillAnswer.REFUSED_AT_END)} | ${r.count(FillAnswer.COULD_NOT_TELL)} | ${r.millis} | ${r.witnessMillis} |")
         }
         fun total(k: RefusalKind) = results.sumOf { it.count(k) }
-        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.SCHEDULED_ERROR)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { r -> r.count(GateAnswer.ERROR) }} | ${results.sumOf { r -> r.count(GateAnswer.COULD_NOT_TELL) }} | ${results.sumOf { it.millis }} | ${results.sumOf { it.witnessMillis }} |")
+        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.SCHEDULED_ERROR)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { r -> r.count(GateAnswer.ERROR) }} | ${results.sumOf { r -> r.count(GateAnswer.COULD_NOT_TELL) }} | ${results.sumOf { r -> r.count(FillAnswer.ERROR) + r.count(FillAnswer.SCHEDULED_ERROR) }} | ${results.sumOf { r -> r.count(FillAnswer.REFUSED_AT_END) }} | ${results.sumOf { r -> r.count(FillAnswer.COULD_NOT_TELL) }} | ${results.sumOf { it.millis }} | ${results.sumOf { it.witnessMillis }} |")
         val errors = results.flatMap { r -> r.findings.filter { it.kind == RefusalKind.ERROR }.map { r.spec to it } }
         appendLine()
         appendLine("## Every error (every firing is refused)")
@@ -519,6 +595,12 @@ object RefusalReport {
         appendLine()
         if (gateSuspected.isEmpty()) appendLine("None.")
         for ((spec, f) in gateSuspected) appendLine("- $spec: the rule ${f.rule}, through ${f.write}, against ${if (f.kind == GateKind.UNDELETABLE) "undeletable" else "frozen"} ${f.refinement}.")
+        val fillAnswers = results.flatMap { r -> r.fills.filter { it.answer != FillAnswer.SAFE }.map { r.spec to it } }
+        appendLine()
+        appendLine("## Every required field that a selection may leave empty (not safe)")
+        appendLine()
+        if (fillAnswers.isEmpty()) appendLine("None.")
+        for ((spec, f) in fillAnswers) appendLine("- $spec: the rule ${f.rule}, field ${f.field}: ${if (f.suspected != null) "could not tell (suspected: ${f.suspected.word})" else f.answer.word}.")
         appendLine()
         appendLine("## Every scheduled error (one firing can end in a forbidden state)")
         appendLine()

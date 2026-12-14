@@ -168,7 +168,10 @@ data class SpecRefusals(
     val gates: List<GateFinding> = emptyList(),
     /** The facts that several rules keep together, which the answers above use as facts about the books, and the candidates that the proof could not prove. */
     val facts: ProvenInvariants = ProvenInvariants.NONE,
+    /** The answers about required fields that a rule fills with a selection, which may match nothing. */
+    val fills: List<RequiredFieldFinding> = emptyList(),
 ) {
+    fun count(answer: FillAnswer) = fills.count { it.answer == answer }
     fun count(answer: GateAnswer) = gates.count { it.answer == answer }
     fun count(kind: RefusalKind) = findings.count { it.kind == kind }
     fun count(attention: Attention) = findings.count { it.kind == RefusalKind.REFUSED_AT_END && it.attention == attention }
@@ -308,12 +311,17 @@ class Refusals(
             failedGates.clear()
             val before = gateFindings()
             searchGates = true
+            searchFills = false
+            failedFills.clear()
+            val fillsBefore = try { fillFindings() } catch (e: RuntimeException) { emptyList() }
+            searchFills = true
             val failed = failuresOf(findings)
             val gates = failedGates.toList()
-            if (failed.isNotEmpty() || gates.isNotEmpty() || before.any { it.answer != GateAnswer.SAFE }) {
+            val fillGaps = failedFills.toList()
+            if (failed.isNotEmpty() || gates.isNotEmpty() || fillGaps.isNotEmpty() || before.any { it.answer != GateAnswer.SAFE } || fillsBefore.any { it.answer != FillAnswer.SAFE }) {
                 val search = InvariantFacts(conditions, bounds, factBudgetMillis)
                 proven = try {
-                    search.prove(search.candidates(failed, gates))
+                    search.prove(search.candidates(failed, gates, fillGaps))
                 } catch (e: RuntimeException) {
                     ProvenInvariants.NONE
                 }
@@ -324,6 +332,8 @@ class Refusals(
                     findings = deriveFromStarts(allFindings())
                 }
             }
+            // The derivation from the starts does not rest on a fact: a rule that reads a state between commits is safe when every start that drives the rule is safe.
+            if (proven.proven.isEmpty()) findings = deriveFromStarts(findings)
             proven = ProvenInvariants(proven.proven, proven.unproven, (System.nanoTime() - factStarted) / 1_000_000, proven.stoppedBy)
         }
         val tableauMillis = (System.nanoTime() - started) / 1_000_000
@@ -331,7 +341,9 @@ class Refusals(
         val gateStarted = System.nanoTime()
         val gated = gateFindings()
         val gateMillis = gated.sumOf { it.search?.millis ?: 0L }
-        return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis + (System.nanoTime() - gateStarted) / 1_000_000 - gateMillis, guaranteed, duplicated, notes, bounds, confirmed.millis + gateMillis, witness, gated, proven)
+        val filled = fillFindings()
+        val fillMillis = filled.sumOf { it.search?.millis ?: 0L }
+        return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis + (System.nanoTime() - gateStarted) / 1_000_000 - gateMillis - fillMillis, guaranteed, duplicated, notes, bounds, confirmed.millis + gateMillis + fillMillis, witness, gated, proven, filled)
     }
 
     private class Confirmed(val list: List<RefusalFinding>, val millis: Long)
@@ -1683,9 +1695,12 @@ class Refusals(
      * The rules whose firing can change what the constraint reads, or what the writes of such a rule read. A rule that no path of the cascade can use is left out of the tree:
      * the rule moves nothing that the constraint, the trigger of a relevant rule, or the body of a relevant rule reads.
      */
-    private fun relevantRules(c: Constraint): Set<String> = relevantCache.getOrPut(c.number) {
+    private fun relevantRules(c: Constraint): Set<String> = relevantCache.getOrPut(c.number) { closeRelevant(moversOfConstraint(c)) }
+
+    /** The rules of [seed], and every rule that sets one of them off or writes what one of them reads, and so on. */
+    private fun closeRelevant(seed: Set<String>): Set<String> {
         val rel = linkedSetOf<String>()
-        rel += moversOfConstraint(c)
+        rel += seed
         val queue = ArrayDeque(rel.toList())
         fun add(rule: String) { if (rel.add(rule)) queue += rule }
         while (queue.isNotEmpty()) {
@@ -1704,7 +1719,7 @@ class Refusals(
             // A body that cannot be read ends the path when the rule fires (see [effectsOf]), so the rules that write what the body reads do not matter.
             readers?.forEach { add(it) }
         }
-        rel
+        return rel
     }
 
     /** The collections that a condition reads, including the collections inside other collections. */
@@ -1759,6 +1774,10 @@ class Refusals(
                 val source = coll.source as? Related
                 val link = source?.relationship
                 if (source == null || link == null || link.direction != Direction.BACKWARD || (source.from as? RecordValue)?.record !is Subject || !sameShape(link.declaredOn, m.created.shapes)) {
+                    // The trigger may read the created records through the records that point at the subject (a collection nested in the filter of another collection). Then the
+                    // subject is named by the record that the created record points at, when the creation selects that record from the records that point at one known record.
+                    val named = twoHopTarget(q, coll, m)
+                    if (named != null && stable(named)) { add(Existing(named)); continue }
                     throw Unsupported("the trigger of ${q.name} reads the ${coll.elementShape} records in a way that does not name one record, so ${q.name} could fire for a record other than the created ${m.created.shape} record or the record that it points at")
                 }
                 val target = m.created.values[link.field] ?: throw Unsupported("the creation of the ${m.created.shape} record gives no value for ${link.field}, the link that the trigger of ${q.name} follows")
@@ -1767,6 +1786,56 @@ class Refusals(
             }
         }
         return out
+    }
+
+    /** The pairs (inner, outer) of collections in the condition where the inner collection sits directly in the filter of the outer collection. */
+    private fun nestedPairs(c: Condition): List<Pair<Collection, Collection>> {
+        val out = mutableListOf<Pair<Collection, Collection>>()
+        val stack = ArrayDeque<Collection>()
+        fun <T> within(coll: Collection, body: () -> T): T {
+            stack.lastOrNull()?.let { out += coll to it }
+            stack.addLast(coll)
+            try { return body() } finally { stack.removeLast() }
+        }
+        object : Rewriter() {
+            override fun condition(c: Condition): Condition = when (c) {
+                is AtLeast -> within(c.collection) { super.condition(c) }
+                is AtMost -> within(c.collection) { super.condition(c) }
+                else -> super.condition(c)
+            }
+
+            override fun value(v: Value): Value = when (v) {
+                is Count -> within(v.collection) { super.value(v) }
+                is Sum -> within(v.collection) { super.value(v) }
+                is Latest -> within(v.collection) { super.value(v) }
+                else -> super.value(v)
+            }
+        }.condition(c)
+        return out
+    }
+
+    /**
+     * The record that the subject of [q] must be when the trigger of [q] reads the created record [m] through a collection [inner] nested in the filter of another collection
+     * [outer] of the records that point at the subject (`DelinquencyFlag related to this by member`, and in its filter `DelinquencyResolution related to the flag by flag`).
+     * The created record points through the link of [inner] at a record that the creation selects with `latest` or `first` from the records that point at one record X through
+     * the link of [outer]. That record then points at X, so the created record can be read only by the subject X. Returns null when the shapes of the trigger and of the creation do not fit this form.
+     */
+    private fun twoHopTarget(q: RuleContext, inner: Collection, m: Made): Value? {
+        val pair = nestedPairs(q.trigger).firstOrNull { it.first == inner } ?: return null
+        val outer = pair.second
+        val innerSource = inner.source as? Related ?: return null
+        val outerSource = outer.source as? Related ?: return null
+        val innerLink = innerSource.relationship
+        val outerLink = outerSource.relationship
+        if (innerLink.direction != Direction.BACKWARD || outerLink.direction != Direction.BACKWARD) return null
+        if (((innerSource.from as? RecordValue)?.record as? Element)?.up != 0) return null
+        if ((outerSource.from as? RecordValue)?.record !is Subject) return null
+        if (!sameShape(innerLink.declaredOn, m.created.shapes) || !sameShape(outer.elementShape, innerLink.target) && !sameShape(innerLink.target, outer.elementShape)) return null
+        val pointed = m.created.values[innerLink.field] as? Latest ?: return null
+        val source = pointed.collection.source as? Related ?: return null
+        val link = source.relationship
+        if (link.direction != Direction.BACKWARD || link.field != outerLink.field || link.declaredOn != outerLink.declaredOn) return null
+        return source.from
     }
 
     private fun consequencesOf(w: RuleContext, commit: Commit, before: StateMap, after: StateMap, depth: Int, rel: Set<String>): List<Decision> {
@@ -2642,6 +2711,328 @@ class Refusals(
             "The tableau suspects an error: the rule $gateWord when its trigger holds. $said The checker reports an error only when the witness search finds a sequence of transactions from empty books " +
                 "that reaches a state in which the rule fires on a member, and $stop. The books of the tableau may be a state that no act and no rule can produce, so the spec is allowed.",
             suspected = true, example = sketch, search = result)
+    }
+
+    // ── A required field that a selection may leave empty ───────────────────
+
+    /** Whether the search for a witness runs for the fills. The first pass over the fills, which only finds the candidates for facts, turns it off. */
+    private var searchFills = true
+    private val failedFills = mutableListOf<FailedFill>()
+
+    /** A rule that is scheduled or fires `after commit` is held to the strict test, because no act waits for the answer and the failed firing comes back at every try. */
+    private fun strictRule(decl: RuleDecl) = isScheduled(decl) || decl.preposition == "after"
+
+    /** The required fields that the rule fills with a selection, in a creation (a `from` block or a field `initially`) or in an assignment. A fill that the checker cannot follow has [Fill.unknown] set. */
+    private fun fillsOf(ctx: RuleContext): List<Fill> {
+        val out = mutableListOf<Fill>()
+        fun add(target: String, field: String, text: String, v: Value) {
+            when (val a = absenceOf(v)) {
+                is Absence.Never -> {}
+                is Absence.When -> out += Fill(ctx.name, target, field, text, a.condition, null)
+                is Absence.Unknown -> out += Fill(ctx.name, target, field, text, null, a.why)
+            }
+        }
+        for (s in ctx.body.creates) {
+            val cr = s.item
+            if (cr.forExpr != null) continue
+            val members = runCatching { model.membersOf(cr.shape) }.getOrNull() ?: continue
+            val given = linkedMapOf<String, Value>()
+            for (f in cr.fields) runCatching { ctx.value(f.value) }.getOrNull()?.let { given[f.name] = it }
+            val target = "the ${cr.shape} record that ${ctx.name} creates"
+            for (f in cr.fields) {
+                val info = members[f.name] ?: continue
+                if (!requiredStored(info)) continue
+                val v = given[f.name] ?: continue
+                add(target, f.name, "the creation of a ${cr.shape} record fills ${f.name} with ${Printer.expr(f.value)}", v)
+            }
+            for (info in members.values) {
+                if (info.name in given || info.name in cr.fields.map { it.name } || !requiredStored(info) || info.timestamp || info.actor || info.captured) continue
+                val declared = model.shapes[info.owner]?.members?.filterIsInstance<StoredProp>()?.firstOrNull { it.name == info.name }
+                val initially = declared?.initially ?: continue
+                val v = runCatching { conditions.writtenValue(initially, cr.shape) }.getOrNull() ?: continue
+                if (v.unresolvedReasons().isNotEmpty()) continue
+                val read = readInCreation(v, cr.shape, given)
+                val text = "the creation of a ${cr.shape} record starts ${info.name} with `initially ${Printer.expr(initially)}`"
+                if (read == null) {
+                    if (absenceOf(v) !is Absence.Never) out += Fill(ctx.name, target, info.name, text, null, "the default reads the new record in a way that the checker does not follow")
+                } else add(target, info.name, text, read)
+            }
+        }
+        for (s in ctx.body.assigns) {
+            val a = s.item
+            if (s.inLoop || a.filter != null) continue
+            val (prefix, field) = splitTarget(a)
+            val record = runCatching { ctx.value(prefix) }.getOrNull() ?: continue
+            val shape = shapeOf(record) ?: continue
+            val info = runCatching { model.membersOf(shape)[field] }.getOrNull() ?: continue
+            if (!requiredStored(info)) continue
+            val v = runCatching { ctx.value(a.value) }.getOrNull() ?: continue
+            add("the record that ${Printer.expr(prefix)} names", field, "the assignment ${Printer.expr(a.target)} = ${Printer.expr(a.value)}", v)
+        }
+        return out
+    }
+
+    /** Whether a member is a stored field that must hold a value: it is not declared optional (or is declared `? initially required`), and it is not derived, a collection, or a transient field. */
+    private fun requiredStored(info: velle.MemberInfo): Boolean {
+        if (info.derived != null || info.inverse != null || info.transient || info.type is VType.Coll || info.type is VType.CollS || info.type == VType.Id) return false
+        val declared = model.shapes[info.owner]?.members?.filterIsInstance<StoredProp>()?.firstOrNull { it.name == info.name } ?: return false
+        return info.type !is VType.Optional || declared.initiallyRequired
+    }
+
+    /** What the tableau decided about one fill, before the witness rule. */
+    private class FillDecision(
+        val kind: Kind,
+        val reason: String,
+        val example: Example? = null,
+        val sketch: String? = null,
+        /** True when every firing fails, false when some firing succeeds, null when the tableau could not tell. */
+        val every: Boolean? = null,
+        /** False when the failing state comes from a weaker question than the standard of the refusal analysis (a state between commits of a rule that no start is known to drive). */
+        val sound: Boolean = true,
+        /** The words of the transaction that fails, for the report. */
+        val path: String = "",
+    ) {
+        enum class Kind { SAFE, FAILS, UNKNOWN }
+    }
+
+    private fun fillFindings(): List<RequiredFieldFinding> {
+        val out = mutableListOf<RequiredFieldFinding>()
+        for (rule in conditions.rules) {
+            val ctx = RuleContext(rule.name)
+            if (ctx.subject == null) continue
+            for (fill in fillsOf(ctx)) out += askFill(ctx, fill)
+        }
+        return out
+    }
+
+    private fun askFill(ctx: RuleContext, fill: Fill): RequiredFieldFinding {
+        fun finding(answer: FillAnswer, reason: String, example: String? = null, suspected: FillAnswer? = null, search: WitnessResult? = null) =
+            RequiredFieldFinding(ctx.name, fill.target, fill.field, fill.text, answer, reason, suspected, example, search)
+        val absent = fill.absent ?: return finding(FillAnswer.COULD_NOT_TELL, "The checker does not follow this value: ${fill.unknown}.")
+        val decision = try {
+            decideFill(ctx, absent)
+        } catch (e: Unsupported) {
+            FillDecision(FillDecision.Kind.UNKNOWN, "${e.message}.".replace("..", "."))
+        } catch (e: RuntimeException) {
+            FillDecision(FillDecision.Kind.UNKNOWN, "The tableau stopped with an error: ${e.message}.")
+        }
+        if (decision.kind != FillDecision.Kind.SAFE && !inProof) {
+            val forbidden = and(listOf(ctx.trigger, absent))
+            failedFills += FailedFill(ctx.name, ctx.subject!!, forbidden, "never (${ctx.subject} where ${ConditionPrinter.inline(forbidden)})")
+        }
+        when (decision.kind) {
+            FillDecision.Kind.SAFE -> return finding(FillAnswer.SAFE, decision.reason)
+            FillDecision.Kind.UNKNOWN -> return finding(FillAnswer.COULD_NOT_TELL, decision.reason)
+            FillDecision.Kind.FAILS -> {}
+        }
+        val strict = strictRule(ctx.decl)
+        val everyFails = decision.every == true
+        val errorKind = when {
+            strict -> FillAnswer.SCHEDULED_ERROR
+            everyFails -> FillAnswer.ERROR
+            else -> null
+        }
+        val neutral = FillAnswer.REFUSED_AT_END
+        val consequence = if (strict) {
+            "The rule ${if (ctx.decl.preposition == "after") "fires after commit" else "names a schedule"}, so no act waits for the answer: the record that set the rule off stays, and the firing fails again at the next try."
+        } else if (decision.path.contains("after commit") || decision.path.contains("schedule")) {
+            "The firing is part of a transaction that a schedule or an `after commit` rule started, so the transaction is undone and the start fails again at the next try."
+        } else "The firing is part of the transaction of an act, so the commit is undone and the act comes back refused."
+        val said = "${decision.reason} $consequence"
+        if (witness == null || !searchFills) {
+            val answer = errorKind ?: neutral
+            return finding(answer, said, decision.sketch)
+        }
+        val scheduled = isScheduled(ctx.decl)
+        val result = try {
+            // The example of the tableau guides the search toward the records that the example holds, which can lead away from a short sequence that needs no such record. The search
+            // therefore tries without the guide first, and then with the guide.
+            val target = WitnessTarget.forFill(ctx.name, fill.field)
+            searchEngine.search(target, null, scheduled, ctx.name).takeIf { it is WitnessResult.Found }
+                ?: searchEngine.search(target, decision.example, scheduled, ctx.name)
+        } catch (e: RuntimeException) {
+            WitnessResult.CannotSearch("the search stopped: ${e.message ?: e.javaClass.simpleName}", 0)
+        }
+        if (result is WitnessResult.Found) {
+            return finding(errorKind ?: neutral, said, decision.sketch, search = result)
+        }
+        val stop = when (result) {
+            is WitnessResult.NoWitness -> "the search found none (the search stopped at ${result.bound}, having expanded ${result.states} states)"
+            is WitnessResult.CannotSearch -> "the search could not run (${result.reason})"
+            is WitnessResult.Found -> "a witness was found"
+        }
+        if (errorKind == null && decision.sound) return finding(neutral, said, decision.sketch, search = result)
+        val suspect = errorKind ?: neutral
+        return finding(FillAnswer.COULD_NOT_TELL,
+            "The tableau suspects that the firing can fail (${suspect.word}). $said The checker reports ${if (errorKind != null) "an error" else "this answer"} only when the witness search finds a sequence of transactions from empty books " +
+                "that reaches a failing firing, and $stop. The books of the tableau may be a state that no act and no rule can produce, so the spec is allowed.",
+            decision.sketch, suspected = suspect, search = result)
+    }
+
+    /** Asks whether the rule can fire while the selection is empty in the state that the firing reads. */
+    private fun decideFill(ctx: RuleContext, absent: Condition): FillDecision {
+        if (ctx.booksRead) {
+            if (ctx.decl.trigger.exit) throw Unsupported("The rule fires when a record leaves a state or is deleted, so the first firing has no state to read")
+            return decideDirect(ctx, absent)
+        }
+        // A rule that reads a state between commits: the questions about any state of a transaction come first, with only what every commit keeps.
+        val parts = ctx.triggerParts + absent
+        val between = try { askArriving(ctx, parts, arriving.facts(ctx.name, parts), trusted = false) } catch (e: RuntimeException) { Verdict.CouldNotTell("the tableau stopped with an error: ${e.message}") }
+        if (between is Verdict.Contradictory) {
+            return FillDecision(FillDecision.Kind.SAFE, "The trigger of the rule cannot hold together with an empty selection in any state of a transaction, given what every commit keeps. ${between.explanation.lastOrNull().orEmpty()}")
+        }
+        if (ctx.name in drivenRules) return decideThroughStarts(ctx, absent)
+        return when (between) {
+            is Verdict.Possible -> FillDecision(FillDecision.Kind.FAILS, "The rule reads a state between commits, and no start of a transaction is known to be the only way to set the rule off, so the question is asked about any state between commits. The trigger of the rule can hold together with an empty selection.",
+                example = between.sketch.example ?: between.sketch.unchecked?.example, sketch = between.sketch.toString(), every = null, sound = false)
+            is Verdict.NoClashFound -> FillDecision(FillDecision.Kind.FAILS, "The rule reads a state between commits, and the tableau found no clash between the trigger of the rule and an empty selection, but the tableau does not reason exactly about ${between.opaque.take(3).joinToString("; ")}.",
+                example = between.sketch.example ?: between.sketch.unchecked?.example, sketch = between.sketch.toString(), every = null, sound = false)
+            is Verdict.CouldNotTell -> FillDecision(FillDecision.Kind.UNKNOWN, "The tableau stopped: ${between.why}.")
+            is Verdict.Contradictory -> error("handled above")
+        }
+    }
+
+    /** A rule that reads the settled books (an arrival, a schedule, or `after commit`): the question is about the settled books and the arriving record. */
+    private fun decideDirect(ctx: RuleContext, absent: Condition): FillDecision {
+        val parts = ctx.triggerParts + absent
+        val verdict = askArriving(ctx, parts, arriving.facts(ctx.name, parts), trusted = false)
+        return when (verdict) {
+            is Verdict.Contradictory -> FillDecision(FillDecision.Kind.SAFE, "The trigger of the rule cannot hold together with an empty selection in the state that the firing reads. ${verdict.explanation.lastOrNull().orEmpty()}")
+            is Verdict.CouldNotTell -> FillDecision(FillDecision.Kind.UNKNOWN, "The tableau stopped: ${verdict.why}.")
+            is Verdict.NoClashFound -> FillDecision(FillDecision.Kind.FAILS, "The tableau found no clash between the trigger of the rule and an empty selection, but the tableau does not reason exactly about ${verdict.opaque.take(3).joinToString("; ")}.",
+                example = verdict.sketch.example ?: verdict.sketch.unchecked?.example, sketch = verdict.sketch.toString(), sound = false)
+            is Verdict.Possible -> {
+                val good = ctx.triggerParts + normalize(Not(absent))
+                val succeeds = try { askArriving(ctx, good, arriving.facts(ctx.name, good), trusted = true) } catch (e: RuntimeException) { Verdict.CouldNotTell("the tableau stopped with an error: ${e.message}") }
+                val every = when (succeeds) { is Verdict.Contradictory -> true; is Verdict.Possible -> false; else -> null }
+                FillDecision(FillDecision.Kind.FAILS, "The trigger of the rule can hold together with an empty selection in the state that the firing reads. " +
+                    when (every) { true -> "No firing finds a match, so every firing fails."; false -> "Some other firing finds a match."; null -> "The tableau could not tell whether some firing finds a match." },
+                    example = verdict.sketch.example ?: verdict.sketch.unchecked?.example, sketch = verdict.sketch.toString(), every = every)
+            }
+        }
+    }
+
+    /** One firing of the rule in the tree of a start, with the answer to "can the selection be empty here" and, asked only when needed, "can the selection match here". */
+    private class FireAnswer(val words: String, val fails: Verdict, matchQuestion: () -> Verdict) {
+        val matches: Verdict by lazy(matchQuestion)
+    }
+
+    /**
+     * A rule that fires inside a transaction that one of the start rules began. Every way to fire the rule goes through the tree of consequences of a start that can set it off,
+     * the same closure that [deriveFromStarts] relies on, so the state that the firing reads is the settled books of the start with the commits before the firing applied.
+     */
+    private fun decideThroughStarts(ctx: RuleContext, absent: Condition): FillDecision {
+        val starts = startRules.filter { !firesBoth(it) && ctx.name in cascadeOf(it) }
+        if (starts.isEmpty()) throw Unsupported("No start of a transaction is known to set the rule off")
+        val movers = (movement.moves(and(listOf(ctx.trigger, absent))) ?: throw Unsupported("The tableau cannot tell which rules move what the rule reads")).map { it.rule }.toSet()
+        val rel = closeRelevant(movers + ctx.name)
+        val answers = mutableListOf<FireAnswer>()
+        val cuts = mutableListOf<String>()
+        for (s in starts) {
+            val tree = firingTree(RuleContext(s), ctx, absent, rel)
+            answers += tree.first
+            cuts += tree.second
+        }
+        val failing = answers.firstOrNull { it.fails is Verdict.Possible }
+        val undecided = answers.filter { it.fails !is Verdict.Contradictory && it.fails !is Verdict.Possible }
+        if (failing == null) {
+            if (cuts.isEmpty() && undecided.isEmpty()) {
+                return FillDecision(FillDecision.Kind.SAFE,
+                    if (answers.isEmpty()) "No transaction that starts with ${starts.sorted().joinToString(", ")} fires the rule, on any path through the consequences."
+                    else "In every transaction that starts with ${starts.sorted().joinToString(", ")}, the selection is never empty when the rule fires: on each of the ${answers.size} ${if (answers.size == 1) "path" else "paths"} through the consequences, " +
+                        "the trigger of the rule and an empty selection cannot hold together, given the facts about the books at the start of the transaction.")
+            }
+            val why = (undecided.map { "On the path where ${it.words}, the tableau could not decide." } + cuts.map { "A path is cut: $it." }).joinToString(" ")
+            return FillDecision(FillDecision.Kind.UNKNOWN, why)
+        }
+        val found = failing.fails as Verdict.Possible
+        val matchAnswers = answers.map { it.matches }
+        val every = when {
+            undecided.isNotEmpty() || cuts.isNotEmpty() -> null
+            matchAnswers.any { it is Verdict.Possible } -> false
+            matchAnswers.all { it is Verdict.Contradictory } -> true
+            else -> null
+        }
+        return FillDecision(FillDecision.Kind.FAILS,
+            "On the path where ${failing.words}, the trigger of the rule can hold together with an empty selection in the state that the firing reads. " +
+                when (every) { true -> "No path finds a match, so every firing fails."; false -> "Some path finds a match."; null -> "The tableau could not tell whether every firing fails." },
+            example = found.sketch.example ?: found.sketch.unchecked?.example, sketch = found.sketch.toString(), every = every, path = failing.words)
+    }
+
+    /** Whether a decision can lead to a firing of [target], directly or through the rules that it sets off. */
+    private fun leadsTo(d: Decision, target: String) = d.rule == target || target in cascadeOf(d.rule)
+
+    /**
+     * The tree of consequences of the start [start], followed for the firings of [target]. At each firing of [target] the tree asks whether the trigger and an empty
+     * [failure] can hold together in the state that the firing reads. The result holds one answer for each firing of [target] on some path, and the paths that were cut where
+     * a firing of [target] might still follow. A cut that cannot lead to a firing of [target] is dropped, because no later firing of the rule depends on it.
+     */
+    private fun firingTree(start: RuleContext, target: RuleContext, failure: Condition, rel: Set<String>): Pair<List<FireAnswer>, List<String>> {
+        if (start.decl.trigger.exit) throw Unsupported("The rule ${start.name} fires when a record leaves a state or is deleted, so the first firing has no state to read")
+        val subject = RecordValue(Subject(start.subject!!))
+        val first = effectsOf(start, Existing(subject), emptyState)
+        val afterFirst = first.applyTo(emptyState)
+        val decisions = consequencesOf(start, first, emptyState, afterFirst, 1, rel).toMutableList()
+        val siblings = if (!isScheduled(start.decl)) arrivalSiblings(start, rel) else emptyList()
+        for (q in siblings) decisions += Decision(q, Existing(subject), null, emptyState, 1)
+        val answers = mutableListOf<FireAnswer>()
+        val cuts = mutableListOf<String>()
+        val work = ArrayDeque<Node>()
+        work.addFirst(Node(afterFirst, emptyList(), decisions, listOf("${start.name} fires for the record that the rule is about"), first.planned))
+        var count = 0
+        while (work.isNotEmpty()) {
+            if (count > pathCap) throw Unsupported("The tree has more than $pathCap paths, and the tree stops at that bound")
+            val n = work.removeFirst()
+            val d = n.stack.firstOrNull()
+            if (d == null) { count++; continue }
+            val rest = n.stack.drop(1)
+            fun cut(words: List<String>, why: String, relevant: Boolean) {
+                if (!relevant) return
+                count++
+                cuts += "${words.joinToString("; ")}: $why"
+            }
+            val q = RuleContext(d.rule)
+            val who = describe(d.candidate, if (d.candidate is NewOne) d.after else n.state, subject)
+            val reachesTarget = leadsTo(d, target.name) || rest.any { leadsTo(it, target.name) }
+            val fires = try {
+                firesOf(d, q)
+            } catch (u: Unsupported) {
+                cut(n.words + "${d.rule} could fire for $who", "${u.message}", reachesTarget)
+                continue
+            }
+            val fireOk = ask(start, n.facts + fires, trusted = false) !is Verdict.Contradictory
+            val noFireOk = ask(start, n.facts + normalize(Not(fires)), trusted = false) !is Verdict.Contradictory
+            if (noFireOk) work.addFirst(Node(n.state, n.facts + normalize(Not(fires)), rest, n.words + "${d.rule} does not fire for $who", n.planned))
+            if (!fireOk) continue
+            val fireWords = n.words + "${d.rule} fires for $who"
+            if (d.depth > depthBound) {
+                cut(fireWords, "${d.rule} could fire for $who as commit ${d.depth} of the cascade, and the tree follows at most $depthBound commits", reachesTarget)
+                continue
+            }
+            if (d.rule == target.name) {
+                val empty = try {
+                    when (val cand = d.candidate) {
+                        is Existing -> lower(n.state, Expansion.Substituter(cand.record).condition(failure))
+                        is NewOne -> lower(n.state, failure, cand.index, subjectIsNew = true)
+                    }
+                } catch (u: Unsupported) {
+                    cut(fireWords, "${u.message}", true)
+                    continue
+                }
+                val facts = n.facts + fires
+                answers += FireAnswer(fireWords.joinToString("; "), ask(start, facts + empty, trusted = false)) { ask(start, facts + normalize(Not(empty)), trusted = true) }
+            }
+            try {
+                val commit = effectsOf(q, d.candidate, n.state)
+                val next = commit.applyTo(n.state)
+                val more = consequencesOf(q, commit, n.state, next, d.depth, rel)
+                work.addFirst(Node(next, n.facts + fires, more + rest, fireWords, n.planned + commit.planned))
+            } catch (u: Unsupported) {
+                val later = rest.any { leadsTo(it, target.name) } || (if (d.rule == target.name) target.name in cascadeOf(target.name) else leadsTo(d, target.name))
+                cut(fireWords, "${u.message}", later)
+            }
+        }
+        return answers to cuts
     }
 
     /**

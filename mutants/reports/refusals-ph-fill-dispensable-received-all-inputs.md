@@ -16,8 +16,12 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | writes against undeletable and frozen: error | 0 |
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 3 |
+| required fields given an empty selection: error | 0 |
+| required fields given an empty selection: the act can come back refused | 0 |
+| required fields given an empty selection: could not tell | 0 |
+| required fields given an empty selection: safe | 2 |
 
-The tableau took 1548 ms. The witness searches added 30405 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 1496 ms. The witness searches added 30422 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -66,7 +70,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (26 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (17 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 2", identityId="text 5", role="admin"} (the seed breaks no constraint)
@@ -187,7 +191,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Not confirmed by the concrete run: the run cannot go on: the rule RefuseFill reads if prescription is Expired then "prescription expired" else if prescription is Discontinued then "prescription discontinued" else if prescription is Exhausted then "no refills remaining" else if prescription is not Cleared then "unresolved allergy or interaction conflict" else "lot ${lot.lotNumber} holds ${lot.onHand}, fewer than the ${quantity} asked for", which is not resolved: expression form not handled as a value.
 
-  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (368 ms):
+  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (394 ms):
 
   ```
   1. act Drug #0 {name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
@@ -299,6 +303,17 @@ A refinement can declare `undeletable`, which forbids every rule to delete a rec
 | ApplyWithdrawal | the deletion of priceChange | EffectivePrice | undeletable | The trigger of the rule cannot hold together with membership in EffectivePrice, in the state that the firing reads. this.priceChange must be an EffectivePrice (from part 2), and must not be one (from part 1, through the definition of ApplicableWithdrawal). |
 | ApplyCorrection | the assignment prescription.directions | FilledPrescription | frozen | The trigger of the rule cannot hold together with membership in FilledPrescription, in the state that the firing reads. this.prescription must be a FilledPrescription (from part 2), and must not be one (from part 1, through the definition of ApplicableCorrection). |
 | ApplyCorrection | the assignment prescription.quantity | FilledPrescription | frozen | The trigger of the rule cannot hold together with membership in FilledPrescription, in the state that the firing reads. this.prescription must be a FilledPrescription (from part 2), and must not be one (from part 1, through the definition of ApplicableCorrection). |
+
+## Required fields that a selection may leave empty
+
+A rule may fill a required field with a selection (`first(...)`, `latest(...)`, `(Shape for expr)`, or a key filter), by a `from` block, by an assignment, or through the `initially` of the field. When the selection matches nothing, the value is absent, and a required field cannot hold an absence, so the firing fails (Reference section 14). A firing inside the transaction of an act undoes the commit, and the act comes back refused. A firing `after commit` or on a schedule only fails, and fails again at the next try. The selection is read in the state before the commit of the firing, so the question for the tableau is whether the trigger of the rule can hold together with an empty selection in that state, with the prohibitions and the facts proven from the rules assumed. A rule that is scheduled or fires `after commit` gets the strict test: one reachable failing firing is an error. Any other rule is an error only when every firing fails; otherwise the answer is neutral, "the act can come back refused". An error needs a witness: a sequence of transactions from empty books that reaches a failing firing. Without a witness the answer is "could not tell".
+
+2 of 2 fills are safe.
+
+| rule | field | how the rule fills the field | why safe |
+|---|---|---|---|
+| NoticeRecall | reference | the creation of a RecallNotice record fills reference with latest(lot.recalls by issuedOn).reference | The trigger of the rule cannot hold together with an empty selection in any state of a transaction, given what every commit keeps. this.lot must have no Recall records related to it (from part 2), but a Recall of this.lot is required (from part 1, through the definition of RecalledLot). |
+| RecordFill | unitPrice | the creation of a Fill record fills unitPrice with lot.drug.unitPrice | The trigger of the rule cannot hold together with an empty selection in the state that the firing reads. (a PriceChange of this.lot.drug).effectiveOn <= today must hold (from part 2), and (a PriceChange of this.lot.drug).effectiveOn > today must hold (from part 2), but the two cannot both be true. |
 
 ## Safe
 

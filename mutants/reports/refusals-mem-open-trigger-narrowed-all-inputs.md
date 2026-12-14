@@ -11,13 +11,17 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | inputs refused at transaction end: value check that the door could make | 0 |
 | inputs refused at transaction end: depend on the books | 0 |
 | rule can never fire | 0 |
-| could not tell | 3 |
-| safe | 3 |
+| could not tell | 0 |
+| safe | 6 |
 | writes against undeletable and frozen: error | 0 |
 | writes against undeletable and frozen: could not tell | 0 |
 | writes against undeletable and frozen: safe | 1 |
+| required fields given an empty selection: error | 0 |
+| required fields given an empty selection: the act can come back refused | 1 |
+| required fields given an empty selection: could not tell | 0 |
+| required fields given an empty selection: safe | 0 |
 
-The tableau took 553 ms. The witness searches added 0 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 1971 ms. The witness searches added 574 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -43,14 +47,7 @@ None.
 
 ## Could not tell
 
-For each rule below, the checker could not decide, and the reason says what stopped the checker. A rule that the tableau suspected of an error, and for which the witness search found no witness, is listed here with the reason that stopped the search.
-
-- **ApplyDeposit**, through the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequences that the tree follows, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
-  On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at.
-- **ApplyCharge**, through the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequence OpenDelinquencyEpisode, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
-  On the path where ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at.
-- **CloseDelinquencyEpisode**, through the writes of the rule and of its consequences, against 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1).
-  The rule or a rule that the rule sets off moves what the constraint reads, so the end state depends on the consequences. The path is cut here: the rule CloseDelinquencyEpisode fires when a record leaves a state or is deleted, so the first firing has no state to read.
+None.
 
 ## Rules that can never fire
 
@@ -66,6 +63,37 @@ A refinement can declare `undeletable`, which forbids every rule to delete a rec
 |---|---|---|---|---|
 | ApplyAssignment | the assignment ticket.assignee | ClosedTicket | frozen | The trigger of the rule cannot hold together with membership in ClosedTicket, in the state that the firing reads. this.ticket must be a ClosedTicket (from part 2), and must not be one (from the prohibition 5: never (AssignTicket where ticket is ClosedTicket)). |
 
+## Required fields that a selection may leave empty
+
+A rule may fill a required field with a selection (`first(...)`, `latest(...)`, `(Shape for expr)`, or a key filter), by a `from` block, by an assignment, or through the `initially` of the field. When the selection matches nothing, the value is absent, and a required field cannot hold an absence, so the firing fails (Reference section 14). A firing inside the transaction of an act undoes the commit, and the act comes back refused. A firing `after commit` or on a schedule only fails, and fails again at the next try. The selection is read in the state before the commit of the firing, so the question for the tableau is whether the trigger of the rule can hold together with an empty selection in that state, with the prohibitions and the facts proven from the rules assumed. A rule that is scheduled or fires `after commit` gets the strict test: one reachable failing firing is an error. Any other rule is an error only when every firing fails; otherwise the answer is neutral, "the act can come back refused". An error needs a witness: a sequence of transactions from empty books that reaches a failing firing. Without a witness the answer is "could not tell".
+
+0 of 1 fill is safe.
+
+- **CloseDelinquencyEpisode**, field flag (the creation of a DelinquencyResolution record fills flag with (OpenDelinquencyFlag for this)): the act can come back refused.
+  On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the trigger of the rule can hold together with an empty selection in the state that the firing reads. Some path finds a match. The firing is part of the transaction of an act, so the commit is undone and the act comes back refused.
+
+  A state that the tableau found (the state that the firing reads, with the rule's record):
+
+  ```
+  #0 Deposit (this): amount=50, applied=false, member=#1
+  #1 Member (this.member): name="text 1", signupEmail="text 2", joinedOn=2024-10-04T00:00, lastChangedOn=2024-10-04T00:00, balance=-50, lowestBalance=0, visitCount=0, suspended=false, engagementScore=0, referredBy=none
+  ```
+
+  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with a firing that gives the required field an absent value (574 ms):
+
+  ```
+  1. act Plan #0 {name="low", price=1} (no rule fires)
+  2. act SignUp #1 {name="low", signupEmail="low", plan=#0, referredBy=none} (AdmitMember for #1, SendWelcome for #2)
+  3. act SignUp #4 {name="low", signupEmail="low", plan=#0, referredBy=#2} (AdmitMember for #4, SendWelcome for #5)
+  4. act SignUp #7 {name="low", signupEmail="low", plan=#0, referredBy=#2} (AdmitMember for #7, SendWelcome for #8)
+  5. tick Monthly at the current clock (RenewMembership for #2; RenewMembership for #5; RenewMembership for #8)
+  6. tick Hourly at the current clock (ApplyCharge for #10; ApplyCharge for #11; ApplyCharge for #12)
+  7. act MakeDeposit #16 {amount=2, member=#2} (RecordDeposit for #16)
+  8. tick Hourly at the current clock: the firing of ApplyDeposit for #17
+  The last step settles with the constraint broken:
+    the firing of CloseDelinquencyEpisode fails: the required field DelinquencyResolution.flag is given an absent value: broken by #2
+  ```
+
 ## Safe
 
 For each pair below, the tableau showed that the written state never meets the forbidden configuration, given the state that the rule reads.
@@ -74,7 +102,10 @@ For each pair below, the tableau showed that the written state never meets the f
 |---|---|---|---|
 | AdmitMember | 1: never SelfReferral | the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy } | all |
 | AdmitMember | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a Member record from { name: name, signupEmail: signupEmail, plan: plan, referredBy: referredBy }, and the consequences that the tree follows | all |
+| ApplyDeposit | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the assignment member.balance = member.balance + amount; the assignment this.applied = true, and the consequence CloseDelinquencyEpisode | all |
+| ApplyCharge | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the assignment member.balance = member.balance - amount; the creation of a ChargeApplication record from { charge: this, appliedOn: now }, and the consequences CloseDelinquencyEpisode, OpenDelinquencyEpisode | all |
 | OpenDelinquencyEpisode | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the creation of a DelinquencyFlag record from { member: this, flaggedOn: today } | between |
+| CloseDelinquencyEpisode | 4: never (Member where count(OpenDelinquencyFlag where member == this) > 1) | the writes of the rule and of its consequences | between |
 
 ## Bounds proven from the rules
 
@@ -110,16 +141,18 @@ Fields that start at a constant, where the bound at the constant was tried and n
 
 ## Facts proven from the rules
 
-A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 4 candidates (55 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
+A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 4 candidates (1224 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
 
-No candidate was proven.
+- **never (Member where this is DeepDelinquent and not (at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag)))** (kept by every transaction; may be broken between commits)
+  - Base: empty books meet the fact. Step: every start of a transaction ends outside the forbidden configuration. The fact can be broken between commits, because the commit of the rule ApplyCharge: inputs refused at transaction end. The rule can leave a state that the constraint refuses.
+
+- **never (Member where this is not Delinquent and at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag))** (kept by every transaction; may be broken between commits)
+  - Base: empty books meet the fact. Step: every start of a transaction ends outside the forbidden configuration. The fact can be broken between commits, because the commit of the rule ApplyDeposit: inputs refused at transaction end. The rule can leave a state that the constraint refuses.
 
 Candidates that were tried and not proven:
 
-- never (Member where this is DeepDelinquent and not (at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag))): a transaction that starts with the rule ApplyDeposit: could not tell. On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at.
-- never (Member where this is not DeepDelinquent and at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag)): a transaction that starts with the rule ApplyDeposit: could not tell. On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at.
-- never (Member where this is Delinquent and not (at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag))): a transaction that starts with the rule ApplyDeposit: could not tell. On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at.
-- never (Member where this is not Delinquent and at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag)): a transaction that starts with the rule ApplyDeposit: could not tell. On the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode fires for the record this.member, the tableau stopped: the path is cut: the trigger of OpenDelinquencyEpisode reads the DelinquencyResolution records in a way that does not name one record, so OpenDelinquencyEpisode could fire for a record other than the created DelinquencyResolution record or the record that it points at.
+- never (Member where this is Delinquent and not (at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag))): a transaction that starts with the rule ApplyCharge: inputs refused at transaction end. the tableau found a state in which the path where ApplyCharge fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member ends in the forbidden configuration
+- never (Member where this is not DeepDelinquent and at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag)): a transaction that starts with the rule ApplyDeposit: inputs refused at transaction end. the tableau found a state in which the path where ApplyDeposit fires for the record that the rule is about; OpenDelinquencyEpisode does not fire for the record this.member; CloseDelinquencyEpisode does not fire for the record this.member ends in the forbidden configuration
 
 ## Advisory: constraints that the rules already guarantee
 

@@ -112,10 +112,13 @@ class InvariantFacts(
      * - For a constraint that is not safe, over the shape S: every refinement R of S that the triggers of the rules that matter name, together with every collection
      *   that the constraint or such a trigger reads about `this`. Each pair gives two candidates, `never (S where R and not exists T for this)` and
      *   `never (S where not R and exists T for this)`. The first says that a member of R has a record in T, and the second says that a record outside R has none.
+     * - For a required field that a rule may fill with an empty selection, and that is not safe: `never (S where <trigger of the rule> and the selection is empty)`, which says
+     *   that the books never hold a record that the rule could fire for with an empty selection. For a rule that fires when a record leaves a state, the trigger is the state
+     *   that the record leaves.
      * - For a write against a gate that is not safe, when the rule writes the record that the rule fires for: `never (S where <trigger of the rule> and <membership
      *   in the refinement>)`, which says that the firing never meets a member.
      */
-    fun candidates(failed: List<FailedConstraint>, gates: List<FailedGate>): List<Invariant> {
+    fun candidates(failed: List<FailedConstraint>, gates: List<FailedGate>, fills: List<FailedFill> = emptyList()): List<Invariant> {
         val out = linkedMapOf<Pair<String, Condition>, Invariant>()
         fun add(base: String, forbidden: Condition, text: String) {
             val c = normalize(forbidden)
@@ -156,7 +159,15 @@ class InvariantFacts(
                 }
             }
         }
-        return out.values.take(maxCandidates)
+        // A fact that a failed constraint already names keeps the text of that candidate. The candidates for the fills come first, so that the limit on their number does not drop them.
+        val named = linkedMapOf<Pair<String, Condition>, Invariant>()
+        for (f in fills) {
+            val c = normalize(f.forbidden)
+            if (c.unresolvedReasons().isNotEmpty() || readsClock(c)) continue
+            named.putIfAbsent(f.base to c, out[f.base to c] ?: Invariant(f.base, c, f.text))
+        }
+        for ((key, invariant) in out) named.putIfAbsent(key, invariant)
+        return named.values.take(maxCandidates)
     }
 
     /** The collections that sit directly in a condition, not inside another collection. */

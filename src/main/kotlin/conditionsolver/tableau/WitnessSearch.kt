@@ -79,6 +79,14 @@ class WitnessTarget(val describe: String, val hit: (before: Example, kind: StepK
             }
         }
 
+        /**
+         * The own start of a required-field finding: some transaction in which the rule [rule] fires and gives the required field [field] an absent value (a selection that
+         * matched nothing), so that the firing fails.
+         */
+        fun forFill(rule: String, field: String) = WitnessTarget(
+            "the rule $rule fires and gives the required field $field an absent value",
+        ) { _, _, result -> result.failed.any { it.rule == rule && it.field == field } }
+
         /** Whether the label of a broken constraint in a run names the constraint of a finding. */
         fun sameConstraint(runLabel: String, findingLabel: String) =
             runLabel.startsWith(findingLabel) || findingLabel.startsWith(runLabel.substringBefore(" (#"))

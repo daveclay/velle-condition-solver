@@ -178,9 +178,16 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
      */
     internal fun resolve(example: Example, planned: List<PlannedWrite>, subject: Int = 0): List<Write> = planned.map { w ->
         when (w) {
-            is PlannedWrite.Assign -> Write.Assign(recordOf(example, w.target, "the record that the rule writes", subject), w.field, valueOf(example, w.value, "the value written to ${w.field}", subject))
+            is PlannedWrite.Assign -> {
+                val target = recordOf(example, w.target, "the record that the rule writes", subject)
+                val value = valueOf(example, w.value, "the value written to ${w.field}", subject)
+                Write.Assign(target, w.field, value, absentRequired = value == null && requiredStored(example, target, w.field))
+            }
             is PlannedWrite.Delete -> Write.Delete(recordOf(example, w.target, "the record that the rule deletes", subject))
-            is PlannedWrite.Create -> Write.Create(w.shape, createdValues(example, w, subject))
+            is PlannedWrite.Create -> {
+                val absent = mutableListOf<String>()
+                Write.Create(w.shape, createdValues(example, w, subject, absent), absent)
+            }
         }
     }
 
@@ -189,7 +196,7 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
      * set at creation as `now`, the default of a field that has one, and an absent optional field. A field with none of these stays unset, and the evaluator
      * then refuses to read the field.
      */
-    private fun createdValues(example: Example, w: PlannedWrite.Create, subject: Int): Map<String, ExValue?> {
+    private fun createdValues(example: Example, w: PlannedWrite.Create, subject: Int, absentRequired: MutableList<String> = mutableListOf()): Map<String, ExValue?> {
         val out = linkedMapOf<String, ExValue?>()
         val members = runCatching { model.membersOf(w.shape) }.getOrNull() ?: throw Undecided("the shape ${w.shape} has no members to fill")
         for (info in members.values) {
@@ -198,17 +205,36 @@ internal class RefusalChecker(private val conditions: Conditions, reading: Absen
             val given = w.values[info.name]
             val declared = model.shapes[info.owner]?.members?.filterIsInstance<StoredProp>()?.firstOrNull { it.name == info.name }
             when {
-                info.name in w.values -> out[info.name] = valueOf(example, given!!, "the value of ${info.name} in the creation", subject)
+                info.name in w.values -> {
+                    val v = valueOf(example, given!!, "the value of ${info.name} in the creation", subject)
+                    out[info.name] = v
+                    if (v == null && isRequired(info, declared)) absentRequired += info.name
+                }
                 info.timestamp -> out[info.name] = example.now ?: throw Undecided("the example holds no reading of now for the timestamp ${info.name}")
                 declared?.initially != null -> {
                     val v = conditions.writtenValue(declared.initially!!, w.shape)
-                    val computed = runCatching { valueOf(example, v, "the default of ${info.name}", subject) }.getOrNull()
+                    // The default is written about the new record, which is not in the example yet, so the fields of the new record are read from the creation block.
+                    val read = readInCreation(v, w.shape, w.values)
+                    val computed = try { valueOf(example, read ?: v, "the default of ${info.name}", subject) } catch (u: Undecided) { null }
                     if (computed != null) out[info.name] = computed
+                    else if (read != null && isRequired(info, declared) && evaluator.why == null) absentRequired += info.name
                 }
                 info.type is VType.Optional -> out[info.name] = null
             }
         }
         return out
+    }
+
+    /** Whether a stored field must hold a value: the field is not declared optional, or it is declared `? initially required`. */
+    private fun isRequired(info: velle.MemberInfo, declared: StoredProp?) = info.type !is VType.Optional || declared?.initiallyRequired == true
+
+    /** Whether the stored field [field] of the record [record] is required, so that an assignment of an absent value to the field fails. */
+    private fun requiredStored(example: Example, record: Int, field: String): Boolean {
+        val shape = example.record(record)?.shape ?: return false
+        val info = runCatching { model.membersOf(shape)[field] }.getOrNull() ?: return false
+        if (info.derived != null || info.type is VType.Coll || info.type is VType.CollS) return false
+        val declared = model.shapes[info.owner]?.members?.filterIsInstance<StoredProp>()?.firstOrNull { it.name == field }
+        return declared != null && isRequired(info, declared)
     }
 
     // ── Step 4: the state after the write ───────────────────────────────────

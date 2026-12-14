@@ -217,6 +217,19 @@ class MutantRunsTest {
     }
 
     @Test
+    fun `mem-open-flag-created-twice - a renewal charge that takes a member below zero opens two flags through the mid-chain rule, which constraint 4 forbids`() {
+        val books = books(plan0, member(1, 0), charge(2, 1, 1))
+        val fromOriginal = settled(TransactionRun(original("membership")).run(books, TransactionStart.Scheduled("ApplyCharge", 2)))
+        assertEquals(1, fromOriginal.state.records.count { it.shape == "DelinquencyFlag" }, fromOriginal.report())
+        assertTrue(fromOriginal.broken.isEmpty(), fromOriginal.report())
+        val fromMutant = settled(TransactionRun(mutant("membership", "mem-open-flag-created-twice")).run(books, TransactionStart.Scheduled("ApplyCharge", 2)))
+        // OpenDelinquencyEpisode fires at depth 2, in the transaction that the scheduled firing of ApplyCharge started (TrackLowestBalance fires there too).
+        assertTrue(fromMutant.firings.any { it.rule == "OpenDelinquencyEpisode" && it.depth == 2 }, fromMutant.report())
+        assertEquals(2, fromMutant.state.records.count { it.shape == "DelinquencyFlag" }, fromMutant.report())
+        brokenBy(fromMutant, "4: never (Member where count(OpenDelinquencyFlag where member == this) > 1)")
+    }
+
+    @Test
     fun `mem-flag-offbyone - the rule itself ends forbidden for a member who is already delinquent without a flag`() {
         val books = books(plan0, member(1, -5))
         brokenBy(TransactionRun(mutant("membership", "mem-flag-offbyone")).run(books, TransactionStart.Direct("OpenDelinquencyEpisode", 1)), "> 0")
@@ -272,15 +285,17 @@ class MutantRunsTest {
         // The resolution that the rule creates points at no flag, although the field `flag: one DelinquencyFlag` is required.
         val resolution = inMutant.state.records.single { it.shape == "DelinquencyResolution" }
         assertEquals(null, resolution.links["flag"])
-        // The run does not check that a created record fills its required references, so the run reports no broken constraint. The forbidden end is by reasoning only.
-        assertTrue(inMutant.broken.isEmpty(), inMutant.report())
+        // The run now reports a firing that gives a required field an absent value (Reference section 14, "A required field given an absent value"): the firing of
+        // CloseDelinquencyEpisode fails, so the transaction cannot be kept. The record that the run built still shows flag=none, because the run goes on to the end of the cascade.
+        assertEquals(listOf(FailedFiring("CloseDelinquencyEpisode", 1, "DelinquencyResolution", "flag")), inMutant.failed, inMutant.report())
+        assertTrue(inMutant.broken.single().label.contains("the firing of CloseDelinquencyEpisode fails"), inMutant.report())
         // The original, from its own reachable state (the member holds the flag that its rule opened), resolves that flag.
         val inOriginal = settled(
             TransactionRun(original("membership")).run(books(plan0, member(1, -50), flag(3, 1), deposit(2, 1, 60)), TransactionStart.Scheduled("ApplyDeposit", 2)),
         )
         assertEquals(3, inOriginal.state.records.single { it.shape == "DelinquencyResolution" }.links["flag"])
-        // Both ends are clean as far as the run can tell. The mutant also leaves the flag count at zero for a delinquent member, which the original never does.
-        assertTrue(inOriginal.broken.isEmpty(), inOriginal.report())
+        // The original's end is clean, and no firing fails. The mutant also leaves the flag count at zero for a delinquent member, which the original never does.
+        assertTrue(inOriginal.broken.isEmpty() && inOriginal.failed.isEmpty(), inOriginal.report())
     }
 
     // ── pharmacy: the fill ────────────────────────────────────────────────
