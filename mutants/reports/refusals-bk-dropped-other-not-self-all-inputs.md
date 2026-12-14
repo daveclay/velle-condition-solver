@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 0 |
 
-The tableau took 179 ms. The witness searches added 4 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 197 ms. The witness searches added 3 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -32,7 +32,7 @@ For each rule below, every firing ends its transaction in a state that a constra
 - **Book**, through the creation of a Booking record from { slot: slot, bookedFor: bookedFor }, against 1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot)).
   Every firing of the rule leaves a state that the constraint refuses, and no rule that the rule sets off changes what the constraint reads, so the rule can never succeed.
 
-  Witness: a sequence of 1 transaction from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (4 ms):
+  Witness: a sequence of 1 transaction from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (3 ms):
 
   ```
   1. act BookNow #0 {slot=2024-10-04T00:00, bookedFor="text 1"}
@@ -62,6 +62,10 @@ For each rule below, every firing ends its transaction in a state that a constra
   broken constraints:
     1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot)): broken by #1
   ```
+
+  The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when the rule is set off
 
 ## Scheduled rules: a firing can end in a forbidden state
 
@@ -114,7 +118,7 @@ None.
 
 ## Facts proven from the rules
 
-A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 4 candidates (118 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
+A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 4 candidates (120 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
 
 - **never (Booking where this is not StandingBooking and at least 1 of #1 Cancellation related to this by Cancellation.booking)** (every commit keeps the fact)
   - Base: empty books meet the fact. Step: every start of a transaction ends outside the forbidden configuration, and the single commit of every rule that moves what the fact reads keeps the fact, so the fact holds between commits too.
@@ -136,6 +140,13 @@ None.
 ## Advisory: refusals that duplicate a constraint
 
 None.
+
+## Advisory: what a constraint allows
+
+For each shape or refinement that a prohibition names, the tableau asked, in the state between transactions with every prohibition of the spec assumed, whether any record of the shape can exist, and whether two different records of the shape can exist at the same time. When the answer is no, the constraint that causes the answer is named, found by asking again with that constraint alone, or the smallest combination of constraints when no single constraint causes the answer. The report stays quiet when the limit is written in plain words, as in `never (S where count(S) > 1)`. A limit that the spelling of a constraint hides can be a slip, for example a comparison that should have been an equality, so the author may want to check that the limit is the one that the spec means. This is not an error, and no finding above depends on it.
+
+- **Constraint 1 forbids every StandingBooking.**
+  - 1: never (StandingBooking where exists (StandingBooking as other where other.slot == this.slot))
 
 ## Advisories that the tableau could not decide
 

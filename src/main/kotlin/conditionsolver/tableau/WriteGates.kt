@@ -71,4 +71,6 @@ data class GateFinding(
     val suspected: Boolean = false,
     val example: String? = null,
     val search: WitnessResult? = null,
+    /** The inputs for which the rule meets a member, described as conditions, when the question could list them. */
+    val refusedCases: RefusedCases? = null,
 )

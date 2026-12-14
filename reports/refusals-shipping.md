@@ -85,6 +85,10 @@ None.
 
 None.
 
+## Advisory: what a constraint allows
+
+None.
+
 ## Advisories that the tableau could not decide
 
 None.

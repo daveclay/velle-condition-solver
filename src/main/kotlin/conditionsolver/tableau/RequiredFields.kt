@@ -68,6 +68,8 @@ data class RequiredFieldFinding(
     /** The state that the tableau found, printed. */
     val example: String? = null,
     val search: WitnessResult? = null,
+    /** The inputs for which the selection is empty, described as conditions, when the question could list them. */
+    val refusedCases: RefusedCases? = null,
 )
 
 /** A fill that the checker could not call safe, as the place to look for a fact: the forbidden configuration `trigger and the selection is empty`, about a record of [base]. */

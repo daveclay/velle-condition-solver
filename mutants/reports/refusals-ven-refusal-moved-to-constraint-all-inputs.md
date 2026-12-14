@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 0 |
 
-The tableau took 76 ms. The witness searches added 142 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 106 ms. The witness searches added 178 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -74,7 +74,11 @@ For each case below, no refusal of the act reads the values that the refused con
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (7 ms):
+  The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when this.price < this.cost
+
+  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (10 ms):
 
   ```
   1. seed Staff #0 {name="text 3", email="text 4", identityId="text 5", role="admin"} (the seed breaks no constraint)
@@ -119,7 +123,11 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 5 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (135 ms):
+  The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when this.price < this.product.cost
+
+  Reachable from empty books: a sequence of 5 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (168 ms):
 
   ```
   1. seed Vendor #0 {name="text 5"} (the seed breaks no constraint)
@@ -168,6 +176,10 @@ None. No answer was left that a fact about the books could change.
 None.
 
 ## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisory: what a constraint allows
 
 None.
 

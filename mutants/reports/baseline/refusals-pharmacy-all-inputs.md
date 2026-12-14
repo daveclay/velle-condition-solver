@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 2 |
 
-The tableau took 1586 ms. The witness searches added 20822 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 2132 ms. The witness searches added 20896 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -70,7 +70,12 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (21 ms):
+  The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when this.actor.email == this.email
+  - refused when an existing Staff with email == this.email
+
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (18 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 2", identityId="text 5", role="admin"} (the seed breaks no constraint)
@@ -103,7 +108,12 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (11 ms):
+  The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when this.actor.identityId == this.identityId
+  - refused when an existing Staff with identityId == this.identityId
+
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (10 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 5", identityId="text 3", role="admin"} (the seed breaks no constraint)
@@ -150,7 +160,11 @@ Each input described below is refused when the transaction ends, by the named co
 
   Not confirmed by the concrete run: the run cannot go on: the rule RefuseFill reads if prescription is Expired then "prescription expired" else if prescription is Discontinued then "prescription discontinued" else if prescription is Exhausted then "no refills remaining" else if prescription is not Cleared then "unresolved allergy or interaction conflict" else "lot ${lot.lotNumber} holds ${lot.onHand}, fewer than the ${quantity} asked for", which is not resolved: expression form not handled as a value.
 
-  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (788 ms):
+  Some of the refused inputs, in the terms of the spec, for example (the list may be incomplete: more than 12 cases; `this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when (count(#1 Fill related to this.prescription by Fill.prescription where #1.fillNumber <= this.fillNumber) + 1) != this.fillNumber
+
+  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (866 ms):
 
   ```
   1. act Drug #0 {name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
@@ -203,6 +217,10 @@ Each input described below is refused when the transaction ends, by the named co
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Not confirmed by the concrete run: the run cannot go on: the condition of the rule NoticeRecall for record #1: the field lot of record #1 is not set in the example.
+
+  Some of the refused inputs, in the terms of the spec, for example (the list may be incomplete: more than 12 cases; `this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when an existing Verification with fill = this.fill
 - **RecordPickup**, through the creation of a Pickup record from { fill: fill, collectedBy: collectedBy, amountPaid: amountPaid }, against 43: fill: one Fill unique.
   An input that sets off the rule and leaves a state that the constraint refuses is refused when the transaction ends, by the constraint. Some other firing of the rule succeeds.
 
@@ -242,6 +260,10 @@ Each input described below is refused when the transaction ends, by the named co
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Not confirmed by the concrete run: the run cannot go on: the condition of the rule NoticeRecall for record #1: the field lot of record #1 is not set in the example.
+
+  Some of the refused inputs, in the terms of the spec, for example (the list may be incomplete: a limit of the closing step was reached; `this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when an existing Pickup with fill = this.fill
 
 ## Could not tell
 
@@ -362,6 +384,10 @@ Each constraint below holds in every settled state because of the rules alone. E
 Each refusal below turns away only acts that would end in a refused state anyway. For each act that breaks the refusal, the named rule runs when the act arrives, the rule writes a state that the named constraint refuses, and no rule repairs the state, so the transaction would roll back. Keeping the refusal can still be good style, because a refusal at the door gives a clean answer instead of a rollback. The refusal may be the very guard that a guaranteed constraint above rests on, so the refusal and that constraint should not both be removed.
 
 - **6: never (SetReorderPoint where reorderPoint < 0)** over the act SetReorderPoint: the rule ApplyReorderPoint, through the assignment drug.reorderPoint = reorderPoint, breaks the constraint 7: never (Drug where reorderPoint < 0).
+
+## Advisory: what a constraint allows
+
+None.
 
 ## Advisories that the tableau could not decide
 

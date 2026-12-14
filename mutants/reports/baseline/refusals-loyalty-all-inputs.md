@@ -97,6 +97,10 @@ Each constraint below holds in every settled state because of the rules alone. E
 
 None.
 
+## Advisory: what a constraint allows
+
+None.
+
 ## Advisories that the tableau could not decide
 
 None.

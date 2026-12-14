@@ -133,6 +133,8 @@ data class RefusalFinding(
     val witnessSearch: WitnessResult? = null,
     /** For a finding that the witness rule turned into [RefusalKind.COULD_NOT_TELL]: the kind that the tableau gave the finding (an error or a scheduled error). */
     val suspected: RefusalKind? = null,
+    /** The refused inputs described as conditions, when the question could list them. Null when no list was made. */
+    val refusedCases: RefusedCases? = null,
 )
 
 /**
@@ -170,6 +172,8 @@ data class SpecRefusals(
     val facts: ProvenInvariants = ProvenInvariants.NONE,
     /** The answers about required fields that a rule fills with a selection, which may match nothing. */
     val fills: List<RequiredFieldFinding> = emptyList(),
+    /** The advisories about what the prohibitions allow: a constraint that allows at most one record of a shape, or forbids every record. */
+    val allowances: List<ConstraintAllowance> = emptyList(),
 ) {
     fun count(answer: FillAnswer) = fills.count { it.answer == answer }
     fun count(answer: GateAnswer) = gates.count { it.answer == answer }
@@ -302,6 +306,7 @@ class Refusals(
         val notes = mutableListOf<AdvisoryNote>()
         findGuaranteed(guaranteed, notes)
         findDuplicated(duplicated, notes)
+        val allowances = if (inProof) emptyList() else try { ConstraintAllowances(conditions).find() } catch (e: RuntimeException) { emptyList() }
         // The facts that several rules keep together. The first answers above use no fact. When some answer is not safe, the proof of facts looks for facts about the
         // books that would make the answer safe, and the answers are asked again with the facts that it proves.
         var proven = ProvenInvariants.NONE
@@ -343,7 +348,7 @@ class Refusals(
         val gateMillis = gated.sumOf { it.search?.millis ?: 0L }
         val filled = fillFindings()
         val fillMillis = filled.sumOf { it.search?.millis ?: 0L }
-        return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis + (System.nanoTime() - gateStarted) / 1_000_000 - gateMillis - fillMillis, guaranteed, duplicated, notes, bounds, confirmed.millis + gateMillis + fillMillis, witness, gated, proven, filled)
+        return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis + (System.nanoTime() - gateStarted) / 1_000_000 - gateMillis - fillMillis, guaranteed, duplicated, notes, bounds, confirmed.millis + gateMillis + fillMillis, witness, gated, proven, filled, allowances)
     }
 
     private class Confirmed(val list: List<RefusalFinding>, val millis: Long)
@@ -1137,19 +1142,69 @@ class Refusals(
                         witness = verdict.sketch.toString(), someFiringSucceeds = false, readState = ctx.readState, attention = Attention.DEPENDS_ON_BOOKS)
                 }
                 val example = verdict.sketch.example ?: verdict.sketch.unchecked?.example
+                val cases = if (checking != null && (finding.kind == RefusalKind.REFUSED_AT_END || finding.kind == RefusalKind.ERROR)) {
+                    refusedCases(ctx, ctx.triggerParts.size, post.size, ctx.triggerParts + post + reach, arrival, checking, input)
+                } else null
                 if (checking == null) finding.copy(witnessExample = example) else {
                     val (runReport, runCheck) = runWhole(ctx, example, label, checking.goal, expectBroken = true)
                     val (complementReport, complementRun) = (complement as? Verdict.Possible)?.let { c ->
                         runWhole(ctx, c.sketch.example ?: c.sketch.unchecked?.example, label, checking.goal, expectBroken = false)
                     } ?: (null to null)
                     withWaiting(ctx, finding.copy(
-                        witnessExample = example,
+                        witnessExample = example, refusedCases = cases,
                         witnessCheck = checkExample(ctx, verdict.sketch, checking, succeeds = false, input = input, arrival = arrival),
                         complementCheck = (complement as? Verdict.Possible)?.let { checkExample(ctx, it.sketch, checking, succeeds = true, input = null, arrival = arrival) },
                         runReport = runReport, runCheck = runCheck, complementRunReport = complementReport, complementRunCheck = complementRun,
                     ), movers())
                 }
             }
+        }
+    }
+
+
+    /** The most cases that one finding lists, and the most branches that the search for the cases keeps. */
+    private val caseCap = 12
+
+    /** Whether the findings carry the refused inputs as conditions. A test that only needs the answers turns this off. */
+    var withCases: Boolean = true
+
+    /**
+     * Describes the refused inputs of a finding as cases (see [RefusedCases]). The cases are the open branches of the question that the finding was built from.
+     * Each case counts only after the independent evaluator accepted a concrete state that was built from the branch, with the same check as the example of the finding.
+     * The list is complete only when the search over the branches ended on its own and the evaluator accepted every case. An error here never changes a finding.
+     */
+    private fun refusedCases(ctx: RuleContext, triggers: Int, written: Int, parts: List<Condition>, arrival: ArrivalFacts, checking: Checking, input: Condition?): RefusedCases? =
+        casesOf(ctx, triggers, written, parts, arrival) { example ->
+            checkExample(ctx, Sketch(emptyList(), emptyList(), example), checking, succeeds = false, input = null, arrival = arrival).status == CheckOutcome.Status.AGREED
+        }
+
+    /**
+     * The cases of a question that has no writes to apply (a write gate, a required field): a case counts when the independent evaluator accepted the concrete state that was built from
+     * the branch, which means that the state meets every part of the question and every prohibition that the question used as a fact.
+     */
+    private fun questionCases(ctx: RuleContext, triggers: Int, parts: List<Condition>, arrival: ArrivalFacts): RefusedCases? =
+        casesOf(ctx, triggers, parts.size - triggers, parts, arrival) { true }
+
+    private fun casesOf(ctx: RuleContext, triggers: Int, written: Int, parts: List<Condition>, arrival: ArrivalFacts, confirm: (Example) -> Boolean): RefusedCases? {
+        if (inProof || proving != null || !withCases) return null
+        return try {
+            val withArrival = if (arrival.isEmpty) parts else parts + arrival.conditions
+            val found = ctx.tableau.openBranches(ctx.subject!!, withArrival, caseCap)
+            if (found.branches.isEmpty()) return null
+            val relevant = (triggers + 1..triggers + written).toSet()
+            val describer = CaseDescriber(conditions)
+            val confirmed = LinkedHashSet<String>()
+            val rejected = LinkedHashSet<String>()
+            for (o in found.branches) {
+                val text = describer.describe(o.branch, relevant).joinToString(" and ").ifEmpty { "the rule is set off" }
+                val example = o.example
+                val ok = example != null && try { confirm(example) } catch (e: RuntimeException) { false }
+                if (ok) confirmed += text else rejected += text
+            }
+            rejected.removeAll(confirmed)
+            RefusedCases(confirmed.toList(), found.complete && rejected.isEmpty(), rejected.size, found.why ?: if (rejected.isNotEmpty()) "the evaluator did not confirm ${rejected.size} case${if (rejected.size == 1) "" else "s"}" else null)
+        } catch (e: RuntimeException) {
+            null
         }
     }
 
@@ -2669,7 +2724,8 @@ class Refusals(
             is Verdict.Contradictory -> GateFinding(ctx.name, g.kind, g.refinement, text, field, GateAnswer.SAFE,
                 "The trigger of the rule cannot hold together with membership in ${g.refinement}, in the state that the firing reads. ${verdict.explanation.lastOrNull().orEmpty()}")
             is Verdict.Possible -> settle(ctx, g, text, field, verdict.sketch.example ?: verdict.sketch.unchecked?.example,
-                "The trigger of the rule can hold together with membership in ${g.refinement}.", sketch = verdict.sketch.toString(), tableauPossible = true)
+                "The trigger of the rule can hold together with membership in ${g.refinement}.", sketch = verdict.sketch.toString(), tableauPossible = true,
+                cases = questionCases(ctx, ctx.triggerParts.size, parts, arriving.facts(ctx.name, parts)))
             is Verdict.NoClashFound -> settle(ctx, g, text, field, verdict.sketch.example ?: verdict.sketch.unchecked?.example,
                 "The tableau found no clash between the trigger of the rule and membership in ${g.refinement}, but the tableau does not reason exactly about ${verdict.opaque.take(3).joinToString("; ")}.", sketch = verdict.sketch.toString())
             is Verdict.CouldNotTell -> settle(ctx, g, text, field, null, "The tableau stopped: ${verdict.why}.")
@@ -2678,6 +2734,11 @@ class Refusals(
 
     /** Applies the witness rule to a write that the tableau did not prove safe. */
     private fun settle(
+        ctx: RuleContext, g: GateDecl, text: String, field: String?, example: Example?, said: String,
+        sketch: String? = null, tableauPossible: Boolean = false, cases: RefusedCases? = null,
+    ): GateFinding = settleGate(ctx, g, text, field, example, said, sketch, tableauPossible).let { if (cases == null) it else it.copy(refusedCases = cases) }
+
+    private fun settleGate(
         ctx: RuleContext, g: GateDecl, text: String, field: String?, example: Example?, said: String,
         sketch: String? = null, tableauPossible: Boolean = false,
     ): GateFinding {
@@ -2785,6 +2846,8 @@ class Refusals(
         val reason: String,
         val example: Example? = null,
         val sketch: String? = null,
+        /** The inputs for which the selection is empty, described as conditions (only for a rule that reads the settled books). */
+        val cases: RefusedCases? = null,
         /** True when every firing fails, false when some firing succeeds, null when the tableau could not tell. */
         val every: Boolean? = null,
         /** False when the failing state comes from a weaker question than the standard of the refusal analysis (a state between commits of a rule that no start is known to drive). */
@@ -2810,8 +2873,9 @@ class Refusals(
     }
 
     private fun askFill(ctx: RuleContext, fill: Fill): RequiredFieldFinding {
+        var cases: RefusedCases? = null
         fun finding(answer: FillAnswer, reason: String, example: String? = null, suspected: FillAnswer? = null, search: WitnessResult? = null) =
-            RequiredFieldFinding(ctx.name, fill.target, fill.field, fill.text, answer, reason, suspected, example, search)
+            RequiredFieldFinding(ctx.name, fill.target, fill.field, fill.text, answer, reason, suspected, example, search, cases)
         val absent = fill.absent ?: return finding(FillAnswer.COULD_NOT_TELL, "The checker does not follow this value: ${fill.unknown}.")
         val decision = try {
             decideFill(ctx, absent)
@@ -2820,6 +2884,7 @@ class Refusals(
         } catch (e: RuntimeException) {
             FillDecision(FillDecision.Kind.UNKNOWN, "The tableau stopped with an error: ${e.message}.")
         }
+        cases = decision.cases
         if (decision.kind != FillDecision.Kind.SAFE && !inProof) {
             val forbidden = and(listOf(ctx.trigger, absent))
             failedFills += FailedFill(ctx.name, ctx.subject!!, forbidden, "never (${ctx.subject} where ${ConditionPrinter.inline(forbidden)})")
@@ -2915,7 +2980,8 @@ class Refusals(
                 val every = when (succeeds) { is Verdict.Contradictory -> true; is Verdict.Possible -> false; else -> null }
                 FillDecision(FillDecision.Kind.FAILS, "The trigger of the rule can hold together with an empty selection in the state that the firing reads. " +
                     when (every) { true -> "No firing finds a match, so every firing fails."; false -> "Some other firing finds a match."; null -> "The tableau could not tell whether some firing finds a match." },
-                    example = verdict.sketch.example ?: verdict.sketch.unchecked?.example, sketch = verdict.sketch.toString(), every = every)
+                    example = verdict.sketch.example ?: verdict.sketch.unchecked?.example, sketch = verdict.sketch.toString(), every = every,
+                    cases = questionCases(ctx, ctx.triggerParts.size, parts, arriving.facts(ctx.name, parts)))
             }
         }
     }

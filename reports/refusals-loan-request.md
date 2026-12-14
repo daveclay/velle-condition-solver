@@ -72,6 +72,10 @@ For each case below, the act that sets off the rule has a refusal that reads at 
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
+  The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when this.amount < 100
+
   Reachable from empty books: a sequence of 1 transaction, each run by the concrete run, ends with an input that the constraint refuses at the end (0 ms):
 
   ```
@@ -133,6 +137,10 @@ None.
 Each refusal below turns away only acts that would end in a refused state anyway. For each act that breaks the refusal, the named rule runs when the act arrives, the rule writes a state that the named constraint refuses, and no rule repairs the state, so the transaction would roll back. Keeping the refusal can still be good style, because a refusal at the door gives a clean answer instead of a rollback. The refusal may be the very guard that a guaranteed constraint above rests on, so the refusal and that constraint should not both be removed.
 
 - **1: never (RequestLoan where amount <= 0)** over the act RequestLoan: the rule OpenLoan, through the creation of a Loan record from { applicant: applicant, amount: amount }, breaks the constraint 2: never (Loan where amount < 100).
+
+## Advisory: what a constraint allows
+
+None.
 
 ## Advisories that the tableau could not decide
 

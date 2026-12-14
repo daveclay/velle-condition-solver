@@ -130,6 +130,17 @@ class Tableau(
 
     fun canHold(subjectShape: String, condition: Condition): Verdict = canAllHold(subjectShape, listOf(condition))
 
+    /**
+     * Every open branch of the question "can one record of [subjectShape] meet every one of [parts]?", instead of the first one. Each saturated branch that has no
+     * clash is one case. The search stops at [cap] cases, and the answer says whether the search ended on its own ([OpenBranches.complete]) or was cut by a limit.
+     * The branches are not used for a verdict: the caller asks for the cases only after a question was answered "possible".
+     */
+    internal fun openBranches(subjectShape: String, parts: List<Condition>, cap: Int, branchBudget: Int = 400): OpenBranches {
+        bounds?.beginQuestion()
+        val search = Search(conditions, nodeLimit, absentMembership, prohibitions, rowCap, bounds, closer, unresolved, branchBudget)
+        return search.collect(subjectShape, parts, cap)
+    }
+
     /** One side question: the search is the same as for a main question, but the question is not counted in [stats]. */
     private fun sideQuestion(shape: String, parts: List<Condition>): Verdict {
         stats.sideQuestions++
@@ -184,6 +195,12 @@ class TableauStats {
     val exactUncheckedWhy = ArrayList<String>()
 }
 
+/** One finished branch of [Tableau.openBranches], and the example that the evaluator accepted for the branch, or why none was built. */
+internal class OpenBranch(val branch: Branch, val example: Example?, val note: String?)
+
+/** Every finished branch of a question, and whether the search ended on its own ([complete]) or a limit cut the search ([why]). */
+internal class OpenBranches(val branches: List<OpenBranch>, val complete: Boolean, val why: String?)
+
 private class GiveUp(why: String) : RuntimeException(why, null, false, false)
 
 /** One alternative of a branching rule: a change to make to a copy of the branch. */
@@ -206,6 +223,11 @@ private class Search(
     private var lastClash: Clash? = null
     private var limit: String? = null
     private var branches = 0
+
+    /** While [collect] runs, the finished branches found so far. Null in every other run. */
+    private var collected: MutableList<OpenBranch>? = null
+    private var collectCap = 0
+    private var cutWhy: String? = null
 
     /** The number of branches that were closed because a branch grew past the node limit. */
     var limitClosedBranches = 0
@@ -279,6 +301,62 @@ private class Search(
     }
 
     private fun fallback(): Verdict? = firstFinished?.let { finish(it, closingNote()) }
+
+    /**
+     * Runs the search without stopping at the first finished branch, and returns every finished branch with the example that the evaluator accepted for the branch,
+     * when one could be built. The answer is complete only when no limit cut the search: no branch ran into a node limit, the budget of branches and the cap were not
+     * reached, and the closing step failed for no branch.
+     */
+    fun collect(subjectShape: String, parts: List<Condition>, cap: Int): OpenBranches {
+        this.parts = parts
+        val list = mutableListOf<OpenBranch>()
+        collected = list
+        collectCap = cap
+        extraCap = 0
+        val lowered = parts.map { Lowering.lower(it) }
+        val start = Branch(conditions, nodeLimit, subjectShape, reading, prohibitions, bounds)
+        try {
+            explore(start) { b ->
+                lowered.forEachIndexed { i, part -> b.add(b.root.id, b.ground(part, b.root), "part ${i + 1}", emptyList(), i + 1) }
+            }
+        } catch (g: GiveUp) {
+            cutWhy = g.message ?: "the search gave up"
+        } catch (s: StopClosing) {
+            cutWhy = "a limit of the closing step was reached"
+        }
+        limit?.let { cutWhy = cutWhy ?: it }
+        if (capHit) cutWhy = cutWhy ?: "a limit of the closing step was reached"
+        return OpenBranches(list, cutWhy == null, cutWhy)
+    }
+
+    /** Records the finished branch [b] as one case. Returns null, so that the search goes on with the other alternatives. */
+    private fun collectOne(b: Branch): Branch? {
+        val list = collected!!
+        closedBranch = null
+        closedExample = null
+        val found = settle(b)
+        if (found != null) {
+            val example: Example?
+            var note: String? = null
+            if (found === closedBranch) example = closedExample
+            else {
+                val open = findings(found).opaque
+                if (open.isNotEmpty()) { example = null; note = "the branch holds ${open.first()}" }
+                else {
+                    val source = if (exampleSource === found) exampleBranch else found
+                    val checker = closer
+                    if (source == null || checker == null) { example = null; note = "no example could be built" }
+                    else when (val outcome = checker.exactExample(source, parts)) {
+                        is ClosingOutcome.Closed -> example = outcome.example
+                        is ClosingOutcome.Failed -> { example = null; note = "${outcome.kind.label}: ${outcome.why}" }
+                    }
+                }
+            }
+            list += OpenBranch(found, example, note)
+            if (list.size >= collectCap) throw GiveUp("more than $collectCap cases")
+        }
+        return null
+    }
 
     private fun closingNote(): String {
         val failure = lastFailure
@@ -467,7 +545,7 @@ private class Search(
                     limited(l)
                     return null
                 }
-                return settle(b)
+                return if (collected != null) collectOne(b) else settle(b)
             }
             for (alternative in alternatives) explore(b, alternative)?.let { return it }
             return null
@@ -514,6 +592,7 @@ private class Search(
             }
             is ClosingOutcome.Failed -> {
                 lastFailure = outcome
+                if (collected != null) cutWhy = cutWhy ?: "the closing step could not build an example for a branch (${outcome.kind.label})"
                 // A part that the evaluator cannot read, or a value that cannot be chosen, is the same in every branch, so another branch cannot help.
                 if (outcome.kind == ClosingFailure.UNEVALUABLE && ("unresolved" in outcome.why || "was not resolved" in outcome.why || "not implemented" in outcome.why || "could not be expanded" in outcome.why)) throw StopClosing()
                 if (outcome.kind == ClosingFailure.INFEASIBLE || outcome.kind == ClosingFailure.NO_WITNESS) deepenable = true

@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 0 |
 
-The tableau took 57 ms. The witness searches added 19 ms (at most 8 steps and 10 seconds for each search).
+The tableau took 68 ms. The witness searches added 19 ms (at most 8 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -71,6 +71,10 @@ Each input described below is refused when the transaction ends, by the named co
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
 
+  The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when an existing Payout with seller = this.seller
+
   Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (15 ms):
 
   ```
@@ -107,6 +111,11 @@ Each input described below is refused when the transaction ends, by the named co
   Checked by the evaluator: the example meets every prohibition and every proven bound that the question used as a fact, and the trigger of the rule, and after the writes of the rule are applied, the state is not refused.
 
   Confirmed by the concrete run: the transaction settles without breaking the constraint anew.
+
+  The refused inputs, in the terms of the spec: the rule is refused exactly when one of these holds (`this` is the record that starts the rule, and the books meet every prohibition):
+
+  - refused when this.departing is the same record as this.successor
+  - refused when an existing Payout with seller = this.departing, other than this.payout
 
   Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (4 ms):
 
@@ -160,6 +169,10 @@ None. No answer was left that a fact about the books could change.
 None.
 
 ## Advisory: refusals that duplicate a constraint
+
+None.
+
+## Advisory: what a constraint allows
 
 None.
 
