@@ -44,8 +44,10 @@ class RequiredFieldTest {
     fun `the mutant with the trigger of Open narrowed is caught, with a witness`() {
         val result = witnessed(file("mutants/membership/mem-open-trigger-narrowed.velle"), "mutant", 15_000)
         val fill = result.fills.single { it.rule == "CloseDelinquencyEpisode" }
-        // Some firing of CloseDelinquencyEpisode finds a flag (a member below -100 holds one), so the answer is neutral and not an error.
-        assertEquals(FillAnswer.REFUSED_AT_END, fill.answer, fill.reason)
+        // Some firing of CloseDelinquencyEpisode finds a flag (a member below -100 holds one), but the firing is reached from ApplyDeposit, which fires after commit.
+        // The transaction of such a start is undone and the start fails again at its next try, so the strict test applies: one failing firing is an error.
+        assertEquals(FillAnswer.SCHEDULED_ERROR, fill.answer, fill.reason)
+        assertTrue(fill.reason.contains("The transaction is started by the schedule rule ApplyDeposit"), fill.reason)
         val witness = assertIs<WitnessResult.Found>(fill.search, fill.reason)
         assertTrue(witness.finalRun.contains("the firing of CloseDelinquencyEpisode fails"), witness.finalRun)
     }
@@ -96,7 +98,7 @@ class RequiredFieldTest {
     }
 
     @Test
-    fun `a rule behind after commit gets the strict test too`() {
+    fun `a rule with only after commit gets the normal test, so the answer is neutral`() {
         val spec = header + """
             shape Closing { account: one Account }
             rule Summarize when Closing after commit {
@@ -106,8 +108,10 @@ class RequiredFieldTest {
             rule Begin when Close { Closing from { account: account } }
         """
         val fill = witnessed(inline(spec), "after-commit").fills.single()
-        assertEquals(FillAnswer.SCHEDULED_ERROR, fill.answer, fill.reason)
+        assertEquals(FillAnswer.REFUSED_AT_END, fill.answer, fill.reason)
         assertIs<WitnessResult.Found>(fill.search)
+        assertTrue(fill.reason.contains("the result of the act reports the failure"), fill.reason)
+        assertTrue(!fill.reason.contains("comes back refused"), fill.reason)
     }
 
     @Test
@@ -152,6 +156,76 @@ class RequiredFieldTest {
         assertEquals(FillAnswer.COULD_NOT_TELL, ruled.answer, ruled.reason)
         assertEquals(FillAnswer.SCHEDULED_ERROR, ruled.suspected)
         assertTrue(ruled.reason.contains("only when the witness search finds"), ruled.reason)
+    }
+
+    // ── A firing in the middle of a transaction that a schedule started ──
+
+    private val nightly = """
+        act Account { owner: text }
+        act Reading { account: one Account
+                      value: integer }
+        shape Closing { account: one Account }
+        shape Summary { account: one Account
+                        lastValue: integer }
+        rule Summarize when Closing {
+            Summary from { account: account, lastValue: latest(Reading where account == this.account by value).value }
+        }
+    """
+
+    @Test
+    fun `a failing fill in a transaction that a schedule started is a scheduled error, and the words name the schedule and the undone transaction`() {
+        val spec = nightly + """
+            rule CloseNightly when (Account where not exists (Closing where account == this)) on Nightly { Closing from { account: this } }
+        """
+        val fill = witnessed(inline(spec), "nightly").fills.single()
+        assertEquals(FillAnswer.SCHEDULED_ERROR, fill.answer, fill.reason)
+        assertIs<WitnessResult.Found>(fill.search, fill.reason)
+        assertTrue(fill.reason.contains("started by the schedule rule CloseNightly"), fill.reason)
+        assertTrue(fill.reason.contains("The whole transaction is undone"), fill.reason)
+        assertTrue(fill.reason.contains("fails again at its next try"), fill.reason)
+        assertTrue(!fill.reason.contains("comes back refused"), fill.reason)
+    }
+
+    @Test
+    fun `the same schedule with a guard that demands a reading is safe`() {
+        val spec = nightly + """
+            rule CloseNightly when (Account where exists (Reading where account == this) and not exists (Closing where account == this)) on Nightly { Closing from { account: this } }
+        """
+        assertEquals(FillAnswer.SAFE, witnessed(inline(spec), "nightly-guarded").fills.single().answer)
+    }
+
+    @Test
+    fun `a failing fill in a transaction that a rule with only after commit started gets the normal test`() {
+        val spec = nightly + """
+            shape Request { account: one Account }
+            rule CloseLater when Request after commit { Closing from { account: account } }
+            act Ask { account: one Account }
+            rule Begin when Ask { Request from { account: account } }
+        """
+        val fill = witnessed(inline(spec), "after-commit-start").fills.single()
+        assertEquals(FillAnswer.REFUSED_AT_END, fill.answer, fill.reason)
+        assertTrue(fill.reason.contains("the rule CloseLater, which fires after commit"), fill.reason)
+        assertTrue(fill.reason.contains("the result of the act reports the failure"), fill.reason)
+        assertTrue(!fill.reason.contains("comes back refused"), fill.reason)
+    }
+
+    @Test
+    fun `a fill reached only from the start of an act stays neutral`() {
+        val spec = nightly + """
+            transient act Close { account: one Account }
+            rule CloseNow when Close { Closing from { account: account } }
+            rule Seed when (Account where not exists (Closing where account == this)) on Nightly { Closing from { account: this } }
+            never (Reading where value < 0)
+        """
+        // The schedule rule Seed also reaches Summarize, so this spec is strict. The act-only version follows.
+        assertEquals(FillAnswer.SCHEDULED_ERROR, witnessed(inline(spec), "both").fills.single().answer)
+        val actOnly = nightly + """
+            transient act Close { account: one Account }
+            rule CloseNow when Close { Closing from { account: account } }
+        """
+        val fill = witnessed(inline(actOnly), "act-only").fills.single()
+        assertEquals(FillAnswer.REFUSED_AT_END, fill.answer, fill.reason)
+        assertTrue(fill.reason.contains("comes back refused"), fill.reason)
     }
 
     // ── A field that starts with `initially` ──

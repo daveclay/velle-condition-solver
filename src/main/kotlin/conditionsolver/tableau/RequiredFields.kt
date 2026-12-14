@@ -20,8 +20,9 @@ import conditionsolver.conditions.or
  *
  * A `from` block, an assignment, or a field `initially` may fill a required field with a selection: `first(...)`, `latest(...)`, `(Shape for expr)`, or a key
  * filter. When the selection matches nothing, the value is absent, and a required field cannot hold an absence, so the firing fails. A firing inside the
- * transaction of an act (on commit, `when`, `leaving`, `entering`) undoes the commit, and the act comes back refused. A firing `after commit` or on a schedule only fails:
- * the record that set the rule off stays, and the firing fails again at the next try.
+ * transaction of an act (on commit, `when`, `leaving`, `entering`) undoes the commit, and the act comes back refused. A firing on a schedule only fails:
+ * the record that set the rule off stays, and the firing fails again at the next tick. A firing `after commit` undoes the transaction that the rule starts, the commit of the act is
+ * kept, and the result of the act reports the failure.
  *
  * What the checks take from those sentences:
  * - The selection is read in the state before the commit of the firing (evaluation.md, "Processing one commit"), which is the state that the firing reads.
@@ -29,7 +30,8 @@ import conditionsolver.conditions.or
  *   about the books assumed (a fact that only a whole transaction keeps is used only at the start of a transaction).
  * - A rule that reads a state between commits is followed through the tree of consequences of each transaction start that can set it off, the way the refusal analysis
  *   follows a consequence, so that a fact about the settled books at the start of the transaction can be used with the commits that came before the firing.
- * - A rule that is scheduled or fires `after commit` is held to the strict test: one reachable failing firing is an error. Any other rule is held to the normal test: an error
+ * - A rule that names a schedule (with or without `after commit`), or that fires in a transaction that such a rule started, is held to the strict test: one reachable
+ *   failing firing is an error. Any other rule, including one with only `after commit`, is held to the normal test: an error
  *   only when every firing fails, and otherwise the neutral answer that the act can come back refused.
  */
 
@@ -38,10 +40,10 @@ enum class FillAnswer(val word: String) {
     /** Every firing fails, and a witness shows that a firing can happen. The rule can never succeed (the normal test). */
     ERROR("error"),
 
-    /** The rule is scheduled or fires `after commit`, and a witness shows a state in which a firing fails (the strict test). */
-    SCHEDULED_ERROR("error: a scheduled or after-commit firing can fail"),
+    /** The rule, or the start of its transaction, names a schedule, and a witness shows a state in which a firing fails (the strict test). */
+    SCHEDULED_ERROR("error: a scheduled firing can fail"),
 
-    /** Some firing can fail and some firing can succeed (or the tableau could not tell whether some firing succeeds). The act that sets off the failing firing comes back refused. */
+    /** Some firing can fail and some firing can succeed (or the tableau could not tell whether some firing succeeds). The act that sets off the failing firing comes back refused. Not used when a start that names a schedule can reach the failing firing: that case is SCHEDULED_ERROR. */
     REFUSED_AT_END("the act can come back refused"),
 
     /** The checker could not be certain. [RequiredFieldFinding.suspected] says that the tableau found a state in which a firing fails. */

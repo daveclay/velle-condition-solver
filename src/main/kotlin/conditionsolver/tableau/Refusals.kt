@@ -2719,8 +2719,8 @@ class Refusals(
     private var searchFills = true
     private val failedFills = mutableListOf<FailedFill>()
 
-    /** A rule that is scheduled or fires `after commit` is held to the strict test, because no act waits for the answer and the failed firing comes back at every try. */
-    private fun strictRule(decl: RuleDecl) = isScheduled(decl) || decl.preposition == "after"
+    /** A rule that names a schedule is held to the strict test, because no act waits for the answer and the failed firing comes back at every tick. A rule with only `after commit` gets the normal test, since the caller is told on the result of the act. */
+    private fun strictRule(decl: RuleDecl) = isScheduled(decl)
 
     /** The required fields that the rule fills with a selection, in a creation (a `from` block or a field `initially`) or in an assignment. A fill that the checker cannot follow has [Fill.unknown] set. */
     private fun fillsOf(ctx: RuleContext): List<Fill> {
@@ -2791,6 +2791,10 @@ class Refusals(
         val sound: Boolean = true,
         /** The words of the transaction that fails, for the report. */
         val path: String = "",
+        /** The start of the failing transaction when that start names a schedule, so that the fill is held to the strict test. */
+        val strictStart: String? = null,
+        /** The start of the failing transaction, whatever kind of start it is, for the wording of the neutral answer. */
+        val failingStart: String? = null,
     ) {
         enum class Kind { SAFE, FAILS, UNKNOWN }
     }
@@ -2825,7 +2829,8 @@ class Refusals(
             FillDecision.Kind.UNKNOWN -> return finding(FillAnswer.COULD_NOT_TELL, decision.reason)
             FillDecision.Kind.FAILS -> {}
         }
-        val strict = strictRule(ctx.decl)
+        val strictStart = decision.strictStart
+        val strict = strictRule(ctx.decl) || strictStart != null
         val everyFails = decision.every == true
         val errorKind = when {
             strict -> FillAnswer.SCHEDULED_ERROR
@@ -2833,10 +2838,13 @@ class Refusals(
             else -> null
         }
         val neutral = FillAnswer.REFUSED_AT_END
-        val consequence = if (strict) {
-            "The rule ${if (ctx.decl.preposition == "after") "fires after commit" else "names a schedule"}, so no act waits for the answer: the record that set the rule off stays, and the firing fails again at the next try."
-        } else if (decision.path.contains("after commit") || decision.path.contains("schedule")) {
-            "The firing is part of a transaction that a schedule or an `after commit` rule started, so the transaction is undone and the start fails again at the next try."
+        val afterStart = decision.failingStart?.let { RuleContext(it).decl.preposition == "after" } == true
+        val consequence = if (strictStart != null) {
+            "The transaction is started by the schedule rule $strictStart. No act waits for the answer. The whole transaction is undone, so the records that the transaction would store are not kept, and the start fails again at its next try."
+        } else if (strict) {
+            "The rule names a schedule, so no act waits for the answer: the record that set the rule off stays, and the firing fails again at the next tick."
+        } else if (ctx.decl.preposition == "after" || afterStart) {
+            "The firing is part of a transaction that ${if (ctx.decl.preposition == "after") "the rule ${ctx.name}, which fires after commit," else "the rule ${decision.failingStart}, which fires after commit,"} starts. That transaction is undone. The commit of the act is kept, and the result of the act reports the failure."
         } else "The firing is part of the transaction of an act, so the commit is undone and the act comes back refused."
         val said = "${decision.reason} $consequence"
         if (witness == null || !searchFills) {
@@ -2914,6 +2922,8 @@ class Refusals(
 
     /** One firing of the rule in the tree of a start, with the answer to "can the selection be empty here" and, asked only when needed, "can the selection match here". */
     private class FireAnswer(val words: String, val fails: Verdict, matchQuestion: () -> Verdict) {
+        /** The start of the transaction whose tree holds this firing. */
+        var start: String = ""
         val matches: Verdict by lazy(matchQuestion)
     }
 
@@ -2930,10 +2940,12 @@ class Refusals(
         val cuts = mutableListOf<String>()
         for (s in starts) {
             val tree = firingTree(RuleContext(s), ctx, absent, rel)
+            tree.first.forEach { it.start = s }
             answers += tree.first
             cuts += tree.second
         }
-        val failing = answers.firstOrNull { it.fails is Verdict.Possible }
+        // A failing firing under a start that names a schedule comes first, because that start is held to the strict test.
+        val failing = answers.firstOrNull { it.fails is Verdict.Possible && isScheduled(RuleContext(it.start).decl) } ?: answers.firstOrNull { it.fails is Verdict.Possible }
         val undecided = answers.filter { it.fails !is Verdict.Contradictory && it.fails !is Verdict.Possible }
         if (failing == null) {
             if (cuts.isEmpty() && undecided.isEmpty()) {
@@ -2956,7 +2968,8 @@ class Refusals(
         return FillDecision(FillDecision.Kind.FAILS,
             "On the path where ${failing.words}, the trigger of the rule can hold together with an empty selection in the state that the firing reads. " +
                 when (every) { true -> "No path finds a match, so every firing fails."; false -> "Some path finds a match."; null -> "The tableau could not tell whether every firing fails." },
-            example = found.sketch.example ?: found.sketch.unchecked?.example, sketch = found.sketch.toString(), every = every, path = failing.words)
+            example = found.sketch.example ?: found.sketch.unchecked?.example, sketch = found.sketch.toString(), every = every, path = failing.words,
+            strictStart = failing.start.takeIf { isScheduled(RuleContext(it).decl) }, failingStart = failing.start)
     }
 
     /** Whether a decision can lead to a firing of [target], directly or through the rules that it sets off. */
