@@ -4,6 +4,7 @@ import conditionsolver.conditions.Conditions
 import conditionsolver.tableau.Refusals
 import conditionsolver.tableau.RefusalFinding
 import conditionsolver.tableau.RefusalKind
+import conditionsolver.tableau.DEFAULT_CASCADE_DEPTH
 import conditionsolver.tableau.WitnessBounds
 import conditionsolver.tableau.WitnessResult
 import conditionsolver.tableau.WitnessSearch
@@ -33,14 +34,14 @@ data class WitnessRow(val spec: String, val finding: RefusalFinding, val result:
  * empty books after which the start of the finding ends in the forbidden state. Nothing about a finding changes. The program prints one line per finding and
  * the sequence of each witness that was found, and the totals at the end.
  */
-fun findWitnesses(path: String?, seconds: Long, maxSteps: Int) {
+fun findWitnesses(path: String?, seconds: Long, maxSteps: Int, cascadeDepth: Int = DEFAULT_CASCADE_DEPTH) {
     val errors = mutableListOf<WitnessRow>()
     val refused = mutableListOf<WitnessRow>()
     for (spec in witnessSpecs(path)) {
         val conditions = try { Conditions(loadModel(spec), readHeld = true) } catch (e: Exception) { println("${spec.path}: did not load"); continue }
         val name = spec.nameWithoutExtension
-        val result = try { Refusals(conditions, witness = null).run(name) } catch (e: Exception) { println("$name: the checker stopped: ${e.message}"); continue }
-        val search = WitnessSearch(conditions, WitnessBounds(maxSteps = maxSteps, millis = seconds * 1000))
+        val result = try { Refusals(conditions, witness = null, cascadeDepth = cascadeDepth).run(name) } catch (e: Exception) { println("$name: the checker stopped: ${e.message}"); continue }
+        val search = WitnessSearch(conditions, WitnessBounds(maxSteps = maxSteps, millis = seconds * 1000, cascadeDepth = cascadeDepth))
         for (f in result.findings) {
             if (f.kind != RefusalKind.ERROR && f.kind != RefusalKind.SCHEDULED_ERROR && f.kind != RefusalKind.REFUSED_AT_END) continue
             val decl = conditions.model.rules[f.rule]

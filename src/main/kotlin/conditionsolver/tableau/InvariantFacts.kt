@@ -102,6 +102,8 @@ class InvariantFacts(
     private val budgetMillis: Long = 20_000,
     /** The most candidates that one spec tries. */
     private val maxCandidates: Int = 24,
+    /** The most commits that one transaction may chain in the induction step, which is the limit of the checker that runs the proof. */
+    private val cascadeDepth: Int = DEFAULT_CASCADE_DEPTH,
 ) {
     private val model = conditions.model
 
@@ -218,7 +220,7 @@ class InvariantFacts(
 
     /** A checker that runs the induction step for [under], with [assumed] as facts about the starting books. */
     private fun host(under: List<Invariant>, assumed: List<ProvenInvariant>): Refusals =
-        Refusals(conditions, witness = null).also { it.configureProof(under, assumed, bounds) }
+        Refusals(conditions, witness = null, cascadeDepth = cascadeDepth).also { it.configureProof(under, assumed, bounds) }
 
     fun prove(candidates: List<Invariant>): ProvenInvariants {
         if (candidates.isEmpty()) return ProvenInvariants.NONE

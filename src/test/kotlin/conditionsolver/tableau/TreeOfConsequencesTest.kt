@@ -211,6 +211,52 @@ class TreeOfConsequencesTest {
         assertTrue("commit 5" in f.reason && "at most 4 commits" in f.reason, f.reason)
     }
 
+    private val chain = """
+        transient act Poke { target: one Target }
+        shape Target { a1: boolean
+                       a2: boolean
+                       a3: boolean
+                       a4: boolean
+                       a5: boolean
+                       a6: boolean }
+        shape S1 = Target where a1
+        shape S2 = Target where a2
+        shape S3 = Target where a3
+        shape S4 = Target where a4
+        shape S5 = Target where a5
+        never (Target where a6)
+        rule Set when Poke { target.a1 = true }
+        rule R1 when S1 { a2 = true }
+        rule R2 when S2 { a3 = true }
+        rule R3 when S3 { a4 = true }
+        rule R4 when S4 { a5 = true }
+        rule R5 when S5 { a6 = true }
+    """
+
+    private fun chainFinding(depth: Int?): RefusalFinding {
+        val conditions = Conditions(Model(Parser.parse(chain.trimIndent())), readHeld = true)
+        val refusals = if (depth == null) Refusals(conditions, witness = null) else Refusals(conditions, witness = null, cascadeDepth = depth)
+        return refusals.run("test").findings.single { it.rule == "Set" }
+    }
+
+    @Test
+    fun `a chain of six commits is could not tell at the default depth and an answer with a deeper limit`() {
+        val shallow = chainFinding(null)
+        assertEquals(RefusalKind.COULD_NOT_TELL, shallow.kind, shallow.toString())
+        assertTrue("at most 4 commits" in shallow.reason, shallow.reason)
+        val deep = chainFinding(8)
+        assertEquals(RefusalKind.REFUSED_AT_END, deep.kind, deep.toString())
+    }
+
+    @Test
+    fun `the witness bounds carry the cascade depth to the runner`() {
+        val conditions = Conditions(Model(Parser.parse(chain.trimIndent())), readHeld = true)
+        val target = WitnessTarget("the last rule of the chain fires") { _, _, result -> result.firings.any { it.rule == "R5" } }
+        fun run(bounds: WitnessBounds) = WitnessSearch(conditions, bounds).search(target, null, false, null)
+        assertIs<WitnessResult.NoWitness>(run(WitnessBounds(maxSteps = 4, millis = 5_000)))
+        assertIs<WitnessResult.Found>(run(WitnessBounds(maxSteps = 4, millis = 5_000, cascadeDepth = 8)))
+    }
+
     @Test
     fun `more paths than the cap are cut`() {
         val spec = """

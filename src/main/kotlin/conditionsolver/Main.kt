@@ -47,8 +47,14 @@ fun main(arguments: Array<String>) {
         }
     }
     // The word after --prohibitions is the value of the flag, not the path of a spec.
-    val valueFlags = listOf("--witness-seconds", "--witness-steps").map { arguments.indexOf(it) }.filter { it >= 0 }.map { it + 1 }
+    val valueFlags = listOf("--witness-seconds", "--witness-steps", "--cascade-depth").map { arguments.indexOf(it) }.filter { it >= 0 }.map { it + 1 }
     val positional = arguments.filterIndexed { i, a -> !a.startsWith("--") && !(flagAt >= 0 && i == flagAt + 1) && i !in valueFlags }
+    val depthAt = arguments.indexOf("--cascade-depth")
+    val cascadeDepth = if (depthAt < 0) conditionsolver.tableau.DEFAULT_CASCADE_DEPTH else arguments.getOrNull(depthAt + 1)?.toIntOrNull() ?: 0
+    if (cascadeDepth < 1) {
+        System.err.println("--cascade-depth needs a whole number of at least 1 (got ${arguments.getOrNull(depthAt + 1) ?: "nothing"}).")
+        return
+    }
     if ("--map" in arguments) {
         mapRefinements(positional.firstOrNull(), use)
         return
@@ -58,7 +64,7 @@ fun main(arguments: Array<String>) {
     val stepsAt = arguments.indexOf("--witness-steps")
     val steps = if (stepsAt < 0) 12 else arguments.getOrNull(stepsAt + 1)?.toIntOrNull() ?: 12
     if ("--witness" in arguments && "--refusals" in arguments) {
-        findWitnesses(positional.firstOrNull(), seconds, steps)
+        findWitnesses(positional.firstOrNull(), seconds, steps, cascadeDepth)
         return
     }
     if ("--cross-check" in arguments && "--refusals" in arguments) {
@@ -78,8 +84,8 @@ fun main(arguments: Array<String>) {
         return
     }
     if ("--refusals" in arguments) {
-        val bounds = if ("--no-witness" in arguments) null else conditionsolver.tableau.WitnessBounds(maxSteps = steps, millis = seconds * 1000)
-        findRefusals(positional.firstOrNull(), "--all-inputs" in arguments, bounds)
+        val bounds = if ("--no-witness" in arguments) null else conditionsolver.tableau.WitnessBounds(maxSteps = steps, millis = seconds * 1000, cascadeDepth = cascadeDepth)
+        findRefusals(positional.firstOrNull(), "--all-inputs" in arguments, bounds, cascadeDepth)
         return
     }
     if ("--compare-prohibitions" in arguments) {

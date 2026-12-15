@@ -42,6 +42,8 @@ data class WitnessBounds(
     val relevantCandidates: Int = 24,
     val otherCandidates: Int = 4,
     val maxStates: Int = 20_000,
+    /** The most commits that one transaction of the search may chain (see [DEFAULT_CASCADE_DEPTH]). */
+    val cascadeDepth: Int = DEFAULT_CASCADE_DEPTH,
 )
 
 /** What kind of step started a transaction that the target looks at. */
@@ -169,7 +171,7 @@ fun WitnessResult.report(): String = buildString {
 class WitnessSearch(private val conditions: Conditions, private val bounds: WitnessBounds = WitnessBounds()) {
     private val model = conditions.model
     private val evaluator = Evaluator(conditions)
-    private val runner = TransactionRun(conditions, releaseOptionalReferences = true, readCompactFor = true)
+    private val runner = TransactionRun(conditions, depthBound = bounds.cascadeDepth, releaseOptionalReferences = true, readCompactFor = true)
 
     private fun sameShape(a: String, b: String): Boolean {
         val named = setOf(b) + model.basesOf(b)

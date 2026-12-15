@@ -17,6 +17,15 @@ import conditionsolver.tableau.WitnessResult
 object RefusalReport {
     private fun cell(s: String) = s.replace("|", "\\|").replace("\n", " ")
 
+    /**
+     * True when some "could not tell" finding was cut because a cascade went deeper than the cascade limit. The reasons only exist as text, so the check
+     * looks for the words that the tree and the transaction runner use when they stop at the limit.
+     */
+    fun cutByCascade(r: SpecRefusals) = r.findings.any { it.kind == RefusalKind.COULD_NOT_TELL && "of the cascade, and the" in it.reason }
+
+    /** True when some "could not tell" finding was stopped by the step limit of the witness search, whose reason says "the limit of N steps". */
+    fun stoppedBySteps(r: SpecRefusals) = r.findings.any { it.kind == RefusalKind.COULD_NOT_TELL && Regex("the limit of \\d+ steps").containsMatchIn(it.reason) }
+
     fun summaryLine(r: SpecRefusals) =
         "${r.spec}: ${r.count(RefusalKind.ERROR)} errors, ${r.count(RefusalKind.SCHEDULED_ERROR)} scheduled errors, " +
             "${r.count(Attention.DOOR_GAP)} door refusals with a gap, ${r.count(Attention.MISSING_DOOR_CHECK)} value checks the door could make, " +

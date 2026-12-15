@@ -233,8 +233,14 @@ class Refusals(
     private val witness: WitnessBounds? = WitnessBounds(),
     /** Which findings of the kind REFUSED_AT_END get a search, for the report only. The default is the findings that the default report lists. */
     private val searchRefused: (RefusalFinding) -> Boolean = { it.attention == Attention.DOOR_GAP || it.attention == Attention.MISSING_DOOR_CHECK },
+    /**
+     * The most commits that one transaction may chain (see [DEFAULT_CASCADE_DEPTH]). The tree of consequences and every [TransactionRun] of the checker use this
+     * limit, and the witness search uses it too, whatever the [witness] bounds say, so that the parts never disagree. A deeper limit can turn a "could not tell" into an answer, at the cost of time.
+     */
+    private val cascadeDepth: Int = DEFAULT_CASCADE_DEPTH,
 ) {
     private val model = conditions.model
+    private val searchBounds get() = witness!!.copy(cascadeDepth = cascadeDepth)
     private val writes = RuleWrites(model)
     private val movement = ProhibitionMovement(model, writes)
     private val checker = RefusalChecker(conditions)
@@ -350,7 +356,7 @@ class Refusals(
         val fillMillis = filled.sumOf { it.search?.millis ?: 0L }
         // The two advisories that rest on a witness (see SecondRecords.kt and UnrefusedPaths.kt) run only when the witness search is on.
         // The searches of the advisories may find no witness, and a search that finds none runs to its limit, so these searches keep fewer states than the searches of the findings.
-        val advisorySearch by lazy { WitnessSearch(conditions, witness!!.copy(maxStates = minOf(witness.maxStates, ADVISORY_STATES), millis = minOf(witness.millis, ADVISORY_MILLIS))) }
+        val advisorySearch by lazy { WitnessSearch(conditions, searchBounds.copy(maxStates = minOf(searchBounds.maxStates, ADVISORY_STATES), millis = minOf(searchBounds.millis, ADVISORY_MILLIS))) }
         val second = if (witness == null || inProof || !advisories) null else try { SecondRecords(conditions, advisorySearch).find() } catch (e: RuntimeException) { null }
         val unrefused = if (witness == null || inProof || !advisories) null else try { UnrefusedPaths(conditions, advisorySearch).find() } catch (e: RuntimeException) { null }
         val advisoryMillis = (second?.millis ?: 0L) + (unrefused?.millis ?: 0L)
@@ -375,7 +381,7 @@ class Refusals(
         val gates = failedGates.toList()
         val fillGaps = failedFills.toList()
         if (failed.isEmpty() && gates.isEmpty() && fillGaps.isEmpty() && before.all { it.answer == GateAnswer.SAFE } && fillsBefore.all { it.answer == FillAnswer.SAFE }) return ProvenInvariants.NONE
-        val search = InvariantFacts(conditions, bounds, factBudgetMillis)
+        val search = InvariantFacts(conditions, bounds, factBudgetMillis, cascadeDepth = cascadeDepth)
         return try {
             search.prove(search.candidates(failed, gates, fillGaps))
         } catch (e: RuntimeException) {
@@ -403,7 +409,7 @@ class Refusals(
      * search only adds the witness to the report when the search finds one.
      */
     private fun confirmByWitness(findings: List<RefusalFinding>): Confirmed {
-        val search = WitnessSearch(conditions, witness!!)
+        val search = WitnessSearch(conditions, searchBounds)
         var millis = 0L
         val out = findings.map { f ->
             val isError = f.kind == RefusalKind.ERROR || f.kind == RefusalKind.SCHEDULED_ERROR
@@ -1391,9 +1397,9 @@ class Refusals(
         val result = try {
             if (arrival) {
                 val (books, start) = arrivalOf(ctx, example) ?: return null to CheckOutcome.unchecked("the example holds no arriving record to start the transaction with")
-                TransactionRun(conditions).run(books, start)
+                TransactionRun(conditions, depthBound = cascadeDepth).run(books, start)
             } else {
-                TransactionRun(conditions).run(example, TransactionStart.Direct(ctx.name, 0))
+                TransactionRun(conditions, depthBound = cascadeDepth).run(example, TransactionStart.Direct(ctx.name, 0))
             }
         } catch (e: RuntimeException) {
             return null to CheckOutcome.unchecked("the run stopped with an error: ${e.message}")
@@ -1485,7 +1491,7 @@ class Refusals(
      */
 
     /** The deepest commit that the tree follows. The first firing is commit 1, so a consequence of commit 4 would be commit 5, and that path is cut. */
-    private val depthBound = 4
+    private val depthBound get() = cascadeDepth
 
     /** The most branches that one question of the tree may try. The tree asks many questions in a row, and a question that needs more branches than this is answered "could not tell". */
     private var treeBranchBudget = 300
@@ -2707,7 +2713,7 @@ class Refusals(
 
     // ── Writes against `undeletable` and `frozen` ───────────────────────────
 
-    private val searchEngine by lazy { WitnessSearch(conditions, witness!!) }
+    private val searchEngine by lazy { WitnessSearch(conditions, searchBounds) }
     private val membership by lazy { Evaluator(conditions) }
 
     /** The names that the rule body gives to the records that the rule creates, which are new in the commit and so were never members before it. */

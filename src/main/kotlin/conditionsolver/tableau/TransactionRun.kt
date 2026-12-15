@@ -133,13 +133,20 @@ sealed interface TransactionResult {
 }
 
 /**
+ * The default for how deep a cascade may go: the most commits that one transaction may chain. The first firing is commit 1, and each rule that fires
+ * because of the writes of an earlier commit adds one more. A path that needs more commits than this ends as [TransactionResult.CutShort], and the checker
+ * reports "could not tell". The command line flag `--cascade-depth` raises the limit.
+ */
+const val DEFAULT_CASCADE_DEPTH = 4
+
+/**
  * Runs transactions of the spec in [conditions]. A cascade deeper than [depthBound] commits, or with more than [firingBound] firings, ends as
  * [TransactionResult.CutShort].
  */
 class TransactionRun(
     private val conditions: Conditions,
     private val reading: AbsentMembership = AbsentMembership.NOT_IN_ANY,
-    private val depthBound: Int = 4,
+    private val depthBound: Int = DEFAULT_CASCADE_DEPTH,
     private val firingBound: Int = 200,
     /**
      * When true, a deletion lets go of the optional references that point at the deleted record: in the commit that deletes the record, every optional
