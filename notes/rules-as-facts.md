@@ -138,7 +138,7 @@ So the validator assumes that a record of a shape with no creator meets every pr
 
 Dave decided this point on 2026-12-10. `today` and `now` never go backward. Between two transactions, each value either stays the same or moves forward, so `today` stays the same for every transaction within one day. An engineer who sets the system clock back has stepped outside what Velle promises, in the same way as an engineer who inserts records directly.
 
-Dave also expects, though this is not yet settled, that `now` has one value for a whole transaction. Every rule that fires in the transaction, and every prohibition checked at the end of the transaction, would then read the same `now`. Under that reading, a rule that stamps `createdAt = now` and a prohibition that compares `createdAt` with `now` in the same transaction see equal values. The reasoner already treats `now` as a single unknown in each question, so this reading needs no change to the map.
+Dave confirmed on 2026-12-15 that `now` has one value for a whole transaction. Every rule that fires in the transaction, and every prohibition checked at the end of the transaction, would then read the same `now`. Under that reading, a rule that stamps `createdAt = now` and a prohibition that compares `createdAt` with `now` in the same transaction see equal values. The reasoner already treats `now` as a single unknown in each question, so this reading needs no change to the map.
 
 `now` is a date-time and `today` is a date, and `today` is always the calendar date of `now`. Every `now` falls on `today`, but most instants of `today` are not `now`. In the reasoner, which counts both in days, the link is the pair of facts `today <= now` and `now < today + 1 day`.
 
