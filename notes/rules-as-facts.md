@@ -95,6 +95,8 @@ A redundant prohibition is not an error. A prohibition at the door gives a clean
 - **payments:** `IssueRefund` does not check the refund against `netPaid`, so `netPaid` can go negative.
 - **billing:** `SendReceipt` has no guard, so an invoice that leaves `PaidInvoice` and enters `PaidInvoice` again gets a second Receipt.
 
+Decided (Dave, 2026-12-15): the vendors and billing gaps become advisories, each reported only when the checker's evaluator finds a concrete run from empty books. The vendors advisory reports a state that one act refuses and another path reaches. The billing advisory reports a rule that creates a second linked record when a member enters a shape again. The payments gap gets no advisory. The spec never bounds `netPaid`, so an advisory would have to guess a bound of zero, and the same guess is wrong for billing's `balance`, which goes negative on purpose for an overpayment. In Dave's words: "That's just math." An author who wants the bound can state `never (Order where netPaid < 0)`, and the existing checks then report `IssueRefund`.
+
 ## What the Reference leaves unclear
 
 These points decide whether some facts hold:
