@@ -93,7 +93,90 @@ object MapReport {
             if (implied) continue
             appendLine("  ${mermaidId(key.first)} -. ${if (rel == Relationship.SPLIT) "split" else "never overlap"} .- ${mermaidId(key.second)}")
         }
+        // The "always a" edges that hold only given the rules are dashed arrows with a label.
+        for (e in ruleEdges(b)) appendLine("  ${mermaidId(e.first)} -. \"${e.third}\" .-> ${mermaidId(e.second)}")
     }.trimEnd()
+
+    /**
+     * The edges that hold only given the rules, as (sub, sup, label) over the representatives of the hierarchy as written. A pair that the rules make "the same records"
+     * gives an edge for each direction that the hierarchy as written lacks. A pair that involves a refinement that the rules make empty is left out.
+     */
+    fun ruleEdges(b: BaseMap): List<Triple<String, String, String>> {
+        val gone = b.emptyGivenRules.map { it.name }.toSet()
+        val out = linkedSetOf<Triple<String, String, String>>()
+        for (p in b.pairs) {
+            val g = p.givenRules ?: continue
+            if (p.a in gone || p.b in gone) continue
+            val x = b.hierarchy.entryOf(p.a)!!.representative
+            val y = b.hierarchy.entryOf(p.b)!!.representative
+            if (x == y) continue
+            val aInB = p.relationship == Relationship.A_IN_B_STRICTLY || p.relationship == Relationship.A_IN_B_POSSIBLY_SAME
+            val bInA = p.relationship == Relationship.B_IN_A_STRICTLY || p.relationship == Relationship.B_IN_A_POSSIBLY_SAME
+            when (g.relationship) {
+                Relationship.A_IN_B_STRICTLY, Relationship.A_IN_B_POSSIBLY_SAME -> if (!aInB) out += Triple(x, y, "always a, given the rules")
+                Relationship.B_IN_A_STRICTLY, Relationship.B_IN_A_POSSIBLY_SAME -> if (!bInA) out += Triple(y, x, "always a, given the rules")
+                Relationship.SAME -> {
+                    if (!aInB) out += Triple(x, y, "same, given the rules")
+                    if (!bInA) out += Triple(y, x, "same, given the rules")
+                }
+                else -> {}
+            }
+        }
+        return out.toList()
+    }
+
+    private fun factRef(m: SpecMap, id: Int): String = m.fact(id)?.text ?: "fact $id"
+
+    /** The sentence that says which answers the rules changed, and with which facts. */
+    private fun changeSentence(m: SpecMap, p: PairResult): String {
+        val g = p.givenRules!!
+        val items = listOf(
+            Triple("${p.a} and ${p.b} together", p.both, g.both),
+            Triple("${p.a} outside ${p.b}", p.aNotB, g.aNotB),
+            Triple("${p.b} outside ${p.a}", p.bNotA, g.bNotA),
+            Triple("outside both", p.neither, g.neither),
+        )
+        return items.filter { it.second != it.third }.joinToString("<br>") { (what, was, now) ->
+            val used = now.facts.joinToString("; ") { "`${cell(factRef(m, it))}`" }.ifEmpty { "no fact is named by the proof" }
+            "${what}: ${if (was.fact == Fact.SHOWN) "shown possible" else "not settled"} as written, proven impossible given $used. ${cell(now.evidence)}"
+        }
+    }
+
+    /** The section of the proven facts, or an empty list of lines when the map used none. */
+    fun factLines(m: SpecMap): List<String> = buildList {
+        if (!m.usedFacts) return@buildList
+        add("## Facts that the rules keep")
+        add("")
+        add("The map also asked its questions with the facts that the rules keep, which the checker proves by induction over the transactions (the same search that the refusal report makes). The search took ${m.factsMillis} ms. " +
+            "A fact holds in every state that the acts and the rules can produce. Candidates that the search could not prove are left out (${m.unprovenFacts} of them). The answers as written stay the primary answers.")
+        add("")
+        if (m.facts.isEmpty()) add("The search found no fact.") else for (f in m.facts) {
+            val where = if (f.everyCommit == false) " This fact holds at the end of a transaction and may be broken between commits." else ""
+            add("- ${f.kind.word} `${f.text}` (id ${f.id}).$where")
+            for (s in f.source) add("  - ${s.replace("\n", " ")}")
+        }
+    }
+
+    /** The section that lists every pair whose relationship the facts make stronger. */
+    fun strongerLines(m: SpecMap): List<String> = buildList {
+        if (!m.usedFacts) return@buildList
+        add("## Relationships that the rules make stronger")
+        add("")
+        val all = m.bases.flatMap { b -> b.stronger.map { b to it } }
+        val gone = m.bases.flatMap { b -> b.emptyGivenRules.map { b to it } }
+        if (all.isEmpty() && gone.isEmpty()) { add("The facts change no relationship."); return@buildList }
+        if (all.isNotEmpty()) {
+            add("| base | A | B | as written | given the rules | what changed, and the facts that made the difference |")
+            add("|---|---|---|---|---|---|")
+            for ((b, p) in all) add("| ${b.base} | ${p.a} | ${p.b} | ${p.relationship.label} | ${p.givenRules!!.relationship.label} | ${changeSentence(m, p)} |")
+        }
+        if (gone.isNotEmpty()) {
+            add("")
+            add("These refinements can hold as written, and the rules leave no record that can be in them:")
+            add("")
+            for ((b, e) in gone) add("- ${b.base}: ${e.name}, given ${e.facts.joinToString("; ") { "`${factRef(m, it)}`" }.ifEmpty { "the facts" }}. ${e.explanation}")
+        }
+    }
 
     /** One line about the closing step, or null when no question reached it. */
     fun closingLine(c: ClosingCounts): String? {
@@ -125,7 +208,7 @@ object MapReport {
             if (b.pairs.isEmpty()) appendLine("There are no pairs to compare.") else {
                 appendLine("| A | B | relationship | evidence |")
                 appendLine("|---|---|---|---|")
-                for (p in b.pairs) appendLine("| ${p.a} | ${p.b} | ${cell(p.description)} | ${evidence(p)} |")
+                for (p in b.pairs) appendLine("| ${p.a} | ${p.b} | ${cell(p.description)}${if (p.stronger) " **Stronger given the rules: ${p.givenRules!!.relationship.label}.**" else ""} | ${evidence(p)} |")
             }
             appendLine()
             appendLine("### Diagram")
@@ -142,6 +225,7 @@ object MapReport {
                 for (e in b.empty) appendLine("- ${e.name}: ${e.explanation}")
             }
         }
+        for (lines in listOf(factLines(m), strongerLines(m))) if (lines.isNotEmpty()) { appendLine(); lines.forEach(::appendLine) }
         if (m.emptyShapes.isNotEmpty()) {
             appendLine()
             appendLine("## Base shapes with no record")
@@ -164,11 +248,13 @@ object MapReport {
     fun text(m: SpecMap): String = buildString {
         appendLine("Refinement map of ${m.spec} (${m.millis} ms, prohibitions ${m.use.word})")
         closingLine(m.closing)?.let { appendLine(it) }
+        if (m.usedFacts) appendLine("Facts from the rules: ${m.facts.size} proven (${m.factsMillis} ms), ${m.strongerCount} pairs stronger given the rules.")
         for (b in m.bases) {
             appendLine()
             appendLine("${b.base}: ${paragraph(b)}")
             hierarchyLines(b.hierarchy).forEach { appendLine("  $it") }
-            for (p in b.pairs) appendLine("  ${p.a} / ${p.b}: ${p.relationship.label}")
+            for (p in b.pairs) appendLine("  ${p.a} / ${p.b}: ${p.relationship.label}" + if (p.stronger) " (given the rules: ${p.givenRules!!.relationship.label})" else "")
+            for (e in b.emptyGivenRules) appendLine("  empty given the rules: ${e.name}")
             for (e in b.empty) appendLine("  empty: ${e.name}")
         }
         for (s in m.skipped) appendLine("skipped: ${s.name}")
@@ -179,12 +265,12 @@ object MapReport {
     fun index(maps: List<SpecMap>, notLoaded: List<String> = emptyList()): String = buildString {
         appendLine("# Refinement maps of the examples")
         appendLine()
-        appendLine("Each row counts the pairs of refinements over one spec, sorted into the relationships that the tableau could settle. Pairs that involve an empty refinement are not counted.")
+        appendLine("Each row counts the pairs of refinements over one spec, sorted into the relationships that the tableau could settle. Pairs that involve an empty refinement are not counted. The counts are the answers as written; the column \"stronger given the rules\" counts the pairs whose relationship the facts that the rules keep make stronger.")
         appendLine()
-        appendLine("| spec | refinements | empty | pairs | same | always a | split | never overlap | partly overlap | not settled | skipped | ms |")
-        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|")
-        for (m in maps) appendLine("| [${m.spec}](map-${m.spec}.md) | ${m.refinementCount} | ${m.emptyCount} | ${m.pairCount} | ${m.same} | ${m.always} | ${m.splits} | ${m.neverOverlaps} | ${m.partly} | ${m.notSettled} | ${m.skipped.size} | ${m.millis} |")
-        appendLine("| total | ${maps.sumOf { it.refinementCount }} | ${maps.sumOf { it.emptyCount }} | ${maps.sumOf { it.pairCount }} | ${maps.sumOf { it.same }} | ${maps.sumOf { it.always }} | ${maps.sumOf { it.splits }} | ${maps.sumOf { it.neverOverlaps }} | ${maps.sumOf { it.partly }} | ${maps.sumOf { it.notSettled }} | ${maps.sumOf { it.skipped.size }} | ${maps.sumOf { it.millis }} |")
+        appendLine("| spec | refinements | empty | pairs | same | always a | split | never overlap | partly overlap | not settled | skipped | facts | stronger given the rules | ms |")
+        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for (m in maps) appendLine("| [${m.spec}](map-${m.spec}.md) | ${m.refinementCount} | ${m.emptyCount} | ${m.pairCount} | ${m.same} | ${m.always} | ${m.splits} | ${m.neverOverlaps} | ${m.partly} | ${m.notSettled} | ${m.skipped.size} | ${m.facts.size} | ${m.strongerCount} | ${m.millis} |")
+        appendLine("| total | ${maps.sumOf { it.refinementCount }} | ${maps.sumOf { it.emptyCount }} | ${maps.sumOf { it.pairCount }} | ${maps.sumOf { it.same }} | ${maps.sumOf { it.always }} | ${maps.sumOf { it.splits }} | ${maps.sumOf { it.neverOverlaps }} | ${maps.sumOf { it.partly }} | ${maps.sumOf { it.notSettled }} | ${maps.sumOf { it.skipped.size }} | ${maps.sumOf { it.facts.size }} | ${maps.sumOf { it.strongerCount }} | ${maps.sumOf { it.millis }} |")
         val closing = maps.map { it.closing }
         appendLine()
         appendLine("Closing step, over every spec: ${closing.sumOf { it.tried }} questions tried to close collections, ${closing.sumOf { it.succeeded }} ended in a checked example, " +

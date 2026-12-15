@@ -23,7 +23,7 @@ fun inventoryUnsettled(specPath: String?) {
     for (spec in specs) {
         val conditions = try { Conditions(loadModel(spec)) } catch (e: Exception) { continue }
         val tableau = Tableau(conditions, prohibitionUse = ProhibitionUse.ALL)
-        val map = RefinementMap.build(conditions, spec.nameWithoutExtension, tableau)
+        val map = RefinementMap.build(conditions, spec.nameWithoutExtension, tableau, useFacts = false)
         names += map.spec
         all += Inventory.build(conditions, map.spec, tableau, map)
     }

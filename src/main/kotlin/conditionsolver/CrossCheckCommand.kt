@@ -29,7 +29,7 @@ fun crossCheck(specPath: String?) {
         val conditions = try { Conditions(loadModel(spec)) } catch (e: Exception) { continue }
         for (use in ProhibitionUse.entries) {
             val tableau = Tableau(conditions, prohibitionUse = use)
-            RefinementMap.build(conditions, spec.nameWithoutExtension, tableau)
+            RefinementMap.build(conditions, spec.nameWithoutExtension, tableau, useFacts = false)
             for (r in conditions.refinements) r.bases.singleOrNull()?.let { tableau.canHold(it, conditions.expanded(r.condition)) }
             for (r in conditions.rules) r.bases.singleOrNull()?.let { tableau.canHold(it, conditions.expanded(r.condition)) }
             val s = tableau.stats

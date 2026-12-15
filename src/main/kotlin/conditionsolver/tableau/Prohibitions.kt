@@ -155,7 +155,7 @@ class ProhibitionSet(
         movable = movableList
     }
 
-    private companion object {
+    companion object {
         /** The numbers of the proven bounds start here, so that the numbers never meet the numbers of the prohibitions of a spec. */
         const val BOUND_INDEX_BASE = 1_000_000
 

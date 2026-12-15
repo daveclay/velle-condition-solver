@@ -1,8 +1,8 @@
 # Refinement map: payments
 
-The map took 647 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 630 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
-Closing: 172 questions tried to close collections, 172 ended in a checked example, 0 did not, 0 members were added, 0 stopped at a cap, 507 ms.
+Closing: 172 questions tried to close collections, 172 ended in a checked example, 0 did not, 0 members were added, 0 stopped at a cap, 257 ms.
 
 ## Order
 
@@ -261,6 +261,21 @@ graph TD
   ClosableDunningFlag["ClosableDunningFlag"]
   ClosableDunningFlag --> OpenDunningFlag
 ```
+
+## Facts that the rules keep
+
+The map also asked its questions with the facts that the rules keep, which the checker proves by induction over the transactions (the same search that the refusal report makes). The search took 3 ms. A fact holds in every state that the acts and the rules can produce. Candidates that the search could not prove are left out (0 of them). The answers as written stay the primary answers.
+
+- bound `Order.amount >= 0` (id 1000000).
+  - rule AcceptOrder creates Order with amount = amount, which never breaks the bound (using the prohibition 1: never (PlaceOrder where amount <= 0))
+  - no rule writes Order.amount
+- bound `Refund.amount >= 0` (id 1000001).
+  - rule RecordRefund creates Refund with amount = amount, which never breaks the bound (using the prohibition 2: never (IssueRefund where amount <= 0))
+  - no rule writes Refund.amount
+
+## Relationships that the rules make stronger
+
+The facts change no relationship.
 
 ## Skipped refinements
 

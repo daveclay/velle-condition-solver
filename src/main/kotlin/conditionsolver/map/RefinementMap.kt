@@ -6,6 +6,7 @@ import conditionsolver.conditions.InRefinement
 import conditionsolver.conditions.Not
 import conditionsolver.conditions.RecordValue
 import conditionsolver.conditions.Subject
+import conditionsolver.tableau.ProhibitionSet
 import conditionsolver.tableau.ProhibitionUse
 import conditionsolver.tableau.SkippedProhibition
 import conditionsolver.tableau.Tableau
@@ -18,7 +19,39 @@ enum class Fact { IMPOSSIBLE, SHOWN, NOT_SETTLED }
  * The answer to one question, with the evidence that the report quotes. [prohibitions] holds the numbers of the
  * prohibitions that the proof names, when the answer is a proof that the tableau drew with prohibitions in use.
  */
-data class Answer(val fact: Fact, val evidence: String, val prohibitions: List<Int> = emptyList(), val example: String? = null)
+data class Answer(
+    val fact: Fact,
+    val evidence: String,
+    val prohibitions: List<Int> = emptyList(),
+    val example: String? = null,
+    /** The ids ([MapFact.id]) of the facts proven from the rules that the answer needs: no fact of the set can be left out and the question stays impossible. Empty for an answer that did not use facts. */
+    val facts: List<Int> = emptyList(),
+)
+
+/** What a proven fact is: a bound on a stored number, or a prohibition that several rules keep together. */
+enum class FactKind(val word: String) { BOUND("bound"), INVARIANT("fact") }
+
+/**
+ * A fact that the rules keep, as the map used the fact. The tableau treats the fact like a prohibition, so [id] is the number that a proof names
+ * (1,000,000 and up for a bound, 2,000,000 and up for a fact about several rules). [text] is the fact written for a reader, and [source] holds the reasons of the proof by
+ * induction: the rules that create or write the field for a bound, and the base and step of the proof for the other kind. [everyCommit] is true when the fact
+ * holds between the commits of a transaction as well, and null for a bound, which always does.
+ */
+data class MapFact(val id: Int, val kind: FactKind, val text: String, val source: List<String>, val everyCommit: Boolean? = null)
+
+/**
+ * The answers for a pair when the facts that the rules keep are added to the prohibitions. Only an answer that the facts turned into a proof of impossibility
+ * differs from the answer as written, because a fact can only remove possibilities. [facts] holds the ids of the facts that the stronger answers name.
+ */
+data class RuleAnswers(
+    val both: Answer,
+    val aNotB: Answer,
+    val bNotA: Answer,
+    val neither: Answer,
+    val relationship: Relationship,
+    val description: String,
+    val facts: List<Int>,
+)
 
 /** How two refinements of the same base shape relate, as far as the tableau could settle. */
 enum class Relationship(val label: String) {
@@ -51,7 +84,15 @@ data class PairResult(
     val neither: Answer,
     val relationship: Relationship,
     val description: String,
-)
+    /** The answers given the facts that the rules keep, or null when the facts change no answer of the pair. */
+    val givenRules: RuleAnswers? = null,
+) {
+    /** The relationship that holds given the rules: the one as written unless the facts changed an answer. */
+    val relationshipGivenRules: Relationship get() = givenRules?.relationship ?: relationship
+
+    /** Whether the facts give the pair another relationship than the one as written. */
+    val stronger: Boolean get() = givenRules != null && givenRules.relationship != relationship
+}
 
 /** A group of refinements that are proven to be the same records, shown as one entry of the hierarchy. */
 data class HierarchyEntry(val members: List<String>) {
@@ -102,7 +143,13 @@ data class BaseMap(
     val empty: List<EmptyRefinement>,
     val pairs: List<PairResult>,
     val hierarchy: Hierarchy,
+    /** The refinements that are not empty as written, and that no record can be in given the facts that the rules keep. */
+    val emptyGivenRules: List<EmptyRefinement> = emptyList(),
+    /** The hierarchy that the relationships given the rules make, without the refinements of [emptyGivenRules]. Equal to [hierarchy] when the facts change nothing. */
+    val hierarchyGivenRules: Hierarchy = hierarchy,
 ) {
+    /** The pairs whose relationship the facts change. */
+    val stronger: List<PairResult> get() = pairs.filter { it.stronger }
     fun count(r: Relationship) = pairs.count { it.relationship == r }
     val splits get() = count(Relationship.SPLIT)
     val neverOverlaps get() = count(Relationship.NEVER_OVERLAP)
@@ -113,7 +160,7 @@ data class BaseMap(
 }
 
 /** A refinement that no record can be in, with the tableau's explanation and the prohibitions that the explanation names. */
-data class EmptyRefinement(val name: String, val explanation: String, val prohibitions: List<Int> = emptyList())
+data class EmptyRefinement(val name: String, val explanation: String, val prohibitions: List<Int> = emptyList(), val facts: List<Int> = emptyList())
 
 /** A base shape that no record can have at rest, because the prohibitions together forbid every record of the shape. */
 data class EmptyShape(val name: String, val explanation: String, val prohibitions: List<Int>)
@@ -162,7 +209,17 @@ data class SpecMap(
     val skippedProhibitions: List<SkippedProhibition> = emptyList(),
     val limits: LimitCounts = LimitCounts(0, 0, 0),
     val closing: ClosingCounts = ClosingCounts(),
+    /** Whether the map asked its questions a second time with the facts that the rules keep. */
+    val usedFacts: Boolean = false,
+    /** The facts that the rules keep, in the order of their ids, which the answers given the rules may use. Candidates that the proof could not prove are left out. */
+    val facts: List<MapFact> = emptyList(),
+    /** The number of candidate facts that the proof could not prove, which the map leaves out. */
+    val unprovenFacts: Int = 0,
+    /** The time that the search for facts took, in milliseconds (part of [millis]). */
+    val factsMillis: Long = 0,
 ) {
+    fun fact(id: Int): MapFact? = facts.firstOrNull { it.id == id }
+    val strongerCount get() = bases.sumOf { it.stronger.size }
     val refinementCount get() = bases.sumOf { it.refinements.size + it.empty.size }
     val emptyCount get() = bases.sumOf { it.empty.size }
     val pairCount get() = bases.sumOf { it.pairs.size }
@@ -184,15 +241,21 @@ object RefinementMap {
     private const val EVIDENCE_LIMIT = 220
     private const val EXAMPLE_LIMIT = 420
 
-    /** Builds the map for [conditions]. [spec] is the name that the reports use for the spec. */
-    fun build(conditions: Conditions, spec: String, tableau: Tableau = Tableau(conditions)): SpecMap {
+    /**
+     * Builds the map for [conditions]. [spec] is the name that the reports use for the spec. With [useFacts] set (the default), the map also proves the
+     * facts that the rules keep (the same search that the refusal report makes) and asks the questions a second time with the facts added to the prohibitions.
+     * The answers as written stay the primary answers. The option has no effect when the tableau uses no prohibitions ([ProhibitionUse.OFF]).
+     */
+    fun build(conditions: Conditions, spec: String, tableau: Tableau = Tableau(conditions), useFacts: Boolean = true): SpecMap {
         val started = System.nanoTime()
+        val factsOn = useFacts && tableau.prohibitionUse != ProhibitionUse.OFF
+        val rules = if (factsOn) RuleFacts.prove(conditions, tableau.prohibitionUse) else null
         val before = tableau.stats.let { LimitCounts(it.questions, it.questionsThatHitTheNodeLimit, it.couldNotTell) }
         val closingBefore = closingCounts(tableau)
         val all = conditions.refinements
         val skipped = all.filter { it.bases.size != 1 }.map { SkippedRefinement(it.name, it.bases) }
         val byBase = all.filter { it.bases.size == 1 }.groupBy { it.bases.single() }
-        val bases = byBase.map { (base, refinements) -> buildBase(conditions, tableau, base, refinements.map { it.name }) }
+        val bases = byBase.map { (base, refinements) -> buildBase(conditions, tableau, base, refinements.map { it.name }, rules) }
         val emptyShapes = if (tableau.prohibitionUse == ProhibitionUse.OFF) emptyList() else emptyShapes(conditions, tableau)
         val after = tableau.stats
         val limits = LimitCounts(
@@ -203,6 +266,7 @@ object RefinementMap {
         return SpecMap(
             spec, bases, skipped, (System.nanoTime() - started) / 1_000_000,
             tableau.prohibitionUse, emptyShapes, tableau.skippedProhibitions, limits, closingCounts(tableau) - closingBefore,
+            factsOn, rules?.facts.orEmpty(), rules?.unproven ?: 0, rules?.millis ?: 0,
         )
     }
 
@@ -227,7 +291,8 @@ object RefinementMap {
             (verdict as? Verdict.Contradictory)?.let { EmptyShape(name, shorten(it.explanation.joinToString(" ")), it.prohibitions) }
         }
 
-    private fun buildBase(conditions: Conditions, tableau: Tableau, base: String, names: List<String>): BaseMap {
+    private fun buildBase(conditions: Conditions, tableau: Tableau, base: String, names: List<String>, rules: RuleFacts?): BaseMap {
+        val withFacts = rules?.tableau
         val subject = RecordValue(Subject(base))
         fun inside(name: String) = conditions.expanded(InRefinement(subject, name))
         fun outside(name: String) = conditions.expanded(Not(InRefinement(subject, name)))
@@ -239,21 +304,54 @@ object RefinementMap {
             if (verdict is Verdict.Contradictory) empty += EmptyRefinement(name, shorten(verdict.explanation.joinToString(" ")), verdict.prohibitions)
             else live += name
         }
+        // A refinement that is not empty as written may be empty once the facts that the rules keep are known.
+        val emptyGiven = mutableListOf<EmptyRefinement>()
+        if (withFacts != null) for (name in live) {
+            val verdict = withFacts.canHold(base, inside(name))
+            if (verdict is Verdict.Contradictory) {
+                val real = splitFacts(verdict.prohibitions).first
+                emptyGiven += EmptyRefinement(name, shorten(verdict.explanation.joinToString(" ")), real, rules!!.neededFor(base, listOf(inside(name))))
+            }
+        }
+        val goneGiven = emptyGiven.map { it.name }.toSet()
         val pairs = mutableListOf<PairResult>()
         for (i in live.indices) for (j in i + 1 until live.size) {
             val a = live[i]
             val b = live[j]
-            val both = answer(tableau.canAllHold(base, listOf(inside(a), inside(b))))
-            val aNotB = answer(tableau.canAllHold(base, listOf(inside(a), outside(b))))
-            val bNotA = answer(tableau.canAllHold(base, listOf(inside(b), outside(a))))
-            val neither = answer(tableau.canAllHold(base, listOf(outside(a), outside(b))))
-            pairs += classify(a, b, both, aNotB, bNotA, neither)
+            val parts = listOf(
+                listOf(inside(a), inside(b)),
+                listOf(inside(a), outside(b)),
+                listOf(inside(b), outside(a)),
+                listOf(outside(a), outside(b)),
+            )
+            val written = parts.map { answer(tableau.canAllHold(base, it)) }
+            val result = classify(a, b, written[0], written[1], written[2], written[3])
+            // A refinement that the facts leave empty is listed on its own, and its pairs keep the answers as written.
+            pairs += if (withFacts == null || a in goneGiven || b in goneGiven) result else {
+                // A fact can only remove possibilities, so only a question that was not proven impossible is asked again, and only a new proof of impossibility counts.
+                val given = parts.mapIndexed { k, part ->
+                    if (written[k].fact == Fact.IMPOSSIBLE) written[k]
+                    else answer(withFacts.canAllHold(base, part)).takeIf { it.fact == Fact.IMPOSSIBLE }?.let { it.copy(facts = rules!!.neededFor(base, part)) } ?: written[k]
+                }
+                if (given == written) result else {
+                    val stronger = classify(a, b, given[0], given[1], given[2], given[3])
+                    val used = given.flatMap { it.facts }.distinct().sorted()
+                    result.copy(givenRules = RuleAnswers(given[0], given[1], given[2], given[3], stronger.relationship, stronger.description, used))
+                }
+            }
         }
-        return BaseMap(base, live, empty, pairs, buildHierarchy(live, pairs))
+        val given = pairs.filter { it.a !in goneGiven && it.b !in goneGiven }.map { p -> p.givenRules?.let { p.copy(relationship = it.relationship, description = it.description) } ?: p }
+        val hierarchyGiven = if (pairs.none { it.stronger } && emptyGiven.isEmpty()) null else buildHierarchy(live - goneGiven, given)
+        val hierarchy = buildHierarchy(live, pairs)
+        return BaseMap(base, live, empty, pairs, hierarchy, emptyGiven, hierarchyGiven ?: hierarchy)
     }
 
+    /** Splits the numbers that a proof names into the numbers of prohibitions and the ids of facts. */
+    private fun splitFacts(numbers: List<Int>): Pair<List<Int>, List<Int>> =
+        numbers.filter { it < ProhibitionSet.BOUND_INDEX_BASE } to numbers.filter { it >= ProhibitionSet.BOUND_INDEX_BASE }.distinct().sorted()
+
     private fun answer(v: Verdict): Answer = when (v) {
-        is Verdict.Contradictory -> Answer(Fact.IMPOSSIBLE, shorten(v.explanation.joinToString(" ")), v.prohibitions)
+        is Verdict.Contradictory -> splitFacts(v.prohibitions).let { (real, used) -> Answer(Fact.IMPOSSIBLE, shorten(v.explanation.joinToString(" ")), real, facts = used) }
         is Verdict.Possible -> Answer(
             Fact.SHOWN,
             "${if (v.sketch.example != null) "a checked example" else "a sketch"} of ${recordsWord(v.sketch.nodes.size)} (${v.sketch.nodes.joinToString(", ") { it.shape }})",

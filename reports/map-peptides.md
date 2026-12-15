@@ -1,8 +1,8 @@
 # Refinement map: peptides
 
-The map took 536 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 621 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
-Closing: 102 questions tried to close collections, 102 ended in a checked example, 0 did not, 11 members were added, 0 stopped at a cap, 458 ms.
+Closing: 102 questions tried to close collections, 102 ended in a checked example, 0 did not, 11 members were added, 0 stopped at a cap, 278 ms.
 
 ## Assay
 
@@ -57,9 +57,9 @@ Peptide has 4 refinements. 6 pairs partly overlap.
 
 | A | B | relationship | evidence |
 |---|---|---|---|
-| LabValidated | GreenhouseValidated | LabValidated and GreenhouseValidated partly overlap. | Shown possible, LabValidated and GreenhouseValidated together: a checked example of 5 records (Peptide, LabExperiment, GreenhouseResult, GreenhouseTrial, AssayProtocol)<br>Shown possible, LabValidated outside GreenhouseValidated: a checked example of 3 records (Peptide, LabExperiment, AssayProtocol)<br>Shown possible, GreenhouseValidated outside LabValidated: a checked example of 3 records (Peptide, GreenhouseResult, GreenhouseTrial)<br>Shown possible, outside both: a checked example of 1 record (Peptide)<br>Example, LabValidated and GreenhouseValidated together: #0 Peptide (this): code="text 1", sequence="text 2"; #1 LabExperiment (a LabExperiment of this): peptide=#0, protocol=#4; #2 GreenhouseResult (a GreenhouseResult): efficacy=0, effective=true, recordedOn=2024-10-04T00:00, trial=#3; #3 GreenhouseTrial (a GreenhouseResult.trial): requestKey="text 3", approvedOn=2024-10-04T00:00, peptide=#0; #4 AssayProtocol (a LabExperiment of this.protocol): name="text 4", durationH... |
+| LabValidated | GreenhouseValidated | LabValidated and GreenhouseValidated partly overlap. | Shown possible, LabValidated and GreenhouseValidated together: a checked example of 5 records (Peptide, LabExperiment, GreenhouseResult, GreenhouseTrial, AssayProtocol)<br>Shown possible, LabValidated outside GreenhouseValidated: a checked example of 3 records (Peptide, LabExperiment, AssayProtocol)<br>Shown possible, GreenhouseValidated outside LabValidated: a checked example of 3 records (Peptide, GreenhouseResult, GreenhouseTrial)<br>Shown possible, outside both: a checked example of 1 record (Peptide)<br>Example, LabValidated and GreenhouseValidated together: #0 Peptide (this): code="text 1", sequence="text 2"; #1 LabExperiment (a LabExperiment of this): peptide=#0, pathogen=#5, protocol=#4; #2 GreenhouseResult (a GreenhouseResult): efficacy=0, effective=true, recordedOn=2024-10-04T00:00, trial=#3; #3 GreenhouseTrial (a GreenhouseResult.trial): requestKey="text 5", approvedOn=2024-10-04T00:00, peptide=#0; #4 AssayProtocol (a LabExperiment of this.protocol): name="text... |
 | LabValidated | Deprioritized | LabValidated and Deprioritized partly overlap. | Shown possible, LabValidated and Deprioritized together: a checked example of 13 records (Peptide, LabExperiment, GreenhouseTrial, GreenhouseTrial, AssayProtocol, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot)<br>Shown possible, LabValidated outside Deprioritized: a checked example of 3 records (Peptide, LabExperiment, AssayProtocol)<br>Shown possible, Deprioritized outside LabValidated: a checked example of 11 records (Peptide, GreenhouseTrial, GreenhouseTrial, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot)<br>Shown possible, outside both: a checked example of 1 record (Peptide)<br>Example, LabValidated and Deprioritized together: #0 Peptide (this): code="text 1", sequence="text 2", greenhouseTrials=[#2, #3]; #1 LabExperiment (a LabExperiment of this): peptide=#0, protocol=#4; #2 GreenhouseTrial (a GreenhouseTrial of this): requestKey="text 3", approvedOn=2024-10-04T00:00, protocol=#5, controlPlots=[#9], treatedPlots=[#11]; #3 GreenhouseTrial (a second GreenhouseTrial of this): requestKey="text 4", approvedOn=2024-10-04T00:00, protocol=#6,... |
-| LabValidated | FieldValidated | LabValidated and FieldValidated partly overlap. | Shown possible, LabValidated and FieldValidated together: a checked example of 7 records (Peptide, LabExperiment, FieldTrial, AssayProtocol, FieldPlot, Harvest, FieldProtocol)<br>Shown possible, LabValidated outside FieldValidated: a checked example of 3 records (Peptide, LabExperiment, AssayProtocol)<br>Shown possible, FieldValidated outside LabValidated: a checked example of 5 records (Peptide, FieldTrial, FieldPlot, Harvest, FieldProtocol)<br>Shown possible, outside both: a checked example of 1 record (Peptide)<br>Example, LabValidated and FieldValidated together: #0 Peptide (this): code="text 1", sequence="text 2", fieldTrials=[#2]; #1 LabExperiment (a LabExperiment of this): peptide=#0, protocol=#3; #2 FieldTrial (a FieldTrial of this): requestKey="text 3", approvedOn=2024-10-04T00:00, protocol=#6; #3 AssayProtocol (a LabExperiment of this.protocol): name="text 4", durationHours=0, replicates=0, hitThreshold=0; #4 FieldPlot (a FieldPlot of a FieldTrial of this): block=0,... |
+| LabValidated | FieldValidated | LabValidated and FieldValidated partly overlap. | Shown possible, LabValidated and FieldValidated together: a checked example of 7 records (Peptide, LabExperiment, FieldTrial, AssayProtocol, FieldPlot, Harvest, FieldProtocol)<br>Shown possible, LabValidated outside FieldValidated: a checked example of 3 records (Peptide, LabExperiment, AssayProtocol)<br>Shown possible, FieldValidated outside LabValidated: a checked example of 5 records (Peptide, FieldTrial, FieldPlot, Harvest, FieldProtocol)<br>Shown possible, outside both: a checked example of 1 record (Peptide)<br>Example, LabValidated and FieldValidated together: #0 Peptide (this): code="text 1", sequence="text 2", fieldTrials=[#2]; #1 LabExperiment (a LabExperiment of this): peptide=#0, pathogen=#7, protocol=#3; #2 FieldTrial (a FieldTrial of this): requestKey="text 5", approvedOn=2024-10-04T00:00, protocol=#6; #3 AssayProtocol (a LabExperiment of this.protocol): name="text 6", durationHours=0, replicates=0, hitThreshold=0; #4 FieldPlot (a FieldPlot of a FieldTrial of thi... |
 | GreenhouseValidated | Deprioritized | GreenhouseValidated and Deprioritized partly overlap. | Shown possible, GreenhouseValidated and Deprioritized together: a checked example of 13 records (Peptide, GreenhouseResult, GreenhouseTrial, GreenhouseTrial, GreenhouseTrial, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot)<br>Shown possible, GreenhouseValidated outside Deprioritized: a checked example of 3 records (Peptide, GreenhouseResult, GreenhouseTrial)<br>Shown possible, Deprioritized outside GreenhouseValidated: a checked example of 11 records (Peptide, GreenhouseTrial, GreenhouseTrial, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot)<br>Shown possible, outside both: a checked example of 1 record (Peptide)<br>Example, GreenhouseValidated and Deprioritized together: #0 Peptide (this): code="text 1", sequence="text 2", greenhouseTrials=[#3, #4]; #1 GreenhouseResult (a GreenhouseResult): efficacy=0, effective=true, recordedOn=2024-10-04T00:00, trial=#2; #2 GreenhouseTrial (a GreenhouseResult.trial): requestKey="text 3", approvedOn=2024-10-04T00:00, peptide=#0; #3 GreenhouseTrial (a GreenhouseTrial of this): requestKey="text 4", approvedOn=2024-10-04T00:00, protocol=#5, controlP... |
 | GreenhouseValidated | FieldValidated | GreenhouseValidated and FieldValidated partly overlap. | Shown possible, GreenhouseValidated and FieldValidated together: a checked example of 7 records (Peptide, GreenhouseResult, FieldTrial, GreenhouseTrial, FieldPlot, Harvest, FieldProtocol)<br>Shown possible, GreenhouseValidated outside FieldValidated: a checked example of 3 records (Peptide, GreenhouseResult, GreenhouseTrial)<br>Shown possible, FieldValidated outside GreenhouseValidated: a checked example of 5 records (Peptide, FieldTrial, FieldPlot, Harvest, FieldProtocol)<br>Shown possible, outside both: a checked example of 1 record (Peptide)<br>Example, GreenhouseValidated and FieldValidated together: #0 Peptide (this): code="text 1", sequence="text 2", fieldTrials=[#2]; #1 GreenhouseResult (a GreenhouseResult): efficacy=0, effective=true, recordedOn=2024-10-04T00:00, trial=#3; #2 FieldTrial (a FieldTrial of this): requestKey="text 3", approvedOn=2024-10-04T00:00, protocol=#6; #3 GreenhouseTrial (a GreenhouseResult.trial): requestKey="text 4", approvedOn=2024-10-04T00:00, peptide=#0; #4 FieldPlot (a FieldPlot o... |
 | Deprioritized | FieldValidated | Deprioritized and FieldValidated partly overlap. | Shown possible, Deprioritized and FieldValidated together: a checked example of 15 records (Peptide, FieldTrial, GreenhouseTrial, GreenhouseTrial, FieldPlot, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, Harvest, FieldProtocol, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot)<br>Shown possible, Deprioritized outside FieldValidated: a checked example of 11 records (Peptide, GreenhouseTrial, GreenhouseTrial, GreenhouseProtocol, GreenhouseProtocol, Treatment, Treatment, GreenhousePlot, GreenhousePlot, GreenhousePlot, GreenhousePlot)<br>Shown possible, FieldValidated outside Deprioritized: a checked example of 5 records (Peptide, FieldTrial, FieldPlot, Harvest, FieldProtocol)<br>Shown possible, outside both: a checked example of 1 record (Peptide)<br>Example, Deprioritized and FieldValidated together: #0 Peptide (this): code="text 1", sequence="text 2", fieldTrials=[#1], greenhouseTrials=[#2, #3]; #1 FieldTrial (a FieldTrial of this): requestKey="text 3", approvedOn=2024-10-04T00:00, protocol=#10; #2 GreenhouseTrial (a GreenhouseTrial of this): requestKey="text 4", approvedOn=2024-10-04T00:00, protocol=#5, controlPlots=[#11], treatedPlots=[#13]; #3 GreenhouseTrial (a second GreenhouseTrial of this): requestKey=... |
@@ -87,7 +87,7 @@ RequestGreenhouseTrial has 2 refinements. 1 pair splits the RequestGreenhouseTri
 
 | A | B | relationship | evidence |
 |---|---|---|---|
-| ApprovedGreenhouseRequest | RefusedGreenhouseRequest | ApprovedGreenhouseRequest and RefusedGreenhouseRequest split the records between them: every record is in exactly one of the two. | Proven impossible, ApprovedGreenhouseRequest and RefusedGreenhouseRequest together: a LabExperiment of this.peptide.pathogen != a LabExperiment of this.peptide.pathogen must hold (from part 2, through the definition of RefusedGreenhouseRequest), but a value is never different from itself.<br>Shown possible, ApprovedGreenhouseRequest outside RefusedGreenhouseRequest: a checked example of 5 records (RequestGreenhouseTrial, Peptide, LabExperiment, Pathogen, AssayProtocol)<br>Shown possible, RefusedGreenhouseRequest outside ApprovedGreenhouseRequest: a checked example of 2 records (RequestGreenhouseTrial, Peptide)<br>Proven impossible, outside both: a LabExperiment of this.peptide.pathogen != a LabExperiment of this.peptide.pathogen must hold (from part 1, through the negation of the definition of ApprovedGreenhouseRequest), but a value is never different from it...<br>Example, ApprovedGreenhouseRequest outside RefusedGreenhouseRequest: #0 RequestGreenhouseTrial (this): requestKey="text 1", peptide=#1, pathogen=#3; #1 Peptide (this.peptide): code="text 2", sequence="text 3"; #2 LabExperiment (a LabExperiment of this.peptide): peptide=#1, pathogen=#3, protocol=#4; #3 Pathogen (a LabExperiment of this.peptide.pathogen): name="text 4"; #4 AssayProtocol (a LabExperiment of this.peptide.protocol): name="text 5", durationHours=0, replicates=0, hitThres... |
+| ApprovedGreenhouseRequest | RefusedGreenhouseRequest | ApprovedGreenhouseRequest and RefusedGreenhouseRequest split the records between them: every record is in exactly one of the two. | Proven impossible, ApprovedGreenhouseRequest and RefusedGreenhouseRequest together: a LabExperiment of this.peptide.pathogen != a LabExperiment of this.peptide.pathogen must hold (from part 2, through the definition of RefusedGreenhouseRequest), but a value is never different from itself.<br>Shown possible, ApprovedGreenhouseRequest outside RefusedGreenhouseRequest: a checked example of 5 records (RequestGreenhouseTrial, Peptide, LabExperiment, Pathogen, AssayProtocol)<br>Shown possible, RefusedGreenhouseRequest outside ApprovedGreenhouseRequest: a checked example of 2 records (RequestGreenhouseTrial, Peptide)<br>Proven impossible, outside both: a LabExperiment of this.peptide.pathogen != a LabExperiment of this.peptide.pathogen must hold (from part 1, through the negation of the definition of ApprovedGreenhouseRequest), but a value is never different from it...<br>Example, ApprovedGreenhouseRequest outside RefusedGreenhouseRequest: #0 RequestGreenhouseTrial (this): requestKey="text 1", peptide=#1, pathogen=#3, greenhouse=#5, protocol=#6; #1 Peptide (this.peptide): code="text 4", sequence="text 5"; #2 LabExperiment (a LabExperiment of this.peptide): peptide=#1, pathogen=#3, protocol=#4; #3 Pathogen (a LabExperiment of this.peptide.pathogen): name="text 6", host=#7; #4 AssayProtocol (a LabExperiment of this.peptide.protocol): name="text 8", du... |
 
 ### Diagram
 
@@ -338,7 +338,7 @@ RequestFieldTrial has 2 refinements. 1 pair splits the RequestFieldTrial records
 
 | A | B | relationship | evidence |
 |---|---|---|---|
-| ApprovedFieldRequest | RefusedFieldRequest | ApprovedFieldRequest and RefusedFieldRequest split the records between them: every record is in exactly one of the two. | Proven impossible, ApprovedFieldRequest and RefusedFieldRequest together: a GreenhouseResult.trial.pathogen != a GreenhouseResult.trial.pathogen must hold (from part 2, through the definition of RefusedFieldRequest), but a value is never different from itself.<br>Shown possible, ApprovedFieldRequest outside RefusedFieldRequest: a checked example of 5 records (RequestFieldTrial, GreenhouseResult, GreenhouseTrial, Peptide, Pathogen)<br>Shown possible, RefusedFieldRequest outside ApprovedFieldRequest: a checked example of 1 record (RequestFieldTrial)<br>Proven impossible, outside both: a GreenhouseResult.trial.pathogen != a GreenhouseResult.trial.pathogen must hold (from part 1, through the negation of the definition of ApprovedFieldRequest), but a value is never different from itself.<br>Example, ApprovedFieldRequest outside RefusedFieldRequest: #0 RequestFieldTrial (this): requestKey="text 1", peptide=#3, pathogen=#4; #1 GreenhouseResult (a GreenhouseResult): efficacy=0, effective=true, recordedOn=2024-10-04T00:00, trial=#2; #2 GreenhouseTrial (a GreenhouseResult.trial): requestKey="text 2", approvedOn=2024-10-04T00:00, peptide=#3, pathogen=#4; #3 Peptide (a GreenhouseResult.trial.peptide): code="text 3", sequence="text 4"; #4 Pathogen (a GreenhouseResul... |
+| ApprovedFieldRequest | RefusedFieldRequest | ApprovedFieldRequest and RefusedFieldRequest split the records between them: every record is in exactly one of the two. | Proven impossible, ApprovedFieldRequest and RefusedFieldRequest together: a GreenhouseResult.trial.pathogen != a GreenhouseResult.trial.pathogen must hold (from part 2, through the definition of RefusedFieldRequest), but a value is never different from itself.<br>Shown possible, ApprovedFieldRequest outside RefusedFieldRequest: a checked example of 5 records (RequestFieldTrial, GreenhouseResult, GreenhouseTrial, Peptide, Pathogen)<br>Shown possible, RefusedFieldRequest outside ApprovedFieldRequest: a checked example of 1 record (RequestFieldTrial)<br>Proven impossible, outside both: a GreenhouseResult.trial.pathogen != a GreenhouseResult.trial.pathogen must hold (from part 1, through the negation of the definition of ApprovedFieldRequest), but a value is never different from itself.<br>Example, ApprovedFieldRequest outside RefusedFieldRequest: #0 RequestFieldTrial (this): requestKey="text 1", peptide=#3, pathogen=#4, crop=#5, site=#6, protocol=#7; #1 GreenhouseResult (a GreenhouseResult): efficacy=0, effective=true, recordedOn=2024-10-04T00:00, trial=#2; #2 GreenhouseTrial (a GreenhouseResult.trial): requestKey="text 6", approvedOn=2024-10-04T00:00, peptide=#3, pathogen=#4; #3 Peptide (a GreenhouseResult.trial.peptide): code="text 7", sequence="text 8";... |
 
 ### Diagram
 
@@ -491,6 +491,69 @@ graph TD
   RefusedCancel["RefusedCancel"]
   ApplicableCancel -. split .- RefusedCancel
 ```
+
+## Facts that the rules keep
+
+The map also asked its questions with the facts that the rules keep, which the checker proves by induction over the transactions (the same search that the refusal report makes). The search took 33 ms. A fact holds in every state that the acts and the rules can produce. Candidates that the search could not prove are left out (0 of them). The answers as written stay the primary answers.
+
+- bound `AssayReading.inhibitionPercent >= 0` (id 1000000).
+  - the act AssayReading: the prohibitions about AssayReading give inhibitionPercent >= 0
+  - no rule writes AssayReading.inhibitionPercent
+- bound `AssayReading.inhibitionPercent <= 100` (id 1000001).
+  - the act AssayReading: the prohibitions about AssayReading give inhibitionPercent <= 100
+  - no rule writes AssayReading.inhibitionPercent
+- bound `AssayReading.hoursElapsed >= 0` (id 1000002).
+  - the act AssayReading: the prohibitions about AssayReading give hoursElapsed >= 0
+  - no rule writes AssayReading.hoursElapsed
+- bound `PlotObservation.recordedSeverity >= 0` (id 1000003).
+  - the act PlotObservation: the prohibitions about PlotObservation give recordedSeverity >= 0
+  - no rule writes PlotObservation.recordedSeverity
+- bound `PlotObservation.recordedSeverity <= 100` (id 1000004).
+  - the act PlotObservation: the prohibitions about PlotObservation give recordedSeverity <= 100
+  - no rule writes PlotObservation.recordedSeverity
+- bound `PlotObservation.dayAfterTreatment >= 0` (id 1000005).
+  - the act PlotObservation: the prohibitions about PlotObservation give dayAfterTreatment >= 0
+  - no rule writes PlotObservation.dayAfterTreatment
+- bound `Scouting.severity >= 0` (id 1000006).
+  - the act Scouting: the prohibitions about Scouting give severity >= 0
+  - no rule writes Scouting.severity
+- bound `Scouting.severity <= 100` (id 1000007).
+  - the act Scouting: the prohibitions about Scouting give severity <= 100
+  - no rule writes Scouting.severity
+- bound `Scouting.incidencePercent >= 0` (id 1000008).
+  - the act Scouting: the prohibitions about Scouting give incidencePercent >= 0
+  - no rule writes Scouting.incidencePercent
+- bound `Scouting.incidencePercent <= 100` (id 1000009).
+  - the act Scouting: the prohibitions about Scouting give incidencePercent <= 100
+  - no rule writes Scouting.incidencePercent
+- bound `Harvest.yieldKgPerHa >= 0` (id 1000010).
+  - the act Harvest: the prohibitions about Harvest give yieldKgPerHa >= 0
+  - no rule writes Harvest.yieldKgPerHa
+- bound `PhytotoxicityReport.severity >= 1` (id 1000011).
+  - the act PhytotoxicityReport: the prohibitions about PhytotoxicityReport give severity >= 1
+  - no rule writes PhytotoxicityReport.severity
+- bound `PhytotoxicityReport.severity <= 5` (id 1000012).
+  - the act PhytotoxicityReport: the prohibitions about PhytotoxicityReport give severity <= 5
+  - no rule writes PhytotoxicityReport.severity
+- bound `CollectionTask.dayMark >= 0` (id 1000013).
+  - the act CollectionTask: the prohibitions about CollectionTask give dayMark >= 0
+  - no rule writes CollectionTask.dayMark
+- bound `ObservationCorrection.correctedSeverity >= 0` (id 1000014).
+  - rule ApplyCorrection creates ObservationCorrection with correctedSeverity = correctedSeverity, which never breaks the bound (using the prohibition 7: never (CorrectObservation where (correctedSeverity < 0) or (correctedSeverity > 100)))
+  - no rule writes ObservationCorrection.correctedSeverity
+- bound `ObservationCorrection.correctedSeverity <= 100` (id 1000015).
+  - rule ApplyCorrection creates ObservationCorrection with correctedSeverity = correctedSeverity, which never breaks the bound (using the prohibition 7: never (CorrectObservation where (correctedSeverity < 0) or (correctedSeverity > 100)))
+  - no rule writes ObservationCorrection.correctedSeverity
+- bound `ObservationCorrection.previousSeverity >= 0` (id 1000016).
+  - rule ApplyCorrection creates ObservationCorrection with previousSeverity = observation.diseaseSeverity, which never breaks the bound
+  - no rule writes ObservationCorrection.previousSeverity
+- bound `ObservationCorrection.previousSeverity <= 100` (id 1000017).
+  - rule ApplyCorrection creates ObservationCorrection with previousSeverity = observation.diseaseSeverity, which never breaks the bound
+  - no rule writes ObservationCorrection.previousSeverity
+
+## Relationships that the rules make stronger
+
+The facts change no relationship.
 
 ## Skipped refinements
 

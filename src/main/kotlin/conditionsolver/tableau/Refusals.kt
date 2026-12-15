@@ -190,6 +190,9 @@ data class SpecRefusals(
     val unexpected: List<RefusalFinding> get() = findings.filter { it.attention == Attention.DOOR_GAP || it.attention == Attention.MISSING_DOOR_CHECK }
 }
 
+/** The bounds and the facts that the rules keep in one spec (see [InductiveFacts] and [InvariantFacts]). */
+class ProvenFacts(val bounds: ProvenBounds, val invariants: ProvenInvariants)
+
 /** A form that the first version does not follow. The message becomes the reason of a "could not tell" finding. */
 private class Unsupported(why: String) : RuntimeException(why, null, false, false)
 
@@ -327,30 +330,12 @@ class Refusals(
         var proven = ProvenInvariants.NONE
         if (findFacts && !inProof) {
             val factStarted = System.nanoTime()
-            searchGates = false
-            failedGates.clear()
-            val before = gateFindings()
-            searchGates = true
-            searchFills = false
-            failedFills.clear()
-            val fillsBefore = try { fillFindings() } catch (e: RuntimeException) { emptyList() }
-            searchFills = true
-            val failed = failuresOf(findings)
-            val gates = failedGates.toList()
-            val fillGaps = failedFills.toList()
-            if (failed.isNotEmpty() || gates.isNotEmpty() || fillGaps.isNotEmpty() || before.any { it.answer != GateAnswer.SAFE } || fillsBefore.any { it.answer != FillAnswer.SAFE }) {
-                val search = InvariantFacts(conditions, bounds, factBudgetMillis)
-                proven = try {
-                    search.prove(search.candidates(failed, gates, fillGaps))
-                } catch (e: RuntimeException) {
-                    ProvenInvariants.NONE
-                }
-                if (proven.proven.isNotEmpty()) {
-                    facts = proven.proven
-                    settledTableau = null
-                    betweenTableau = null
-                    findings = deriveFromStarts(allFindings())
-                }
+            proven = searchForFacts(findings)
+            if (proven.proven.isNotEmpty()) {
+                facts = proven.proven
+                settledTableau = null
+                betweenTableau = null
+                findings = deriveFromStarts(allFindings())
             }
             // The derivation from the starts does not rest on a fact: a rule that reads a state between commits is safe when every start that drives the rule is safe.
             if (proven.proven.isEmpty()) findings = deriveFromStarts(findings)
@@ -371,6 +356,41 @@ class Refusals(
         val advisoryMillis = (second?.millis ?: 0L) + (unrefused?.millis ?: 0L)
         return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis + (System.nanoTime() - gateStarted) / 1_000_000 - gateMillis - fillMillis - advisoryMillis, guaranteed, duplicated, notes, bounds, confirmed.millis + gateMillis + fillMillis + advisoryMillis, witness, gated, proven, filled, allowances,
             second?.advisories.orEmpty(), unrefused?.advisories.orEmpty(), second?.dropped.orEmpty() + unrefused?.dropped.orEmpty())
+    }
+
+    /**
+     * The facts that several rules keep together. The answers [findings], which use no fact, say where a fact is wanted: when some answer is not safe, the proof of
+     * facts looks for facts about the books that would make the answer safe. Returns [ProvenInvariants.NONE] when no answer is unsafe.
+     */
+    private fun searchForFacts(findings: List<RefusalFinding>): ProvenInvariants {
+        searchGates = false
+        failedGates.clear()
+        val before = gateFindings()
+        searchGates = true
+        searchFills = false
+        failedFills.clear()
+        val fillsBefore = try { fillFindings() } catch (e: RuntimeException) { emptyList() }
+        searchFills = true
+        val failed = failuresOf(findings)
+        val gates = failedGates.toList()
+        val fillGaps = failedFills.toList()
+        if (failed.isEmpty() && gates.isEmpty() && fillGaps.isEmpty() && before.all { it.answer == GateAnswer.SAFE } && fillsBefore.all { it.answer == FillAnswer.SAFE }) return ProvenInvariants.NONE
+        val search = InvariantFacts(conditions, bounds, factBudgetMillis)
+        return try {
+            search.prove(search.candidates(failed, gates, fillGaps))
+        } catch (e: RuntimeException) {
+            ProvenInvariants.NONE
+        }
+    }
+
+    /**
+     * The bounds and the facts that the rules keep, for a caller that wants them without the findings of the report (the refinement map). The search is the one
+     * that [run] makes, so the map and the report show the same facts.
+     */
+    fun proveFacts(): ProvenFacts {
+        val started = System.nanoTime()
+        val found = if (findFacts && !inProof) searchForFacts(allFindings()) else ProvenInvariants.NONE
+        return ProvenFacts(bounds, ProvenInvariants(found.proven, found.unproven, (System.nanoTime() - started) / 1_000_000, found.stoppedBy))
     }
 
     private class Confirmed(val list: List<RefusalFinding>, val millis: Long)

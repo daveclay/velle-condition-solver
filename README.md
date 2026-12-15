@@ -779,6 +779,39 @@ maps every example, the program also writes `reports/map-index.md`, which lists 
 the time that each spec took. A comparison that involves a derived value or a sum is never exact, so a pair that depends on
 such a comparison usually stays not settled.
 
+### Facts that the rules keep
+
+By default, `RefinementMap.build` also asks what the rules guarantee. The checker proves two kinds of facts from the rules by induction over
+the transactions: bounds on stored numbers (`Order.amount >= 0`, from `InductiveFacts`) and prohibitions that several rules keep together
+(from `InvariantFacts`). `Refusals.proveFacts` runs the search that the refusal report makes, so the map and the refusal report show the same facts, and
+`RuleFacts` (in `map/RuleFacts.kt`) turns the result into a second tableau that uses every prohibition together with the facts. A candidate that the search
+could not prove never reaches the map. The facts need prohibitions, so the second tableau does not exist under `--prohibitions off`.
+
+For each pair, the map asks the four questions again with the facts, but only the questions that were not already proven impossible as written, because a fact can
+only remove possibilities. An answer counts only when the facts turn the question into a proof of impossibility. The answer as written stays the primary answer of the
+pair, and the answer given the rules is shown beside the primary answer. The same second look decides whether a refinement that can hold as written is empty
+given the rules. Pairs that involve such a refinement keep the answers as written, and the refinement is listed on its own.
+
+The clash of a proof does not always name the facts that the proof needed, so the map finds the needed facts again: starting from every fact, a fact is dropped
+when the question stays impossible without the fact. The facts that remain are the ones that the answer reports, and no fact of the set can be left out.
+
+Everything is typed data, and the report only renders the data:
+
+- `SpecMap.usedFacts` says whether the map asked with facts. `SpecMap.facts` lists the facts as `MapFact` values with an `id`, a `kind` (`BOUND` or `INVARIANT`),
+  the `text`, the `source` (the reasons of the induction: the rules that create or write the field, or the base and the step of the proof), and `everyCommit`.
+  `SpecMap.unprovenFacts` counts the candidates that were left out, `SpecMap.factsMillis` is the time of the search, and `SpecMap.strongerCount` counts the changed pairs.
+- `PairResult.givenRules` is null when the facts change no answer of the pair. Otherwise the value is a `RuleAnswers` with the four answers given the rules, the
+  relationship (`relationship`), the sentence (`description`), and the ids of the facts that the stronger answers need (`facts`). Each stronger `Answer` also carries
+  these ids in `Answer.facts`. `PairResult.relationshipGivenRules` is the relationship that holds given the rules, and `PairResult.stronger` says whether the relationship differs from the one as written.
+- `BaseMap.stronger` lists the changed pairs, `BaseMap.emptyGivenRules` lists the refinements that the rules leave empty (each with the needed fact ids in `EmptyRefinement.facts`),
+  and `BaseMap.hierarchyGivenRules` is the hierarchy that the relationships given the rules make.
+- To turn the facts off, for speed or for a test, call `RefinementMap.build(conditions, spec, tableau, useFacts = false)`. The map is then exactly the map without facts.
+
+In `reports/map-<spec>.md`, a changed pair carries a marker in the pairs table, the section "Facts that the rules keep" lists the facts with their sources, and the
+section "Relationships that the rules make stronger" lists each changed pair with both answers and the facts that made the difference. The hierarchy stays as written.
+The Mermaid diagram adds the "always a" and "same" edges that hold only given the rules as dashed arrows with a label. `reports/map-index.md` counts the facts and the changed pairs.
+The commands `--inventory`, `--compare-prohibitions`, and `--cross-check` call the map with `useFacts = false`, because they study the answers as written.
+
 ### What blocks the pairs that are not settled
 
 `./gradlew run --args="--inventory [spec]"` maps every example spec with every prohibition in use, asks the open questions of each

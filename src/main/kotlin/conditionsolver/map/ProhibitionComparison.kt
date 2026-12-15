@@ -46,7 +46,7 @@ object ProhibitionComparison {
 
     fun compare(conditions: Conditions, spec: String): ProhibitionComparisonResult {
         val runs = ProhibitionUse.entries.map { use ->
-            SettingRun(use, RefinementMap.build(conditions, spec, Tableau(conditions, prohibitionUse = use)))
+            SettingRun(use, RefinementMap.build(conditions, spec, Tableau(conditions, prohibitionUse = use), useFacts = false))
         }
         val written = conditions.prohibitions.mapIndexed { i, p -> "${i + 1}: ${p.written}" }
         return ProhibitionComparisonResult(spec, written, runs, changes(runs))
