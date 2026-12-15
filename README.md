@@ -782,10 +782,17 @@ such a comparison usually stays not settled.
 ### Facts that the rules keep
 
 By default, `RefinementMap.build` also asks what the rules guarantee. The checker proves two kinds of facts from the rules by induction over
-the transactions: bounds on stored numbers (`Order.amount >= 0`, from `InductiveFacts`) and prohibitions that several rules keep together
+the transactions: bounds on stored numbers (`Order.amount > 0`, from `InductiveFacts`) and prohibitions that several rules keep together
 (from `InvariantFacts`). `Refusals.proveFacts` runs the search that the refusal report makes, so the map and the refusal report show the same facts, and
 `RuleFacts` (in `map/RuleFacts.kt`) turns the result into a second tableau that uses every prohibition together with the facts. A candidate that the search
 could not prove never reaches the map. The facts need prohibitions, so the second tableau does not exist under `--prohibitions off`.
+
+A bound has one of four sides against a constant: at least (`>=`), at most (`<=`), above (`>`), or below (`<`). The two strict sides let a refusal such as `never (PlaceOrder where amount <= 0)`
+give `Order.amount > 0` when a rule copies the act field into the stored field. The proof of a strict bound is the proof of a non-strict bound with a strict comparison: every creation
+and every write is asked whether the written value can break the bound, and a write that keeps the bound is asked with the old value inside the bound. Candidates for the strict sides come from the
+constants of the conditions and of the act refusals, but not from the starting value of a field, because a field that starts at a constant cannot be strictly beyond the constant from the start.
+When a strict bound is proven, the weaker bound at the same constant is left out of the list, and a strict candidate that fails is not counted in the refusal report's "not proven" total.
+A strict bound that fails the proof leaves the non-strict bound as the answer, so a spec with `amount < 0` refused at the door still gives `amount >= 0`.
 
 For each pair, the map asks the four questions again with the facts, but only the questions that were not already proven impossible as written, because a fact can
 only remove possibilities. An answer counts only when the facts turn the question into a proof of impossibility. The answer as written stays the primary answer of the

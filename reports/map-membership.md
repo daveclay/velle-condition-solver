@@ -1,6 +1,6 @@
 # Refinement map: membership
 
-The map took 829 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 1272 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
 ## Member
 
@@ -193,7 +193,7 @@ graph TD
 
 ## Facts that the rules keep
 
-The map also asked its questions with the facts that the rules keep, which the checker proves by induction over the transactions (the same search that the refusal report makes). The search took 779 ms. A fact holds in every state that the acts and the rules can produce. Candidates that the search could not prove are left out (0 of them). The answers as written stay the primary answers.
+The map also asked its questions with the facts that the rules keep, which the checker proves by induction over the transactions (the same search that the refusal report makes). The search took 1168 ms. A fact holds in every state that the acts and the rules can produce. Candidates that the search could not prove are left out (0 of them). The answers as written stay the primary answers.
 
 - bound `Member.lowestBalance <= 0` (id 1000000).
   - rule AdmitMember creates Member with the starting value 0, which never breaks the bound
@@ -204,10 +204,10 @@ The map also asked its questions with the facts that the rules keep, which the c
 - bound `Member.engagementScore >= 0` (id 1000002).
   - rule AdmitMember creates Member with the starting value 0, which never breaks the bound
   - rule ScoreEngagement assigns this.engagementScore = count(visits), which keeps the bound when the old value meets the bound
-- bound `Visit.minutes >= 0` (id 1000003).
-  - the act Visit: the prohibitions about Visit give minutes >= 0
+- bound `Visit.minutes > 0` (id 1000003).
+  - the act Visit: the prohibitions about Visit give minutes > 0
   - no rule writes Visit.minutes
-- bound `Deposit.amount >= 0` (id 1000004).
+- bound `Deposit.amount > 0` (id 1000004).
   - rule RecordDeposit creates Deposit with amount = amount, which never breaks the bound (using the prohibition 3: never (MakeDeposit where amount <= 0))
   - no rule writes Deposit.amount
 - fact `never (Member where this is Delinquent and not (at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag)))` (id 2000000). This fact holds at the end of a transaction and may be broken between commits.

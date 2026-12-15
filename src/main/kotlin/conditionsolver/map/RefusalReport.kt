@@ -500,7 +500,7 @@ object RefusalReport {
         val failed = r.bounds.unproven.filter { it.fromStartingValue }
         if (failed.isNotEmpty()) {
             appendLine()
-            appendLine("Fields that start at a constant, where the bound at the constant was tried and not proven (${r.bounds.unproven.size} candidates in all were not proven):")
+            appendLine("Fields that start at a constant, where the bound at the constant was tried and not proven (${r.bounds.unproven.count { !it.bound.side.strict }} candidates in all were not proven):")
             appendLine()
             for (u in failed) appendLine("- ${u.bound.text}: ${u.reason}.")
         }

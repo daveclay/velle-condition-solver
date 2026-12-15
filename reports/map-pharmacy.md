@@ -1,8 +1,8 @@
 # Refinement map: pharmacy
 
-The map took 2443 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
+The map took 2844 ms, with prohibitions set to all. Every relationship below is proven by the tableau, or shown by one of the tableau's sketches. Anything else is reported as not settled.
 
-Closing: 320 questions tried to close collections, 262 ended in a checked example, 58 did not, 12 members were added, 6 stopped at a cap, 679 ms. Failures: 6 x a limit of the closing step was reached, 43 x the closed collections cannot meet the comparisons, 9 x the evaluator could not decide something about the example.
+Closing: 320 questions tried to close collections, 262 ended in a checked example, 58 did not, 12 members were added, 6 stopped at a cap, 717 ms. Failures: 6 x a limit of the closing step was reached, 43 x the closed collections cannot meet the comparisons, 9 x the evaluator could not decide something about the example.
 
 ## Staff
 
@@ -556,7 +556,7 @@ graph TD
 
 ## Facts that the rules keep
 
-The map also asked its questions with the facts that the rules keep, which the checker proves by induction over the transactions (the same search that the refusal report makes). The search took 877 ms. A fact holds in every state that the acts and the rules can produce. Candidates that the search could not prove are left out (0 of them). The answers as written stay the primary answers.
+The map also asked its questions with the facts that the rules keep, which the checker proves by induction over the transactions (the same search that the refusal report makes). The search took 1270 ms. A fact holds in every state that the acts and the rules can produce. Candidates that the search could not prove are left out (0 of them). The answers as written stay the primary answers.
 
 - bound `Drug.schedule >= 0` (id 1000000).
   - the act Drug: the prohibitions about Drug give schedule >= 0
@@ -570,19 +570,19 @@ The map also asked its questions with the facts that the rules keep, which the c
 - bound `Drug.reorderPoint >= 0` (id 1000003).
   - the act Drug: the prohibitions about Drug give reorderPoint >= 0
   - rule ApplyReorderPoint assigns drug.reorderPoint = reorderPoint, which keeps the bound when the old value meets the bound (using the prohibition 6: never (SetReorderPoint where reorderPoint < 0))
-- bound `StockLot.received >= 0` (id 1000004).
-  - the act StockLot: the prohibitions about StockLot give received >= 0
+- bound `StockLot.received > 0` (id 1000004).
+  - the act StockLot: the prohibitions about StockLot give received > 0
   - no rule writes StockLot.received
-- bound `Prescription.quantity >= 0` (id 1000005).
-  - the part Prescription of an act: the prohibitions about Prescription give quantity >= 0
+- bound `Prescription.quantity > 0` (id 1000005).
+  - the part Prescription of an act: the prohibitions about Prescription give quantity > 0
   - rule ApplyCorrection assigns prescription.quantity = quantity, which keeps the bound when the old value meets the bound (using the prohibition 18: never (CorrectEntry where quantity <= 0))
-- bound `Prescription.daysSupply >= 0` (id 1000006).
-  - the part Prescription of an act: the prohibitions about Prescription give daysSupply >= 0
+- bound `Prescription.daysSupply > 0` (id 1000006).
+  - the part Prescription of an act: the prohibitions about Prescription give daysSupply > 0
   - no rule writes Prescription.daysSupply
 - bound `Prescription.refillsAuthorized >= 0` (id 1000007).
   - the part Prescription of an act: the prohibitions about Prescription give refillsAuthorized >= 0
   - no rule writes Prescription.refillsAuthorized
-- bound `Fill.quantity >= 0` (id 1000008).
+- bound `Fill.quantity > 0` (id 1000008).
   - rule RecordFill creates Fill with quantity = quantity, which never breaks the bound (using the prohibition 22: never (FillPrescription where (quantity <= 0) or (quantity > prescription.quantity)))
   - no rule writes Fill.quantity
 - bound `CountConfirmation.counted >= 0` (id 1000009).

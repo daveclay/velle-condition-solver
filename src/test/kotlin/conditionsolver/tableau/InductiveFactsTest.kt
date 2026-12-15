@@ -205,7 +205,7 @@ class InductiveFactsTest {
             rule RecordDeposit when MakeDeposit { Deposit from { member: member, amount: amount } }
         """
         val refused = bounds(spec.format("never (MakeDeposit where amount <= 0)"))
-        val found = assertNotNull(refused.proven("Deposit.amount >= 0"), refused.toString())
+        val found = assertNotNull(refused.proven("Deposit.amount > 0"), refused.toString())
         assertTrue(found.creators.any { "RecordDeposit" in it }, found.creators.toString())
         // The reason names the refusal of the act, which the creating step used as a fact about the act record.
         assertTrue(found.creators.any { "never (MakeDeposit where amount <= 0)" in it }, found.creators.toString())
@@ -226,5 +226,51 @@ class InductiveFactsTest {
         """
         assertNotNull(bounds(spec.format("never (Praise where points < 0)")).proven("Vendor.score >= 0"))
         assertTrue(bounds(spec.format("")).proven("Vendor.score >= 0") == null)
+    }
+
+    @Test
+    fun `a copy from an act field that the door refuses at or below a constant gives a strict bound`() {
+        val found = bounds(
+            """
+            transient act Place { amount: decimal }
+            never (Place where amount <= 0)
+            shape Order { amount: decimal }
+            rule Accept when Place { Order from { amount: amount } }
+            """,
+        )
+        val strict = assertNotNull(found.proven("Order.amount > 0"), found.toString())
+        assertTrue(strict.creators.any { "Accept" in it }, strict.creators.toString())
+        // The weaker bound at the same constant follows from the strict one, so the list keeps only the strict bound.
+        assertTrue(found.proven("Order.amount >= 0") == null)
+    }
+
+    @Test
+    fun `a refusal that allows the constant gives the non-strict bound only`() {
+        val found = bounds(
+            """
+            transient act Place { amount: decimal }
+            never (Place where amount < 0)
+            shape Order { amount: decimal }
+            rule Accept when Place { Order from { amount: amount } }
+            """,
+        )
+        assertNotNull(found.proven("Order.amount >= 0"), found.toString())
+        assertTrue(found.proven("Order.amount > 0") == null)
+        assertTrue(found.unproven.any { it.bound.text == "Order.amount > 0" })
+    }
+
+    @Test
+    fun `a write that can reach the constant breaks the strict bound but keeps the non-strict one`() {
+        val found = bounds(
+            """
+            transient act Place { amount: decimal }
+            never (Place where amount <= 0)
+            shape Order { amount: decimal }
+            rule Accept when Place { Order from { amount: amount } }
+            act Trim { order: one Order }
+            rule Halve when Trim { order.amount = order.amount - order.amount }
+            """,
+        )
+        assertTrue(found.proven("Order.amount > 0") == null, found.toString())
     }
 }

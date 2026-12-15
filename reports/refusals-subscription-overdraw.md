@@ -117,8 +117,8 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: the act Account: the prohibitions about Account give creditLimit >= 0.
   - Writer: no rule writes Account.creditLimit.
 
-- **Subscription.price >= 0**
-  - Creator: the act Subscription: the prohibitions about Subscription give price >= 0.
+- **Subscription.price > 0**
+  - Creator: the act Subscription: the prohibitions about Subscription give price > 0.
   - Writer: no rule writes Subscription.price.
 
 Fields that start at a constant, where the bound at the constant was tried and not proven (4 candidates in all were not proven):

@@ -22,7 +22,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 0 |
 
-The tableau took 4 ms. The witness searches added 12 ms (at most 12 steps and 10 seconds for each search).
+The tableau took 5 ms. The witness searches added 1 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -64,7 +64,7 @@ A rule that names a schedule is fired by a tick with nobody waiting for the answ
 
   Confirmed by the concrete run: the transaction settles with the constraint broken.
 
-  Witness: a sequence of 3 transactions from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (12 ms):
+  Witness: a sequence of 3 transactions from empty books, each run by the concrete run, reaches a state from which this firing ends forbidden (1 ms):
 
   ```
   1. act Account #0 {owner="text 1", balance=0, creditLimit=0, autoTopUp=true, topUpAmount=0} (no rule fires)
@@ -122,8 +122,8 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: the act Account: the prohibitions about Account give topUpAmount >= 0.
   - Writer: no rule writes Account.topUpAmount.
 
-- **Subscription.price >= 0**
-  - Creator: the act Subscription: the prohibitions about Subscription give price >= 0.
+- **Subscription.price > 0**
+  - Creator: the act Subscription: the prohibitions about Subscription give price > 0.
   - Writer: no rule writes Subscription.price.
 
 Fields that start at a constant, where the bound at the constant was tried and not proven (5 candidates in all were not proven):

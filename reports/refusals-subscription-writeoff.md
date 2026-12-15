@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 0 |
 
-The tableau took 6 ms. The witness searches added 0 ms (at most 12 steps and 10 seconds for each search).
+The tableau took 4 ms. The witness searches added 0 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -82,8 +82,8 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: the act Account: the prohibitions about Account give creditLimit >= 0.
   - Writer: no rule writes Account.creditLimit.
 
-- **Subscription.price >= 0**
-  - Creator: the act Subscription: the prohibitions about Subscription give price >= 0.
+- **Subscription.price > 0**
+  - Creator: the act Subscription: the prohibitions about Subscription give price > 0.
   - Writer: no rule writes Subscription.price.
 
 Fields that start at a constant, where the bound at the constant was tried and not proven (4 candidates in all were not proven):

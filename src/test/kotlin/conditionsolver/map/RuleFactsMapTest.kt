@@ -123,4 +123,20 @@ class RuleFactsMapTest {
         assertTrue("Free -. \"same, given the rules\" .-> Zero" in diagram, diagram)
         assertTrue("given the rules" !in MapReport.mermaid(build(spec, useFacts = false).bases.single { it.base == "Order" }))
     }
+
+    @Test
+    fun `a strict bound separates refinements that a non-strict bound leaves overlapping`() {
+        val spec = """
+            transient act PlaceOrder { amount: decimal }
+            never (PlaceOrder where amount <= 0)
+            shape Order { amount: decimal }
+            rule AcceptOrder when PlaceOrder { Order from { amount: amount } }
+            shape Free = Order where amount <= 0
+            shape Cheap = Order where amount < 5
+        """.trimIndent()
+        val map = build(spec)
+        assertTrue(map.facts.any { it.text == "Order.amount > 0" }, map.facts.toString())
+        val order = map.bases.single()
+        assertEquals(listOf("Free"), order.emptyGivenRules.map { it.name })
+    }
 }

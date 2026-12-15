@@ -27,10 +27,15 @@ import velle.RefName
 import velle.StoredProp
 import velle.VType
 
-/** Which side of a constant a bound keeps a field on. */
-enum class BoundSide(val symbol: String, val op: CompareOp) {
-    AT_LEAST(">=", CompareOp.GE),
-    AT_MOST("<=", CompareOp.LE),
+/**
+ * Which side of a constant a bound keeps a field on. [ABOVE] and [BELOW] are the strict sides: the field never equals the constant. [fromBelow] is true for the sides
+ * that keep the field from falling to or under the constant, and [strict] is true for the sides that leave the constant out.
+ */
+enum class BoundSide(val symbol: String, val op: CompareOp, val fromBelow: Boolean, val strict: Boolean) {
+    AT_LEAST(">=", CompareOp.GE, true, false),
+    AT_MOST("<=", CompareOp.LE, false, false),
+    ABOVE(">", CompareOp.GT, true, true),
+    BELOW("<", CompareOp.LT, false, true),
 }
 
 /**
@@ -197,10 +202,16 @@ class InductiveFacts(
 
     /** Whether every value that meets [strong] also meets [weak]. */
     private fun implies(strong: Bound, weak: Bound): Boolean {
-        if (strong.shape != weak.shape || strong.field != weak.field || strong.side != weak.side) return false
-        val a = number(strong.constant)
-        val b = number(weak.constant)
-        return if (strong.side == BoundSide.AT_LEAST) a >= b else a <= b
+        if (strong.shape != weak.shape || strong.field != weak.field || strong.side.fromBelow != weak.side.fromBelow) return false
+        val c = number(strong.constant).compareTo(number(weak.constant))
+        // For a lower bound, "> a" needs a >= b to give "> b" or ">= b", and ">= a" needs a > b to give "> b" (a >= b gives ">= b").
+        // An upper bound is the same with the order reversed.
+        val order = if (strong.side.fromBelow) c else -c
+        return when {
+            order > 0 -> true
+            order < 0 -> false
+            else -> !weak.side.strict || strong.side.strict
+        }
     }
 
     private fun number(l: Literal): BigDecimal = BigDecimal(l.text)
@@ -224,7 +235,9 @@ class InductiveFacts(
             if (constant.kind != "integer" && constant.kind != "decimal") return
             val type = fieldType(shape, field) ?: return
             if (storedField(shape, field) == null) return
+            // A bound at the starting value of a field is tried on the non-strict sides only: a strict bound at the constant cannot be proven from the start of the field.
             for (side in BoundSide.entries) {
+                if (start && side.strict) continue
                 val key = Triple(shape, field, side to number(constant).stripTrailingZeros())
                 val old = found[key]
                 if (old == null || (start && !old.fromStartingValue)) found[key] = Candidate(Bound(shape, field, side, constant, type), start || old?.fromStartingValue == true)

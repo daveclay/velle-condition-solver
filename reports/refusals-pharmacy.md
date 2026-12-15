@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 2 |
 
-The tableau took 1623 ms. The witness searches added 12024 ms (at most 12 steps and 10 seconds for each search).
+The tableau took 1956 ms. The witness searches added 12036 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -111,23 +111,23 @@ Each bound below holds for every record of the shape in every state that the act
   - Creator: the act Drug: the prohibitions about Drug give reorderPoint >= 0.
   - Writer: rule ApplyReorderPoint assigns drug.reorderPoint = reorderPoint, which keeps the bound when the old value meets the bound (using the prohibition 6: never (SetReorderPoint where reorderPoint < 0)).
 
-- **StockLot.received >= 0**
-  - Creator: the act StockLot: the prohibitions about StockLot give received >= 0.
+- **StockLot.received > 0**
+  - Creator: the act StockLot: the prohibitions about StockLot give received > 0.
   - Writer: no rule writes StockLot.received.
 
-- **Prescription.quantity >= 0**
-  - Creator: the part Prescription of an act: the prohibitions about Prescription give quantity >= 0.
+- **Prescription.quantity > 0**
+  - Creator: the part Prescription of an act: the prohibitions about Prescription give quantity > 0.
   - Writer: rule ApplyCorrection assigns prescription.quantity = quantity, which keeps the bound when the old value meets the bound (using the prohibition 18: never (CorrectEntry where quantity <= 0)).
 
-- **Prescription.daysSupply >= 0**
-  - Creator: the part Prescription of an act: the prohibitions about Prescription give daysSupply >= 0.
+- **Prescription.daysSupply > 0**
+  - Creator: the part Prescription of an act: the prohibitions about Prescription give daysSupply > 0.
   - Writer: no rule writes Prescription.daysSupply.
 
 - **Prescription.refillsAuthorized >= 0**
   - Creator: the part Prescription of an act: the prohibitions about Prescription give refillsAuthorized >= 0.
   - Writer: no rule writes Prescription.refillsAuthorized.
 
-- **Fill.quantity >= 0**
+- **Fill.quantity > 0**
   - Creator: rule RecordFill creates Fill with quantity = quantity, which never breaks the bound (using the prohibition 22: never (FillPrescription where (quantity <= 0) or (quantity > prescription.quantity))).
   - Writer: no rule writes Fill.quantity.
 
