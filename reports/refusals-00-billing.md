@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 0 |
 
-The tableau took 11 ms. The witness searches added 0 ms (at most 12 steps and 10 seconds for each search).
+The tableau took 9 ms. The witness searches added 77 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -110,6 +110,23 @@ None.
 None.
 
 ## Advisory: what a constraint allows
+
+None.
+
+## Advisory: a rule that can create a second record for the same member
+
+A rule that reacts to a record entering a shape, and creates a record that links back to the member with `this`, runs again when the member leaves the shape and enters the shape again. Each advisory below rests on a witness: a sequence of transactions from empty books, run by the independent evaluator, in which the rule fires for a member that already has such a record and creates another. The advisory is not an error. Some specs want one record for each time that the member enters the shape.
+
+- **Advisory: SendReceipt can create a second Receipt for the same Invoice. An Invoice can leave PaidInvoice and enter PaidInvoice again, and the trigger does not check for an existing Receipt.**
+  - 1. act SignUp #0 {name="paid", email="paid"} (AdmitCustomer for #0)
+  - 2. act BillCustomer #2 {due=2024-08-25, customer=#1} (OpenInvoice for #2)
+  - 3. act LineItem #4 {description="text 2", price=1, quantity=1, invoice=#3} (no rule fires)
+  - 4. act SubmitPayment #5 {amount=1, invoice=#3} (RecordPayment for #5, TrackLargestPayment for #6, SendReceipt for #3)
+  - 5. act LineItem #8 {description="text 2", price=1, quantity=1, invoice=#3} (no rule fires)
+  - 6. act SubmitPayment #9 {amount=1, invoice=#3}
+  If one Receipt per Invoice is intended, add `not exists Receipt for this` to the trigger, or state a constraint.
+
+## Advisory: a refusal on one act that another path to the same state lacks
 
 None.
 

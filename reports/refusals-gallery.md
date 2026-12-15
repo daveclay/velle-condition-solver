@@ -92,6 +92,14 @@ None.
 
 None.
 
+## Advisory: a rule that can create a second record for the same member
+
+None.
+
+## Advisory: a refusal on one act that another path to the same state lacks
+
+None.
+
 ## Advisories that the tableau could not decide
 
 None.

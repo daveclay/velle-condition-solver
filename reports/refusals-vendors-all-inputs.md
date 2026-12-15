@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 0 |
 
-The tableau took 7 ms. The witness searches added 0 ms (at most 12 steps and 10 seconds for each search).
+The tableau took 32 ms. The witness searches added 91 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -88,6 +88,20 @@ None.
 ## Advisory: what a constraint allows
 
 None.
+
+## Advisory: a rule that can create a second record for the same member
+
+None.
+
+## Advisory: a refusal on one act that another path to the same state lacks
+
+A refusal on an act keeps a state out of the books only for the changes that the act makes. When a rule of the act copies a field of the act into a record, and another act can lead to a record in the same state, the refusal does not cover that other path. Each advisory below rests on a witness: a sequence of transactions from empty books, run by the independent evaluator, that ends with a record in the state that the refusal turns away, in a transaction that the refused act did not start. The advisory is not an error. The other path may be meant.
+
+- **Advisory: ChangePrice refuses `price < product.cost`, but ListProduct can lead to a Product for which `price < cost` holds (through RecordProduct).**
+  - 1. seed Staff #0 {name="staff", email="staff", identityId="staff", role="admin"} (the seed breaks no constraint)
+  - 2. seed Vendor #1 {name="admin"} (the seed breaks no constraint)
+  - 3. act ListProduct #2 {name="staff", price=0, cost=1, actor=#0, vendor=#1}
+  If no Product should meet `price < cost`, state `never (Product where price < cost)`.
 
 ## Advisories that the tableau could not decide
 

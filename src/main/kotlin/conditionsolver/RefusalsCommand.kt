@@ -36,7 +36,7 @@ fun findRefusals(specPath: String?, allInputs: Boolean = false, witness: Witness
             // The condition layer reads `is held` here, because a deletion is refused while a required reference holds the record.
             // Without `--all-inputs` the report lists only the inputs that the door could catch, so only those get a search for the report.
             Refusals(Conditions(loadModel(spec), readHeld = true), witness) { f -> allInputs || f.attention == Attention.DOOR_GAP || f.attention == Attention.MISSING_DOOR_CHECK }
-                .run(spec.nameWithoutExtension)
+                .also { it.advisories = true }.run(spec.nameWithoutExtension)
         } catch (e: Exception) {
             notLoaded += "${spec.path}: ${e.message?.lineSequence()?.firstOrNull()}"
             continue
@@ -44,6 +44,7 @@ fun findRefusals(specPath: String?, allInputs: Boolean = false, witness: Witness
         results += result
         File("$REPORTS/refusals-${result.spec}$suffix.md").writeText(RefusalReport.markdown(result, allInputs) + "\n")
         println(RefusalReport.summaryLine(result))
+        result.droppedCandidates.forEach { println("  dropped advisory candidate (no witness): $it") }
     }
     if (specPath == null) {
         File("$REPORTS/refusals-index$suffix.md").writeText(RefusalReport.index(results, notLoaded, suffix) + "\n")

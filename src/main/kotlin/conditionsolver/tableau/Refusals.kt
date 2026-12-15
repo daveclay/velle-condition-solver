@@ -174,6 +174,12 @@ data class SpecRefusals(
     val fills: List<RequiredFieldFinding> = emptyList(),
     /** The advisories about what the prohibitions allow: a constraint that allows at most one record of a shape, or forbids every record. */
     val allowances: List<ConstraintAllowance> = emptyList(),
+    /** The advisories about a rule that can create a second record for the same member. Empty when no witness search ran. */
+    val secondRecords: List<SecondRecordAdvisory> = emptyList(),
+    /** The advisories about a refusal on one act that another path to the same state lacks. Empty when no witness search ran. */
+    val unrefusedPaths: List<UnrefusedPath> = emptyList(),
+    /** The candidates of the two advisories above that the witness search could not confirm. The report says nothing about them, and the command prints them to the log. */
+    val droppedCandidates: List<String> = emptyList(),
 ) {
     fun count(answer: FillAnswer) = fills.count { it.answer == answer }
     fun count(answer: GateAnswer) = gates.count { it.answer == answer }
@@ -268,6 +274,12 @@ class Refusals(
     private companion object {
         /** The numbers of the candidates under test start here, apart from the numbers of the prohibitions. */
         const val PROOF_NUMBER_BASE = 3_000_000
+
+        /** The most states that one witness search for an advisory keeps (see SecondRecords.kt and UnrefusedPaths.kt). */
+        const val ADVISORY_STATES = 4_000
+
+        /** The most time that one witness search for an advisory takes, in milliseconds. */
+        const val ADVISORY_MILLIS = 6_000L
     }
 
     /** While the facts are proved, the candidates that are under test, in the place of the constraints of the spec. Null otherwise. See [configureProof]. */
@@ -293,6 +305,9 @@ class Refusals(
 
     /** The limits of the search for facts (see [InvariantFacts]). A checker that must not search for facts sets [findFacts] to false. */
     var findFacts: Boolean = true
+
+    /** Whether the run also looks for the two advisories that rest on a witness (see SecondRecords.kt and UnrefusedPaths.kt). Off by default, because the searches are costly; the command turns the option on. */
+    var advisories: Boolean = false
     var factBudgetMillis: Long = 20_000
 
     private fun allFindings(): List<RefusalFinding> = conditions.rules.flatMap { ruleFindings(it.name) }
@@ -348,7 +363,14 @@ class Refusals(
         val gateMillis = gated.sumOf { it.search?.millis ?: 0L }
         val filled = fillFindings()
         val fillMillis = filled.sumOf { it.search?.millis ?: 0L }
-        return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis + (System.nanoTime() - gateStarted) / 1_000_000 - gateMillis - fillMillis, guaranteed, duplicated, notes, bounds, confirmed.millis + gateMillis + fillMillis, witness, gated, proven, filled, allowances)
+        // The two advisories that rest on a witness (see SecondRecords.kt and UnrefusedPaths.kt) run only when the witness search is on.
+        // The searches of the advisories may find no witness, and a search that finds none runs to its limit, so these searches keep fewer states than the searches of the findings.
+        val advisorySearch by lazy { WitnessSearch(conditions, witness!!.copy(maxStates = minOf(witness.maxStates, ADVISORY_STATES), millis = minOf(witness.millis, ADVISORY_MILLIS))) }
+        val second = if (witness == null || inProof || !advisories) null else try { SecondRecords(conditions, advisorySearch).find() } catch (e: RuntimeException) { null }
+        val unrefused = if (witness == null || inProof || !advisories) null else try { UnrefusedPaths(conditions, advisorySearch).find() } catch (e: RuntimeException) { null }
+        val advisoryMillis = (second?.millis ?: 0L) + (unrefused?.millis ?: 0L)
+        return SpecRefusals(spec, confirmed.list, unreadable, tableauMillis + (System.nanoTime() - gateStarted) / 1_000_000 - gateMillis - fillMillis - advisoryMillis, guaranteed, duplicated, notes, bounds, confirmed.millis + gateMillis + fillMillis + advisoryMillis, witness, gated, proven, filled, allowances,
+            second?.advisories.orEmpty(), unrefused?.advisories.orEmpty(), second?.dropped.orEmpty() + unrefused?.dropped.orEmpty())
     }
 
     private class Confirmed(val list: List<RefusalFinding>, val millis: Long)

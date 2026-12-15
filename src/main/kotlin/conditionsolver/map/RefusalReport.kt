@@ -23,6 +23,7 @@ object RefusalReport {
             "${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} other inputs refused at transaction end, ${r.count(RefusalKind.COULD_NOT_TELL)} could not tell, " +
             "${r.count(RefusalKind.NEVER_FIRES)} never fire, ${r.count(RefusalKind.SAFE)} safe, " +
             "${r.guaranteed.size} guaranteed constraints, ${r.duplicated.size} duplicated refusals, ${r.allowances.size} constraint allowances, " +
+            "${r.secondRecords.size} second-record advisories, ${r.unrefusedPaths.size} unrefused-path advisories, " +
             "${r.count(GateAnswer.ERROR)} gate errors, ${r.count(GateAnswer.COULD_NOT_TELL)} gate could not tell, ${r.count(GateAnswer.SAFE)} gate safe, " +
             "${r.count(FillAnswer.ERROR) + r.count(FillAnswer.SCHEDULED_ERROR)} required-field errors, ${r.count(FillAnswer.REFUSED_AT_END)} required-field refused, ${r.count(FillAnswer.COULD_NOT_TELL)} required-field could not tell, ${r.count(FillAnswer.SAFE)} required-field safe, " +
             "${r.facts.proven.size} facts proven of ${r.facts.tried} tried (${r.facts.millis} ms), ${r.millis} ms" +
@@ -582,6 +583,38 @@ object RefusalReport {
             }
         }
         appendLine()
+        appendLine("## Advisory: a rule that can create a second record for the same member")
+        appendLine()
+        if (r.secondRecords.isEmpty()) appendLine("None.") else {
+            appendLine(
+                "A rule that reacts to a record entering a shape, and creates a record that links back to the member with `this`, runs again when the member leaves the shape and enters the shape again. " +
+                    "Each advisory below rests on a witness: a sequence of transactions from empty books, run by the independent evaluator, in which the rule fires for a member that already has such a record and creates another. " +
+                    "The advisory is not an error. Some specs want one record for each time that the member enters the shape.",
+            )
+            for (a in r.secondRecords) {
+                appendLine()
+                appendLine("- **Advisory: ${a.sentence}**")
+                a.witness.proofLines().forEach { appendLine("  - $it") }
+                appendLine("  ${a.suggestion}")
+            }
+        }
+        appendLine()
+        appendLine("## Advisory: a refusal on one act that another path to the same state lacks")
+        appendLine()
+        if (r.unrefusedPaths.isEmpty()) appendLine("None.") else {
+            appendLine(
+                "A refusal on an act keeps a state out of the books only for the changes that the act makes. When a rule of the act copies a field of the act into a record, and another act can lead to a record in the same state, " +
+                    "the refusal does not cover that other path. Each advisory below rests on a witness: a sequence of transactions from empty books, run by the independent evaluator, " +
+                    "that ends with a record in the state that the refusal turns away, in a transaction that the refused act did not start. The advisory is not an error. The other path may be meant.",
+            )
+            for (a in r.unrefusedPaths) {
+                appendLine()
+                appendLine("- **Advisory: ${a.sentence}**")
+                a.witness.proofLines().forEach { appendLine("  - $it") }
+                appendLine("  ${a.suggestion}")
+            }
+        }
+        appendLine()
         appendLine("## Advisories that the tableau could not decide")
         appendLine()
         if (r.notes.isEmpty()) appendLine("None.") else {
@@ -613,19 +646,20 @@ object RefusalReport {
                 "The column after those counts the other inputs that are refused at the end, which depend on the books and are listed only with `--all-inputs`. " +
                 "\"Could not tell\" means that the written state has a form that the tableau does not follow yet, or that the tableau stopped. " +
                 "\"Never fires\" counts the rules whose trigger can never hold. " +
-                "The next three columns count advisories, which are not errors: a constraint that the rules already guarantee, a refusal at the door that duplicates a constraint, and a constraint that allows at most one record of a shape (or forbids every record) without saying so in plain words. " +
+                "The next five columns count advisories, which are not errors: a constraint that the rules already guarantee, a refusal at the door that duplicates a constraint, a constraint that allows at most one record of a shape (or forbids every record) without saying so in plain words, " +
+                "a rule that can create a second record for the same member, and a refusal on one act that another path to the same state lacks (the last two rest on a witness and are quiet with `--no-witness`). " +
                 "The two columns after those count the writes that an `undeletable` or `frozen` refinement forbids: an error when the witness search found a sequence of transactions from empty books in which the rule fires on a member, and could not tell when the tableau suspects such a firing and no witness was found. " +
                 "The last two columns give the time of the tableau and the time that the witness searches added. An error or a scheduled error is counted only when a witness search found a sequence of transactions from empty books that reaches the firing, " +
                 "and every other such finding is counted under \"could not tell\".",
         )
         appendLine()
-        appendLine("| spec | errors | scheduled errors | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | constraint allowances | gate errors | gate could not tell | required-field errors | required-field refused | required-field could not tell | ms | witness ms |")
+        appendLine("| spec | errors | scheduled errors | door refusal with a gap | value check the door could make | other inputs refused at transaction end | could not tell | never fires | safe | guaranteed constraints | duplicated refusals | constraint allowances | second-record advisories | unrefused-path advisories | gate errors | gate could not tell | required-field errors | required-field refused | required-field could not tell | ms | witness ms |")
         appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for (r in results) {
-            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.SCHEDULED_ERROR)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.allowances.size} | ${r.count(GateAnswer.ERROR)} | ${r.count(GateAnswer.COULD_NOT_TELL)} | ${r.count(FillAnswer.ERROR) + r.count(FillAnswer.SCHEDULED_ERROR)} | ${r.count(FillAnswer.REFUSED_AT_END)} | ${r.count(FillAnswer.COULD_NOT_TELL)} | ${r.millis} | ${r.witnessMillis} |")
+            appendLine("| [${r.spec}](refusals-${r.spec}$suffix.md) | ${r.count(RefusalKind.ERROR)} | ${r.count(RefusalKind.SCHEDULED_ERROR)} | ${r.count(Attention.DOOR_GAP)} | ${r.count(Attention.MISSING_DOOR_CHECK)} | ${r.count(RefusalKind.REFUSED_AT_END) - r.unexpected.size} | ${r.count(RefusalKind.COULD_NOT_TELL)} | ${r.count(RefusalKind.NEVER_FIRES)} | ${r.count(RefusalKind.SAFE)} | ${r.guaranteed.size} | ${r.duplicated.size} | ${r.allowances.size} | ${r.secondRecords.size} | ${r.unrefusedPaths.size} | ${r.count(GateAnswer.ERROR)} | ${r.count(GateAnswer.COULD_NOT_TELL)} | ${r.count(FillAnswer.ERROR) + r.count(FillAnswer.SCHEDULED_ERROR)} | ${r.count(FillAnswer.REFUSED_AT_END)} | ${r.count(FillAnswer.COULD_NOT_TELL)} | ${r.millis} | ${r.witnessMillis} |")
         }
         fun total(k: RefusalKind) = results.sumOf { it.count(k) }
-        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.SCHEDULED_ERROR)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.allowances.size }} | ${results.sumOf { r -> r.count(GateAnswer.ERROR) }} | ${results.sumOf { r -> r.count(GateAnswer.COULD_NOT_TELL) }} | ${results.sumOf { r -> r.count(FillAnswer.ERROR) + r.count(FillAnswer.SCHEDULED_ERROR) }} | ${results.sumOf { r -> r.count(FillAnswer.REFUSED_AT_END) }} | ${results.sumOf { r -> r.count(FillAnswer.COULD_NOT_TELL) }} | ${results.sumOf { it.millis }} | ${results.sumOf { it.witnessMillis }} |")
+        appendLine("| total | ${total(RefusalKind.ERROR)} | ${total(RefusalKind.SCHEDULED_ERROR)} | ${results.sumOf { it.count(Attention.DOOR_GAP) }} | ${results.sumOf { it.count(Attention.MISSING_DOOR_CHECK) }} | ${total(RefusalKind.REFUSED_AT_END) - results.sumOf { it.unexpected.size }} | ${total(RefusalKind.COULD_NOT_TELL)} | ${total(RefusalKind.NEVER_FIRES)} | ${total(RefusalKind.SAFE)} | ${results.sumOf { it.guaranteed.size }} | ${results.sumOf { it.duplicated.size }} | ${results.sumOf { it.allowances.size }} | ${results.sumOf { it.secondRecords.size }} | ${results.sumOf { it.unrefusedPaths.size }} | ${results.sumOf { r -> r.count(GateAnswer.ERROR) }} | ${results.sumOf { r -> r.count(GateAnswer.COULD_NOT_TELL) }} | ${results.sumOf { r -> r.count(FillAnswer.ERROR) + r.count(FillAnswer.SCHEDULED_ERROR) }} | ${results.sumOf { r -> r.count(FillAnswer.REFUSED_AT_END) }} | ${results.sumOf { r -> r.count(FillAnswer.COULD_NOT_TELL) }} | ${results.sumOf { it.millis }} | ${results.sumOf { it.witnessMillis }} |")
         val errors = results.flatMap { r -> r.findings.filter { it.kind == RefusalKind.ERROR }.map { r.spec to it } }
         appendLine()
         appendLine("## Every error (every firing is refused)")
@@ -679,7 +713,9 @@ object RefusalReport {
         val advisories = results.flatMap { r ->
             r.guaranteed.map { "- ${r.spec}: the rules already guarantee ${it.constraint}." } +
                 r.duplicated.map { "- ${r.spec}: the refusal ${it.refusal} duplicates the constraint ${it.constraint}, through the rule ${it.rule}." } +
-                r.allowances.map { "- ${r.spec}: ${it.sentence}" }
+                r.allowances.map { "- ${r.spec}: ${it.sentence}" } +
+                r.secondRecords.map { "- ${r.spec}: ${it.sentence}" } +
+                r.unrefusedPaths.map { "- ${r.spec}: ${it.sentence}" }
         }
         if (advisories.isEmpty()) appendLine("None.") else advisories.forEach { appendLine(it) }
         if (notLoaded.isNotEmpty()) {

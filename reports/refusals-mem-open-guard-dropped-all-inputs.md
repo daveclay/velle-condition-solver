@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 1 |
 
-The tableau took 1323 ms. The witness searches added 0 ms (at most 12 steps and 10 seconds for each search).
+The tableau took 1564 ms. The witness searches added 9773 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -120,7 +120,7 @@ Fields that start at a constant, where the bound at the constant was tried and n
 
 ## Facts proven from the rules
 
-A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 2 candidates (640 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
+A fact is a prohibition that no constraint of the spec states and that the rules keep together, such as "a delinquent member holds an open flag". The checker looked for such facts because some answers above could not be made safe, and it tried 2 candidates (731 ms). A candidate is proven by induction over transactions: empty books meet the candidate, and, when the settled books at the start of a transaction meet every real prohibition and every candidate that is left, every way that a transaction can start (an act that arrives, a tick, an `after commit` firing), with the whole tree of consequences that the start sets off, ends outside the forbidden configuration of the candidate. A transaction that ends by breaking a candidate is not rolled back, so the proof may not assume the candidates at the end. The candidates are proven together: a round drops every candidate with a start that can end forbidden, or that the tableau could not decide, and the rounds repeat until none is dropped. The answers above use each proven fact as a fact about the settled books, in the same way as a prohibition. A fact that is marked "every commit" is also kept by the single commit of every rule, so the questions about a rule that reads a state between commits use that fact too. The map and the advisories never use a fact.
 
 - **never (Member where this is Delinquent and not (at least 1 of #1 DelinquencyFlag related to this by DelinquencyFlag.member where #1 is OpenDelinquencyFlag (which means: at most 0 of #2 DelinquencyResolution related to #1 by DelinquencyResolution.flag)))** (kept by every transaction; may be broken between commits)
   - Base: empty books meet the fact. Step: every start of a transaction ends outside the forbidden configuration. The fact can be broken between commits, because the commit of the rule ApplyCharge: inputs refused at transaction end. The rule can leave a state that the constraint refuses.
@@ -141,6 +141,29 @@ Each constraint below holds in every settled state because of the rules alone. E
 None.
 
 ## Advisory: what a constraint allows
+
+None.
+
+## Advisory: a rule that can create a second record for the same member
+
+A rule that reacts to a record entering a shape, and creates a record that links back to the member with `this`, runs again when the member leaves the shape and enters the shape again. Each advisory below rests on a witness: a sequence of transactions from empty books, run by the independent evaluator, in which the rule fires for a member that already has such a record and creates another. The advisory is not an error. Some specs want one record for each time that the member enters the shape.
+
+- **Advisory: OpenDelinquencyEpisode can create a second DelinquencyFlag for the same Member. A Member can leave Delinquent and enter Delinquent again, and the trigger does not check for an existing DelinquencyFlag.**
+  - 1. act Plan #0 {name="low", price=1} (no rule fires)
+  - 2. act SignUp #1 {name="low", signupEmail="low", plan=#0, referredBy=none} (AdmitMember for #1, SendWelcome for #2)
+  - 3. act SignUp #4 {name="low", signupEmail="low", plan=#0, referredBy=#2} (AdmitMember for #4, SendWelcome for #5)
+  - 4. act SignUp #7 {name="low", signupEmail="low", plan=#0, referredBy=#2} (AdmitMember for #7, SendWelcome for #8)
+  - 5. tick Monthly at the current clock (RenewMembership for #2; RenewMembership for #5; RenewMembership for #8)
+  - 6. tick Hourly at the current clock (ApplyCharge for #10; ApplyCharge for #11; ApplyCharge for #12)
+  - 7. move the clock to 2024-11-04, then tick Monthly (RenewMembership for #2; RenewMembership for #5; RenewMembership for #8)
+  - 8. tick Hourly at the current clock (ApplyCharge for #19; ApplyCharge for #20; ApplyCharge for #21)
+  - 9. move the clock to 2024-12-05, then tick Monthly (RenewMembership for #2; RenewMembership for #5; RenewMembership for #8)
+  - 10. move the clock to 2025-01-05, then tick Monthly (RenewMembership for #2; RenewMembership for #5; RenewMembership for #8)
+  - 11. act MakeDeposit #31 {amount=2, member=#5} (RecordDeposit for #31)
+  - 12. tick Hourly at the current clock: the firing of ApplyCharge for #26
+  If one DelinquencyFlag per Member is intended, add `not exists DelinquencyFlag for this` to the trigger, or state a constraint.
+
+## Advisory: a refusal on one act that another path to the same state lacks
 
 None.
 

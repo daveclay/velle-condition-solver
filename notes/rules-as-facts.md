@@ -97,6 +97,8 @@ A redundant prohibition is not an error. A prohibition at the door gives a clean
 
 Decided (Dave, 2026-12-15): the vendors and billing gaps become advisories, each reported only when the checker's evaluator finds a concrete run from empty books. The vendors advisory reports a state that one act refuses and another path reaches. The billing advisory reports a rule that creates a second linked record when a member enters a shape again. The payments gap gets no advisory. The spec never bounds `netPaid`, so an advisory would have to guess a bound of zero, and the same guess is wrong for billing's `balance`, which goes negative on purpose for an overpayment. In Dave's words: "That's just math." An author who wants the bound can state `never (Order where netPaid < 0)`, and the existing checks then report `IssueRefund`.
 
+Built on 2026-12-15 (`SecondRecords.kt` and `UnrefusedPaths.kt`; README, "Two advisories that rest on a witness"). Across the examples the advisories report billing `SendReceipt`, vendors `ListProduct`, and the mutant `mem-open-guard-dropped`, and nothing else. A trigger that already reads the created shape (an `exists` or a count) keeps the billing kind quiet, even when the guard is incomplete; that choice errs toward silence. Payments `SendReceipt` and pharmacy `LogControlled` are dropped because the search found no run within its limits. The advisories add about 22 seconds to a `--refusals` run over all examples, and the tests turn the advisories off unless a test checks them.
+
 ## What the Reference leaves unclear
 
 These points decide whether some facts hold:

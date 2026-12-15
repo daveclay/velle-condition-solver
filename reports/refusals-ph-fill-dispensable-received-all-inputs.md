@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 2 |
 
-The tableau took 1949 ms. The witness searches added 12694 ms (at most 12 steps and 10 seconds for each search).
+The tableau took 2155 ms. The witness searches added 24895 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -75,7 +75,7 @@ Each input described below is refused when the transaction ends, by the named co
   - refused when this.actor.email equals this.email
   - refused when an existing Staff has an email equal to this.email
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (16 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (41 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 2", identityId="text 5", role="admin"} (the seed breaks no constraint)
@@ -113,7 +113,7 @@ Each input described below is refused when the transaction ends, by the named co
   - refused when this.actor.identityId equals this.identityId
   - refused when an existing Staff has an identityId equal to this.identityId
 
-  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (10 ms):
+  Reachable from empty books: a sequence of 2 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (11 ms):
 
   ```
   1. seed Staff #0 {name="text 4", email="text 5", identityId="text 3", role="admin"} (the seed breaks no constraint)
@@ -167,7 +167,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   Not confirmed by the concrete run: the run cannot go on: the rule RefuseFill reads if prescription is Expired then "prescription expired" else if prescription is Discontinued then "prescription discontinued" else if prescription is Exhausted then "no refills remaining" else if prescription is not Cleared then "unresolved allergy or interaction conflict" else "lot ${lot.lotNumber} holds ${lot.onHand}, fewer than the ${quantity} asked for", which is not resolved: expression form not handled as a value.
 
-  Reachable from empty books: a sequence of 11 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (172 ms):
+  Reachable from empty books: a sequence of 11 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (160 ms):
 
   ```
   1. act Drug #0 {name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
@@ -232,7 +232,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   - refused when one more than the number of Fill records whose prescription is this.prescription and whose fillNumber is at or below this.fillNumber differs from this.fillNumber
 
-  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (57 ms):
+  Reachable from empty books: a sequence of 8 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (64 ms):
 
   ```
   1. act Drug #0 {name="text 7", strength="text 8", form="text 9", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
@@ -290,7 +290,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   - refused when an existing Verification has this.fill as its fill
 
-  Reachable from empty books: a sequence of 12 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (2438 ms):
+  Reachable from empty books: a sequence of 12 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (2558 ms):
 
   ```
   1. act Drug #0 {name="text 11", strength="text 12", form="text 13", schedule=0, requiresCounselling=false, reorderPoint=0} (no rule fires)
@@ -474,6 +474,14 @@ Each refusal below turns away only acts that would end in a refused state anyway
 - **11: never (CountLot where counted < 0)** over the act CountLot: the rule AdjustCount, through the creation of a StockAdjustment record from { lot: lot, delta: counted - lot.onHand, countedBy: actor }, breaks the constraint 9: never (StockLot where onHand < 0).
 
 ## Advisory: what a constraint allows
+
+None.
+
+## Advisory: a rule that can create a second record for the same member
+
+None.
+
+## Advisory: a refusal on one act that another path to the same state lacks
 
 None.
 

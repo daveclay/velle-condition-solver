@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 0 |
 
-The tableau took 56 ms. The witness searches added 19 ms (at most 12 steps and 10 seconds for each search).
+The tableau took 92 ms. The witness searches added 30 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -75,7 +75,7 @@ Each input described below is refused when the transaction ends, by the named co
 
   - refused when an existing Payout has this.seller as its seller
 
-  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (12 ms):
+  Reachable from empty books: a sequence of 3 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (22 ms):
 
   ```
   1. act Seller #0 {name="text 1"} (no rule fires)
@@ -119,7 +119,7 @@ Each input described below is refused when the transaction ends, by the named co
   - refused when this.departing is the same record as this.successor
   - refused when an existing Payout has this.departing as its seller and is a different record from this.payout
 
-  Reachable from empty books: a sequence of 4 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (7 ms):
+  Reachable from empty books: a sequence of 4 transactions, each run by the concrete run, ends with an input that the constraint refuses at the end (8 ms):
 
   ```
   1. act Seller #0 {name="text 2"} (no rule fires)
@@ -176,6 +176,14 @@ None.
 None.
 
 ## Advisory: what a constraint allows
+
+None.
+
+## Advisory: a rule that can create a second record for the same member
+
+None.
+
+## Advisory: a refusal on one act that another path to the same state lacks
 
 None.
 

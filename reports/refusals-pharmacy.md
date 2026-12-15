@@ -21,7 +21,7 @@ A constraint is a `never` or a `requires` over a kept shape, and the constraint 
 | required fields given an empty selection: could not tell | 0 |
 | required fields given an empty selection: safe | 2 |
 
-The tableau took 1326 ms. The witness searches added 0 ms (at most 12 steps and 10 seconds for each search).
+The tableau took 1623 ms. The witness searches added 12024 ms (at most 12 steps and 10 seconds for each search).
 
 The witness rule: an error or a scheduled error stays an error only when a sequence of transactions from empty books, run by the concrete run, reaches a state from which the finding ends forbidden. The sequence is the witness, and the sections below show the witness as the proof. A finding without a witness becomes "could not tell", with the reason that stopped the search. No finding of this spec was turned into "could not tell" in this way.
 
@@ -168,6 +168,14 @@ Each refusal below turns away only acts that would end in a refused state anyway
 - **11: never (CountLot where counted < 0)** over the act CountLot: the rule AdjustCount, through the creation of a StockAdjustment record from { lot: lot, delta: counted - lot.onHand, countedBy: actor }, breaks the constraint 9: never (StockLot where onHand < 0).
 
 ## Advisory: what a constraint allows
+
+None.
+
+## Advisory: a rule that can create a second record for the same member
+
+None.
+
+## Advisory: a refusal on one act that another path to the same state lacks
 
 None.
 
